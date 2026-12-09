@@ -1,0 +1,41 @@
+; Engine configuration file.
+; Hand-written for the CompJoust prototype; Godot will add fields when the editor saves it.
+
+config_version=5
+
+[application]
+
+config/name="CompJoust"
+config/description="Competitive 1v1 mobile joust prototype"
+run/main_scene="res://client/main.tscn"
+config/features=PackedStringArray("4.7", "GL Compatibility")
+
+[autoload]
+
+Sfx="*res://client/audio/sfx.gd"
+
+[debug]
+
+gdscript/warnings/integer_division=0
+
+[display]
+
+window/size/viewport_width=640
+window/size/viewport_height=360
+window/size/window_width_override=1280
+window/size/window_height_override=720
+window/stretch/mode="canvas_items"
+window/stretch/aspect="keep"
+window/handheld/orientation=4
+
+[input_devices]
+
+pointing/emulate_touch_from_mouse=true
+buffering/agile_event_flushing=true
+buffering/android/use_accumulated_input=false
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"
+environment/defaults/default_clear_color=Color(0, 0, 0, 1)

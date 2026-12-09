@@ -1,0 +1,128 @@
+class_name SimTunables
+extends Resource
+## Every gameplay tunable, as integers. Units: subpixels (256 = 1 px) and ticks
+## (60 = 1 s) unless the name says otherwise.
+##
+## SIM_KEYS are part of the match config: they are stored in every replay and must
+## match on both peers and the server. CLIENT_KEYS only affect local input handling.
+## Edit live in the debug menu (F2 / DBG button). Starting values: see DESIGN.md.
+
+# --- Rider body ---
+@export var rider_w: int = 5120  ## 20 px hitbox width (same for every rider and skin)
+@export var rider_h: int = 5120  ## 20 px hitbox height
+@export var lance_tip_offset_y: int = -1024  ## lance tip height relative to rider centre (-4 px)
+
+# --- Flight ---
+@export var gravity: int = 38  ## 0.15 px/tick^2
+@export var flap_impulse_y: int = 512  ## added upward per flap (2.0 px/tick)
+@export var flap_push_x: int = 128  ## added in facing dir per flap (0.5 px/tick)
+@export var reverse_brake_x: int = 192  ## speed removed by a flap against current motion
+@export var max_speed_x: int = 1024  ## 4.0 px/tick
+@export var max_rise: int = 1536  ## 6.0 px/tick
+@export var max_fall: int = 1280  ## 5.0 px/tick
+@export var air_drag_div: int = 128  ## lose vx/div per tick in air (0 = off)
+@export var ground_friction_div: int = 16  ## lose vx/div per tick on ground (0 = off)
+@export var ceiling_restitution_pct: int = 80  ## % of upward speed reflected down
+
+# --- Dash ---
+@export var dash_speed: int = 1536  ## 6.0 px/tick
+@export var dash_ticks: int = 8
+@export var dash_cooldown: int = 90  ## counted from dash start
+@export var flap_cancels_dash: int = 1  ## 1 = a flap during a dash ends it (dash cancel)
+
+# --- Joust ---
+@export var equal_height_threshold: int = 1024  ## 4 px between lance tips = bounce, no damage
+@export var hit_invuln: int = 60
+@export var hit_knockback_x: int = 768
+@export var hit_knockback_y: int = 512
+@export var hit_winner_recoil_x: int = 256
+@export var bounce_base_x: int = 384  ## base horizontal separation speed on a tie
+@export var bounce_offset_y: int = 384  ## max vertical split from contact offset on a tie
+@export var lives: int = 3  ## armor, helmet, round
+
+# --- Match timeline ---
+@export var normal_ticks: int = 3600  ## 60 s
+@export var sink_ticks: int = 180  ## 3 s
+@export var sink_depth: int = 6144  ## ground sinks 24 px (ends below the lava surface)
+@export var hand_zone: int = 10240  ## 40 px above lava
+@export var hand_delay: int = 30  ## 0.5 s in zone before the grab
+@export var respawn_invuln: int = 90  ## 1.5 s after lava/hand respawn
+@export var invuln_protects_env: int = 0  ## 1 = invulnerable riders are safe from lava/hand
+@export var sudden_death_tick: int = 7200  ## 120 s
+@export var lava_rise_interval: int = 6  ## ticks per lava step
+@export var lava_rise_step: int = 256  ## 1 px
+@export var lava_min_y: int = 15360  ## lava never rises above y = 60 px
+@export var hard_cap_tick: int = 9000  ## 150 s
+
+# --- Client-only (not hashed, not in replays) ---
+@export var swipe_min_px: int = 40  ## logical px of horizontal travel for a dash swipe
+@export var swipe_max_ms: int = 120  ## window after touch-down to complete the swipe
+
+const SIM_KEYS := [
+	"rider_w", "rider_h", "lance_tip_offset_y",
+	"gravity", "flap_impulse_y", "flap_push_x", "reverse_brake_x", "max_speed_x",
+	"max_rise", "max_fall", "air_drag_div", "ground_friction_div", "ceiling_restitution_pct",
+	"dash_speed", "dash_ticks", "dash_cooldown", "flap_cancels_dash",
+	"equal_height_threshold", "hit_invuln", "hit_knockback_x", "hit_knockback_y",
+	"hit_winner_recoil_x", "bounce_base_x", "bounce_offset_y", "lives",
+	"normal_ticks", "sink_ticks", "sink_depth", "hand_zone", "hand_delay", "respawn_invuln",
+	"invuln_protects_env", "sudden_death_tick", "lava_rise_interval", "lava_rise_step",
+	"lava_min_y", "hard_cap_tick",
+]
+const CLIENT_KEYS := ["swipe_min_px", "swipe_max_ms"]
+
+## Debug-menu ranges: key -> [min, max].
+const RANGES := {
+	"rider_w": [512, 16384], "rider_h": [512, 16384], "lance_tip_offset_y": [-4096, 4096],
+	"gravity": [0, 256], "flap_impulse_y": [0, 2048], "flap_push_x": [0, 1024],
+	"reverse_brake_x": [0, 1024], "max_speed_x": [64, 4096], "max_rise": [64, 4096],
+	"max_fall": [64, 4096], "air_drag_div": [0, 4096], "ground_friction_div": [0, 256],
+	"ceiling_restitution_pct": [0, 150], "dash_speed": [0, 4096], "dash_ticks": [0, 60],
+	"dash_cooldown": [0, 600], "flap_cancels_dash": [0, 1], "equal_height_threshold": [0, 8192],
+	"hit_invuln": [0, 300], "hit_knockback_x": [0, 4096], "hit_knockback_y": [0, 4096],
+	"hit_winner_recoil_x": [0, 4096], "bounce_base_x": [0, 4096], "bounce_offset_y": [0, 4096],
+	"lives": [1, 9], "normal_ticks": [60, 36000], "sink_ticks": [1, 1200],
+	"sink_depth": [0, 32768], "hand_zone": [0, 40960], "hand_delay": [1, 600],
+	"respawn_invuln": [0, 600], "invuln_protects_env": [0, 1], "sudden_death_tick": [60, 36000],
+	"lava_rise_interval": [1, 600], "lava_rise_step": [0, 4096], "lava_min_y": [0, 92160],
+	"hard_cap_tick": [60, 54000], "swipe_min_px": [4, 320], "swipe_max_ms": [16, 1000],
+}
+
+
+func to_array() -> PackedInt64Array:
+	var a := PackedInt64Array()
+	for k: String in SIM_KEYS:
+		a.append(int(get(k)))
+	return a
+
+
+func checksum() -> int:
+	return SimHash.hash_array(to_array())
+
+
+func to_sim_dict() -> Dictionary:
+	var d := {}
+	for k: String in SIM_KEYS:
+		d[k] = int(get(k))
+	return d
+
+
+## Keys not in SIM_KEYS/CLIENT_KEYS are ignored; missing keys keep their current value.
+func apply_dict(d: Dictionary) -> void:
+	for k in d:
+		var key := str(k)
+		if key in SIM_KEYS or key in CLIENT_KEYS:
+			set(key, int(d[k]))
+
+
+func copy() -> SimTunables:
+	var t := SimTunables.new()
+	for k: String in SIM_KEYS + CLIENT_KEYS:
+		t.set(k, get(k))
+	return t
+
+
+func reset_defaults() -> void:
+	var fresh := SimTunables.new()
+	for k: String in SIM_KEYS + CLIENT_KEYS:
+		set(k, fresh.get(k))

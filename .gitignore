@@ -1,0 +1,13 @@
+# Godot
+.godot/
+/android/
+*.tmp
+*.translation
+
+# Builds
+/build/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
