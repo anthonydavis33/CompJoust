@@ -209,6 +209,7 @@ static func _collide(s: MatchState, t: SimTunables) -> void:
 	loser.vx = away * t.hit_knockback_x
 	loser.vy = -t.hit_knockback_y
 	loser.dash_ticks = 0
+	loser.dash_cd = maxi(loser.dash_cd, t.hit_dash_lock)  # no instant dash-out after a hit
 	loser.grounded = 0
 	loser.ev_hit = s.tick
 	winner.vx = -away * t.hit_winner_recoil_x

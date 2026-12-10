@@ -8,9 +8,9 @@ extends Resource
 ## Edit live in the debug menu (F2 / DBG button). Starting values: see DESIGN.md.
 
 # --- Rider body ---
-@export var rider_w: int = 6144  ## 24 px hitbox width (same for every rider and skin)
-@export var rider_h: int = 6144  ## 24 px hitbox height
-@export var lance_tip_offset_y: int = -1024  ## lance tip height relative to rider centre (-4 px)
+@export var rider_w: int = 7168  ## 28 px hitbox width (same for every rider and skin)
+@export var rider_h: int = 7168  ## 28 px hitbox height
+@export var lance_tip_offset_y: int = -1195  ## lance tip height relative to rider centre (-4.67 px, scaled with the box)
 
 # --- Flight ---
 @export var gravity: int = 38  ## 0.15 px/tick^2
@@ -26,13 +26,14 @@ extends Resource
 
 # --- Dash ---
 @export var dash_speed: int = 1536  ## 6.0 px/tick
-@export var dash_ticks: int = 8
+@export var dash_ticks: int = 10  ## 10 x 6 px = 60 px
 @export var dash_cooldown: int = 90  ## counted from dash start
 @export var flap_cancels_dash: int = 1  ## 1 = a flap during a dash ends it (dash cancel)
 
 # --- Joust ---
 @export var equal_height_threshold: int = 1024  ## 4 px between lance tips = bounce, no damage
 @export var hit_invuln: int = 60
+@export var hit_dash_lock: int = 45  ## after being hit, no dash for this many ticks (uses the dash cooldown)
 @export var hit_knockback_x: int = 768
 @export var hit_knockback_y: int = 512
 @export var hit_winner_recoil_x: int = 256
@@ -63,7 +64,7 @@ const SIM_KEYS := [
 	"gravity", "flap_impulse_y", "flap_push_x", "reverse_brake_x", "max_speed_x",
 	"max_rise", "max_fall", "air_drag_div", "ground_friction_div", "ceiling_restitution_pct",
 	"dash_speed", "dash_ticks", "dash_cooldown", "flap_cancels_dash",
-	"equal_height_threshold", "hit_invuln", "hit_knockback_x", "hit_knockback_y",
+	"equal_height_threshold", "hit_invuln", "hit_dash_lock", "hit_knockback_x", "hit_knockback_y",
 	"hit_winner_recoil_x", "bounce_base_x", "bounce_offset_y", "lives",
 	"normal_ticks", "sink_ticks", "sink_depth", "hand_zone", "hand_delay", "respawn_invuln",
 	"invuln_protects_env", "sudden_death_tick", "lava_rise_interval", "lava_rise_step",
@@ -79,7 +80,7 @@ const RANGES := {
 	"max_fall": [64, 4096], "air_drag_div": [0, 4096], "ground_friction_div": [0, 256],
 	"ceiling_restitution_pct": [0, 150], "dash_speed": [0, 4096], "dash_ticks": [0, 60],
 	"dash_cooldown": [0, 600], "flap_cancels_dash": [0, 1], "equal_height_threshold": [0, 8192],
-	"hit_invuln": [0, 300], "hit_knockback_x": [0, 4096], "hit_knockback_y": [0, 4096],
+	"hit_invuln": [0, 300], "hit_dash_lock": [0, 600], "hit_knockback_x": [0, 4096], "hit_knockback_y": [0, 4096],
 	"hit_winner_recoil_x": [0, 4096], "bounce_base_x": [0, 4096], "bounce_offset_y": [0, 4096],
 	"lives": [1, 9], "normal_ticks": [60, 36000], "sink_ticks": [1, 1200],
 	"sink_depth": [0, 32768], "hand_zone": [0, 40960], "hand_delay": [1, 600],

@@ -9,7 +9,10 @@ extends RefCounted
 
 const CATALOG_PATH := "res://art/cosmetics/catalog.json"
 const LOADOUT_PATH := "user://loadout.cfg"
-const ART_SCALE := 0.5
+## Game px per art px. The rider template's hitbox is 48 art px (16..64 of the 80 px canvas);
+## it is drawn at the sim's 28 px hitbox. (Art was generated for 24 px = exactly 0.5.)
+const HITBOX_ART_PX := 48.0
+const ART_SCALE := 28.0 / HITBOX_ART_PX
 const CANVAS := 80  ## rider-layer canvas size in art px; its centre is the hitbox centre
 
 const RIDER_SLOTS := ["mount", "rider", "chest", "helmet", "lance", "trail", "dash", "bounce", "hit", "death"]
