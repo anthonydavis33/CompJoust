@@ -21,6 +21,17 @@ const CH_CONTROL := 0
 const CH_INPUT := 1
 const MAX_INPUTS_PER_PACKET := 64
 
+## Finding a server without typing an address (see ServerFinder):
+## 1. LAN: every server broadcasts a small beacon to UDP DISCOVERY_PORT twice a second;
+##    a client listens for one for LAN_WAIT_MS and joins the server that sent it.
+## 2. Internet: otherwise it joins PUBLIC_SERVER ("host" or "host:port"), the address
+##    built into the app. Empty until there is a VPS (README "Online play" step 3).
+const DISCOVERY_PORT := 7778
+const BEACON_MS := 500
+const LAN_WAIT_MS := 1200
+const PUBLIC_SERVER := ""
+const _BEACON_TAG := "CJSRV"
+
 # Control (reliable)
 const HELLO := 1  ## C->S {protocol, sim_version, name, loadout, arena, delay}
 const WAITING := 2  ## S->C {} - queued, waiting for an opponent
@@ -72,3 +83,18 @@ static func parse_input_packet(pkt: PackedByteArray) -> Dictionary:
 		return {}
 	return {"type": pkt[0], "a": pkt.decode_u32(1), "b": pkt.decode_u32(5),
 		"start": pkt.decode_u32(9), "inputs": pkt.slice(14, 14 + n)}
+
+
+## LAN beacon: "CJSRV <protocol> <sim_version> <port>".
+static func beacon(port: int) -> PackedByteArray:
+	return ("%s %d %d %d" % [_BEACON_TAG, PROTOCOL, SimConst.SIM_VERSION, port]).to_utf8_buffer()
+
+
+## The game port a beacon announces, or -1 if it isn't one of ours or is another version.
+static func parse_beacon(pkt: PackedByteArray) -> int:
+	var parts := pkt.get_string_from_utf8().split(" ")
+	if parts.size() != 4 or parts[0] != _BEACON_TAG:
+		return -1
+	if int(parts[1]) != PROTOCOL or int(parts[2]) != SimConst.SIM_VERSION:
+		return -1
+	return int(parts[3])

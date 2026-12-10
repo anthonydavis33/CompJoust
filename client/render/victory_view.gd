@@ -105,7 +105,7 @@ func _draw_rays(t: float) -> void:
 	if w < 0:
 		return
 	var k := ease_out(t, ZOOM_START, ZOOM_TICKS)
-	if k <= 0.0:
+	if k < 0.05:  # tiny rays are degenerate triangles: Godot refuses to triangulate them
 		return
 	var at := game.render_pos(w) + Vector2(0, bob(t))
 	var col: Color = RiderView.COLORS[w]

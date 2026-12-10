@@ -42,6 +42,8 @@ var debug_menu: DebugMenu
 var _acc := 0.0
 var _ended := false
 var post_ticks := 0  ## visual ticks elapsed since the match ended (sim is frozen)
+var intro_ticks := IntroView.TOTAL  ## visual ticks of the "P1 VS P2" intro (sim not started)
+var skip_intro := OS.get_cmdline_user_args().has("--nointro")
 var _ui: CanvasLayer
 var _dbg_button: Button
 var _end_panel: PanelContainer
@@ -182,6 +184,7 @@ func start_match() -> void:
 	tainted = false
 	_ended = false
 	post_ticks = 0
+	intro_ticks = IntroView.TOTAL if (mode == "replay" or skip_intro) else 0
 	_acc = 0.0
 	_last_warn_sec = -1
 	_end_panel.visible = false
@@ -208,7 +211,7 @@ func _make_sources() -> Array[InputSource]:
 
 func _process(delta: float) -> void:
 	_frame += 1
-	if mode == "online" and not _ended and _time_sync_skip():
+	if mode == "online" and not _ended and not in_intro() and _time_sync_skip():
 		delta = 0.0  # we're ahead of the opponent: hold this frame so they catch up
 	if not paused:
 		_acc += delta * speed
@@ -216,7 +219,9 @@ func _process(delta: float) -> void:
 		var cap := MAX_STEPS_PER_FRAME * speed
 		while _acc >= TICK_DT and steps < cap:
 			_acc -= TICK_DT
-			if _ended:
+			if in_intro():
+				_intro_tick()
+			elif _ended:
 				_post_tick()
 			else:
 				_tick()
@@ -228,7 +233,7 @@ func _process(delta: float) -> void:
 		net.send_inputs()  # every frame, even when stalled or ended (redundant, unreliable)
 		if not _ended and session.ended_confirmed():
 			_on_end()
-	alpha = clampf(_acc / TICK_DT, 0.0, 1.0) if (interpolate and not paused and not _ended) else 1.0
+	alpha = clampf(_acc / TICK_DT, 0.0, 1.0) if (interpolate and not paused and not _ended and not in_intro()) else 1.0
 	arena.refresh()
 	overlay.queue_redraw()
 	hud.queue_redraw()
@@ -338,6 +343,44 @@ func is_over() -> bool:
 	return _ended
 
 
+func in_intro() -> bool:
+	return intro_ticks < IntroView.TOTAL
+
+
+## Smooth intro time (ticks, fractional) for the camera and cards.
+func intro_time() -> float:
+	return intro_ticks + (clampf(_acc / TICK_DT, 0.0, 1.0) if not paused else 0.0)
+
+
+func _intro_tick() -> void:
+	intro_ticks += 1
+	match intro_ticks:
+		1, IntroView.P2_AT:
+			Sfx.play("dash")
+		IntroView.VS_AT:
+			Sfx.play("hit")
+		IntroView.TOTAL:
+			Sfx.play("end")
+
+
+## Name-card text for the intro: [title, role, mount + rider].
+func intro_labels() -> Array:
+	var out: Array = []
+	for p in 2:
+		var role := "PLAYER"
+		match mode:
+			"bot":
+				role = "YOU" if p == 0 else "BOT"
+			"botbot":
+				role = "BOT"
+			"online":
+				role = "YOU" if p == local_player() else "OPPONENT"
+		var mount: String = Cosmetics.item(p, "mount").get("name", "")
+		var rider: String = Cosmetics.item(p, "rider").get("name", "")
+		out.append(["PLAYER %d" % (p + 1), role, ("%s on a %s" % [rider, mount]) if mount != "" and rider != "" else ""])
+	return out
+
+
 ## Smooth epilogue time (ticks, fractional) for camera and animation easing.
 func post_time() -> float:
 	if not _ended:
@@ -359,7 +402,9 @@ func _post_tick() -> void:
 
 func step_once() -> void:
 	paused = true
-	if _ended:
+	if in_intro():
+		_intro_tick()
+	elif _ended:
 		_post_tick()
 	else:
 		_tick()

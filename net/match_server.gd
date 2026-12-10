@@ -3,7 +3,7 @@ extends Node
 ## Headless relay + authority. Pairs clients in join order, relays inputs between them,
 ## runs every match's sim on real inputs only (ServerMatch) and reports the result.
 ##
-##   godot --headless --path . -- --server [--port=7777] [--short]
+##   godot --headless --path . -- --server [--port=7777] [--short] [--no-beacon]
 ##
 ## Logs one line per event to stdout (and so to journald when run as a service).
 
@@ -16,6 +16,8 @@ var _host: ENetConnection
 var _waiting: ENetPacketPeer = null
 var _info := {}  ## peer -> {hello, match, player, last_ms}
 var _next_id := 1
+var _beacon: PacketPeerUDP = null  ## LAN discovery broadcast (off with --no-beacon)
+var _beacon_ms := 0
 
 
 func start(p_port: int, t: SimTunables) -> bool:
@@ -26,6 +28,10 @@ func start(p_port: int, t: SimTunables) -> bool:
 	if err != OK:
 		_log("cannot bind UDP port %d (error %d)" % [port, err])
 		return false
+	if not OS.get_cmdline_user_args().has("--no-beacon"):
+		_beacon = PacketPeerUDP.new()
+		_beacon.set_broadcast_enabled(true)
+		_beacon.set_dest_address("255.255.255.255", NetProtocol.DISCOVERY_PORT)
 	_log("CompJoust server listening on UDP %d (protocol %d, sim v%d, tunables %08x)" % [
 		port, NetProtocol.PROTOCOL, SimConst.SIM_VERSION, t.checksum()])
 	return true
@@ -53,6 +59,10 @@ func _process(_delta: float) -> void:
 					_info[peer]["last_ms"] = Time.get_ticks_msec()
 					_on_packet(peer, pkt, ev[3])
 	_check_timeouts()
+	var now := Time.get_ticks_msec()
+	if _beacon != null and now - _beacon_ms >= NetProtocol.BEACON_MS:
+		_beacon_ms = now
+		_beacon.put_packet(NetProtocol.beacon(port))  # best effort: no LAN, no harm
 
 
 func _on_packet(peer: ENetPacketPeer, pkt: PackedByteArray, channel: int) -> void:

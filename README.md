@@ -30,7 +30,11 @@ Competitive 1v1 mobile joust. Godot 4.7.2, GDScript, deterministic integer sim. 
 
 ## Online play
 
-Two players join the same server. The first two to join are matched. Everything is configured on the **Play Online** screen: the server address, your input delay, and the network simulator for testing bad connections.
+Tap **Play Online** and the game finds a server by itself; nobody types an address. The first two players on a server are matched.
+- **Same Wi-Fi:** a server running on any computer on the network announces itself, and the phones find it.
+- **Internet:** if no server is on the Wi-Fi, the game joins the internet server built into the app (`PUBLIC_SERVER` in `net/net_protocol.gd`; empty until you set up a VPS, step 3).
+
+**Settings** on the online screen still let you type a fixed server address, change your input delay, and simulate a bad network.
 
 ### 1. Try it on this PC
 
@@ -40,7 +44,7 @@ Start a server in one terminal (leave it running):
 & "$env:USERPROFILE\Documents\Godot_v4.7.2-stable_win64.exe\Godot_v4.7.2-stable_win64_console.exe" --headless --path . -- --server
 ```
 
-Then start two game windows. In each one, choose **Play Online**, enter server `127.0.0.1` and click **Join match**.
+Then start two game windows and choose **Play Online** in each. (If the second window says no server was found, two copies on one PC can't both listen for the server: open Settings in that one and enter `127.0.0.1`.)
 
 Or run the automated check: a server plus two bot clients, in sync under simulated lag and loss.
 
@@ -48,94 +52,57 @@ Or run the automated check: a server plus two bot clients, in sync under simulat
 .\tools\net_test.ps1
 ```
 
-### 2. Two phones on your Wi-Fi, server on this PC
+### 2. Phones on your Wi-Fi, server on this PC
 
-1. Find the PC's address: run `ipconfig` and look for **IPv4 Address** under your Wi-Fi or Ethernet adapter, for example `192.168.1.20`.
-2. Allow the game port through Windows Firewall, once. Run this in an **Administrator** PowerShell:
+1. Allow the game port through Windows Firewall, once. Run this in an **Administrator** PowerShell:
    ```powershell
    New-NetFirewallRule -DisplayName "CompJoust server" -Direction Inbound -Protocol UDP -LocalPort 7777 -Action Allow -Profile Private
    ```
-   Your Wi-Fi network must be set to **Private** in Windows network settings. If Windows pops up an "allow access" dialog the first time the server starts, allow it on private networks.
-3. Start the server as in step 1.
-4. On each phone: **Play Online**, enter the PC's address (for example `192.168.1.20`), then **Join match**.
+   Your network must be set to **Private** in Windows network settings.
+2. Start the server as in step 1.
+3. On each phone: **Play Online**.
 
-### 3. A cheap Linux VPS (to play over the internet)
+### 3. An internet server (a cheap Linux VPS)
 
-Any small Linux server works: 1 vCPU and 1–2 GB RAM is plenty for many matches, for example Hetzner CX22, DigitalOcean's $6 droplet or Vultr's cheapest plan. These steps assume **Ubuntu 24.04**. Every command after step 2 runs on the server, over SSH.
+Needed so testers can play from anywhere. Any small Linux server works: 1 vCPU and 1–2 GB RAM is plenty, for example Hetzner CX22 (about €4/month), DigitalOcean's $6 droplet or Vultr's cheapest plan. Pick the region closest to you and your testers: ping matters more than speed.
 
-1. **Create the server.** In the provider's dashboard, create an Ubuntu 24.04 VPS, add your SSH key if offered, and note its public IPv4 address (below: `203.0.113.7`).
-2. **Log in.** Windows has SSH built in:
+1. **Create the server** in the provider's dashboard: **Ubuntu 24.04**, smallest size. Add your SSH key if it asks; to make one on Windows run `ssh-keygen` and paste the contents of `%USERPROFILE%\.ssh\id_ed25519.pub`. Note its public IPv4 address (below: `203.0.113.7`).
+2. **Log in** from PowerShell:
    ```powershell
    ssh root@203.0.113.7
    ```
-3. **Install the basics and make a user** for the server to run as (not root):
+3. **Run the setup script.** It installs Godot 4.7.2, downloads the game, opens UDP 7777 in the server's firewall and runs the match server as a service that starts on boot and restarts on a crash:
    ```bash
-   apt update && apt install -y git unzip
-   adduser --disabled-password --gecos "" compjoust
+   curl -fsSL https://raw.githubusercontent.com/anthonydavis33/CompJoust/main/tools/server/setup_vps.sh | bash
    ```
-4. **Install Godot 4.7.2 for Linux.** The same version as the game: the server and clients must run the identical sim.
-   ```bash
-   cd /opt
-   wget https://github.com/godotengine/godot/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip
-   unzip Godot_v4.7.2-stable_linux.x86_64.zip
-   ln -s /opt/Godot_v4.7.2-stable_linux.x86_64 /usr/local/bin/godot
-   godot --version
-   ```
-   If the download link 404s, copy the "Linux x86_64" link from https://godotengine.org/download/archive/.
-5. **Get the game code and import it once** (the import takes a minute):
-   ```bash
-   sudo -u compjoust git clone https://github.com/anthonydavis33/CompJoust.git /home/compjoust/CompJoust
-   cd /home/compjoust/CompJoust
-   sudo -u compjoust godot --headless --path . --import
-   ```
-6. **Test-run the server.** It should print `CompJoust server listening on UDP 7777`. Stop it with Ctrl+C.
-   ```bash
-   sudo -u compjoust godot --headless --path . -- --server
-   ```
-7. **Open the firewall** for SSH and the game port:
-   ```bash
-   ufw allow OpenSSH
-   ufw allow 7777/udp
-   ufw enable
-   ```
-   Some providers also have a firewall in their dashboard (Hetzner "Firewalls", DigitalOcean "Cloud Firewalls"). If you use one, allow **UDP 7777** inbound there too.
-8. **Run it as a service,** so it starts on boot and restarts if it crashes:
-   ```bash
-   cat > /etc/systemd/system/compjoust.service <<'UNIT'
-   [Unit]
-   Description=CompJoust match server
-   After=network-online.target
+   It ends with `Done. The server is running on ...`. If your provider has its own firewall in the dashboard (Hetzner "Firewalls", DigitalOcean "Cloud Firewalls"), allow inbound **UDP 7777** there too.
+4. **Build the address into the game:** set `PUBLIC_SERVER` in `net/net_protocol.gd` to the IP, for example `const PUBLIC_SERVER := "203.0.113.7"`, then build a new APK (below).
 
-   [Service]
-   User=compjoust
-   WorkingDirectory=/home/compjoust/CompJoust
-   ExecStart=/usr/local/bin/godot --headless --path /home/compjoust/CompJoust -- --server --port=7777
-   Restart=always
-   RestartSec=2
+What the script does, step by step, is readable in [tools/server/setup_vps.sh](tools/server/setup_vps.sh).
 
-   [Install]
-   WantedBy=multi-user.target
-   UNIT
-   systemctl daemon-reload
-   systemctl enable --now compjoust
-   systemctl status compjoust
-   ```
-9. **Watch the log:** `journalctl -u compjoust -f` shows connects, match starts, results and any desyncs (Ctrl+C to stop watching).
-10. **Play.** On each phone: **Play Online**, enter `203.0.113.7`, then **Join match**.
+**Watch the log:** `journalctl -u compjoust -f` shows connects, match starts, results and any desyncs (Ctrl+C stops watching).
 
-**Updating the server** after pushing new code. The server and the phones must run the same build, or the server rejects the phones with "version mismatch".
-
-```bash
-cd /home/compjoust/CompJoust
-sudo -u compjoust git pull
-sudo -u compjoust godot --headless --path . --import
-systemctl restart compjoust
-```
+**Updating the server** after pushing new code: run the same `curl ... | bash` line again. It pulls the latest code, re-imports and restarts. The server and the phones must run the same build, or the server turns the phones away with "version mismatch".
 
 **Troubleshooting:**
-- **"No answer from the server":** UDP 7777 is blocked (ufw, the provider's firewall or Windows Firewall), the address is wrong, or the server isn't running (`systemctl status compjoust`).
-- **"Version mismatch":** rebuild and install the phone app, or update the server, so both are on the same commit.
+- **"No server found":** no server is running on this Wi-Fi and `PUBLIC_SERVER` is empty. Some routers (guest networks, "AP isolation") block devices from seeing each other; type the address in Settings instead.
+- **"No answer from the server":** UDP 7777 is blocked (ufw, the provider's firewall or Windows Firewall), or the server isn't running (`systemctl status compjoust`).
+- **"Version mismatch":** update the server or the phone app, so both are on the same commit.
 - **The HUD line at the bottom** shows ping, input delay, rollbacks and frame advantage. A red **DESYNC** message means the two sims disagreed. Send me the server log and the `*_online.cjr` replays from both phones.
+
+### Sending the game to a tester
+
+```powershell
+.\tools\share_apk.ps1
+```
+
+This builds `build\share\CompJoust-<commit>.apk`. Send that file (Discord, Google Drive, email). On their Android phone the tester:
+
+1. Opens the APK from the app it arrived in (Files, Chrome, Discord ...).
+2. Allows that app to **install unknown apps** when Android asks. On Samsung, **Auto Blocker** must be off (Settings → Security and privacy) to install apps from outside the Play Store.
+3. Taps **Install**, then opens CompJoust and taps **Play Online**.
+
+To update, they install the new APK over the old one. Build a new APK whenever the server is updated, because both must be on the same commit. The APK is debug-signed, which is fine for testing; a Play Store release will need a release key (and testers reinstall once).
 
 ## Determinism tests
 

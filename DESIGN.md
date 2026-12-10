@@ -5,7 +5,7 @@ Living record of every decision and tunable. Update it in the same commit as the
 ## Status
 
 - **Phase 1 (deterministic sim + local play):** done. The determinism suite passes on Windows and on a Samsung S24 Ultra (SM-S928U, Snapdragon 8 Gen 3, Android build), with identical golden hashes on both.
-- **Phase 2 (online prototype):** built. Headless ENet relay/authority server, client rollback, network simulator, join-by-IP. Verified on one PC (`tools/net_test.ps1`: server + two bot clients under simulated lag/loss finish on the server's exact hash). Not yet playtested phone-to-phone.
+- **Phase 2 (online prototype):** built. Headless ENet relay/authority server, client rollback, network simulator, automatic server finding (LAN beacon, then a built-in internet address). Verified on one PC (`tools/net_test.ps1`: server + two bot clients under simulated lag/loss finish on the server's exact hash) and phone vs PC over home Wi-Fi (2026-12-09: in sync, 1 rollback in a 29 s match). Next: a VPS so testers can play over the internet.
 
 ## Non-negotiables (from the brief)
 
@@ -254,6 +254,18 @@ Effects are PixelLab VFX spritesheets with per-frame durations and a pivot. Each
 
 A draw shatters both riders with no zoom. Tunables are constants at the top of `client/render/victory_view.gd`.
 
+**Match-start intro.** Before tick 0 a visual-only clock (`Game.intro_ticks`, 150 ticks = 2.5 s) runs `IntroView`'s "PLAYER 1 VS PLAYER 2" sequence. The sim doesn't start until it ends, so it can't affect a match; replays (and `--nointro`) skip it.
+
+| ticks | what happens |
+|---|---|
+| 0–50 | letterbox bars and a flash; camera at 3× on P1 with spotlight rays; P1's name card slides in at the top left (title, role: YOU / BOT / OPPONENT, "Knight on a Winged Warhorse") |
+| 50–100 | camera pans to P2; P2's card slides in at the top right |
+| 100–125 | camera pulls back to the whole arena with a shake; "VS" slams in; letterbox retracts, HUD returns |
+| 122–150 | cards slide out, "READY..." |
+| 150 | the match starts; "JOUST!" slams in over the first 45 sim ticks |
+
+Name cards sit at the top because riders spawn low and the camera clamp can't centre them. Online, both clients start their intros when START arrives, so they finish within half a round trip of each other; time sync absorbs the difference. Planned as cosmetics later: an "intro" slot (card style, rays, entrance pose) next to the victory effects. Tunables are constants at the top of `client/render/intro_view.gd`.
+
 **Draw order.** `TrailView` is drawn behind the riders and `FxView` in front of them.
 
 **Rollback and restart.** Trail puffs, position history and bursts are client-side lists. Entries newer than the current tick are dropped.
@@ -302,6 +314,7 @@ Every slot without art falls back to a procedural effect.
 | `MatchServer` | ENet host: pairs clients in join order, relays inputs, reports results, forfeits on disconnect or a 10 s silence. |
 | `NetClient` | ENet client: connect, HELLO, decode messages, send inputs, network simulator on both directions. |
 | `NetSim` | Adds latency, jitter and loss. Reliable packets are never dropped and stay in order. |
+| `ServerFinder` | Play Online's server lookup: a LAN beacon, else the built-in `PUBLIC_SERVER`. |
 
 **Decisions:**
 - **Prediction is NONE, not "repeat last input".** This deviates from the brief's default. Inputs here are one-tick impulses (a flap is a single tick), so repeating the last input would predict a flap on every tick.
@@ -311,7 +324,11 @@ Every slot without art falls back to a procedural effect.
 - **Time sync.** Each client reports its tick, and the server forwards it to the opponent. A client more than 1 tick ahead (opponent's tick plus one round trip) holds every 4th frame until the other catches up. This keeps the rollback load even between the two players.
 - **Desync detection.** Every 60 ticks each client sends the hash of its confirmed state (all inputs real) to the server, which compares it with its own sim. A mismatch is logged on the server and shown to both players. The server's result counts either way.
 - **Match end.** A client only ends the match when the result is reached on confirmed inputs, never on a prediction. The end panel then waits for the server's RESULT and shows whether it matches.
-- **Forfeit.** A disconnect, or 10 s with no packets during a match, loses the match for that player.
+- **Forfeit.** A disconnect, or 10 s with no packets during a match, loses the match for that player. The silence clock starts at match start: a player waiting in the queue sends nothing (fixed after the first phone test forfeited the waiting player at tick 0).
+- **Finding a server (no typed address).** Play Online starts searching straight away:
+  1. **LAN:** every server broadcasts `CJSRV <protocol> <sim> <port>` to UDP 7778 every 500 ms. The client listens for 1.2 s and joins the first matching server. Broadcasting from the server means only the *phone* receives on 7778; the PC needs no extra firewall rule. VPS servers run with `--no-beacon`.
+  2. **Internet:** otherwise it joins `NetProtocol.PUBLIC_SERVER`, the address built into the app (empty until there is a VPS).
+  3. Settings on the online screen still allow a fixed address, input delay and the network simulator.
 - **Versions.** HELLO carries the protocol and `SIM_VERSION`. The server rejects a mismatch, so a phone with an old build can't desync silently.
 - **Tunables.** The server sends its `SIM_KEYS` in START, and both clients play with those. Live tunables (F2/DBG), pause, step and restart are disabled online.
 - **Cosmetics.** Each client sends its resolved P1 loadout, and the opponent sees it. The arena is P1's (the first player to join).
@@ -342,8 +359,9 @@ Other dev flags:
 
 - `-- --cosmetics` opens the cosmetics screen directly.
 - `-- --autotest` runs the determinism suite and quits.
-- `-- --server [--port=7777] [--short]` runs the match server (use with `--headless`).
-- `-- --online=HOST[:PORT] [--bot] [--netsim=lat,jit,loss] [--delay=N] [--overlay]` joins a server straight away. With `--bot` a bot plays your side, and the client prints a `NETRESULT` line and quits when the match is settled.
+- `-- --server [--port=7777] [--short] [--no-beacon]` runs the match server (use with `--headless`).
+- `-- --nointro` skips the "VS" intro.
+- `-- --online=auto|HOST[:PORT] [--bot] [--netsim=lat,jit,loss] [--delay=N] [--overlay]` joins a server straight away. With `--bot` a bot plays your side, and the client prints a `NETRESULT` line and quits when the match is settled.
 - `-- --fxlog` prints a line per hit and dash (tick, player, lives, position), and the match-end tick (the victory sequence starts the frame after). Use it to find frames when checking effects with `--write-movie`.
 
 ## Open tuning questions

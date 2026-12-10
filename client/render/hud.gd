@@ -11,6 +11,9 @@ func _draw() -> void:
 	var s := game.state
 	var t := game.tunables
 	var font := ThemeDB.fallback_font
+	if game.in_intro() and IntroView.hides_hud(game.intro_time()):
+		IntroView.draw_screen(self, font, game.intro_time(), game.intro_labels())
+		return
 	var secs := s.tick / 60
 	var label := "%d:%02d" % [secs / 60, secs % 60]
 	draw_string(font, Vector2(0, 16), label, HORIZONTAL_ALIGNMENT_CENTER, 640, 14)
@@ -34,6 +37,11 @@ func _draw() -> void:
 	elif s.phase == MatchState.Phase.SUDDEN_DEATH and s.tick - t.sudden_death_tick < 150:
 		banner = "SUDDEN DEATH - THE LAVA RISES"
 		bcol = Color(1, 0.25, 0.2)
+	if game.in_intro():
+		banner = ""
+		IntroView.draw_screen(self, font, game.intro_time(), game.intro_labels())
+	elif s.tick < IntroView.JOUST_TICKS and not game.skip_intro and game.mode != "replay":
+		IntroView.draw_go(self, font, s.tick + game.alpha)
 	if game.is_over():
 		banner = ""
 		_draw_victory(font)
@@ -137,7 +145,7 @@ func _draw_net(font: Font) -> void:
 	draw_string(font, Vector2(0, 352), line, HORIZONTAL_ALIGNMENT_CENTER, 640, 9, Color(1, 1, 1, 0.75))
 	# Mark which rider is you.
 	var p := game.render_pos(ss.local)
-	if not game.is_over():
+	if not game.is_over() and not game.in_intro():
 		draw_string(font, p + Vector2(-20, -22), "YOU", HORIZONTAL_ALIGNMENT_CENTER, 40, 9, COLORS[ss.local])
 	if not game.net_desync.is_empty():
 		draw_string(font, Vector2(0, 104), "DESYNC at tick %d - the server's result counts" % int(game.net_desync.get("tick", 0)),

@@ -22,6 +22,7 @@ var rider_views: Array[RiderView] = []  ## [p1, p1 wrap ghost, p2, p2 wrap ghost
 var fx: FxView
 var trails: TrailView
 var victory_back: VictoryView
+var intro: IntroView
 var victory_front: VictoryView
 var _time := 0.0
 
@@ -31,6 +32,9 @@ func _ready() -> void:
 	trails.game = game
 	trails.arena = self
 	add_child(trails)  # before the riders: trails draw behind them
+	intro = IntroView.new()
+	intro.game = game
+	add_child(intro)
 	victory_back = VictoryView.new()
 	victory_back.game = game
 	victory_back.arena = self
@@ -72,6 +76,7 @@ func refresh() -> void:
 	fx.queue_redraw()
 	trails.queue_redraw()
 	victory_back.queue_redraw()
+	intro.queue_redraw()
 	victory_front.queue_redraw()
 	queue_redraw()
 
@@ -79,6 +84,13 @@ func refresh() -> void:
 ## Match-end sequence: loser blinks then vanishes (VictoryView shatters it), winner
 ## hovers, camera zooms in on the winner and shakes on the shatter. Visual only.
 func _apply_victory() -> void:
+	if game.in_intro():
+		var it := game.intro_time()
+		for p in 2:
+			rider_views[p * 2].position.y += IntroView.bob(it, p)
+			rider_views[p * 2].modulate = Color.WHITE  # no spawn-invulnerability flicker in the showcase
+		_apply_camera(IntroView.camera(game, it))
+		return
 	if not game.is_over():
 		scale = Vector2.ONE
 		position = Vector2.ZERO
@@ -96,7 +108,10 @@ func _apply_victory() -> void:
 		if m != null:
 			main.position = VictoryView.loser_pos(game, p, t)
 			main.modulate = m
-	var cam := VictoryView.camera(game, t)
+	_apply_camera(VictoryView.camera(game, t))
+
+
+func _apply_camera(cam: Dictionary) -> void:
 	var z: float = cam["zoom"]
 	var c: Vector2 = cam["center"]
 	var half := Vector2(W, H) / (2.0 * z)

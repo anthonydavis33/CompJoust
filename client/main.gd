@@ -10,8 +10,9 @@ var bot_level := 1
 var _screen: Node = null
 var _ui: CanvasLayer
 var net: NetClient  ## one connection for the app, kept across screens
-var net_cfg := {"host": "127.0.0.1", "port": NetProtocol.DEFAULT_PORT, "delay": 2,
-	"latency": 0, "jitter": 0, "loss": 0}
+var finder: ServerFinder  ## LAN beacon / built-in server lookup for Play Online
+## server "" = find one automatically; otherwise "host" or "host:port" typed in Settings.
+var net_cfg := {"server": "", "delay": 2, "latency": 0, "jitter": 0, "loss": 0}
 var _net_bot := false  ## dev: a bot plays our side online
 var _net_auto := false  ## dev: quit after the match (tools/net_test)
 
@@ -39,8 +40,10 @@ func _ready() -> void:
 	net = NetClient.new()
 	add_child(net)
 	net.match_started.connect(_on_match_started)
+	finder = ServerFinder.new()
+	add_child(finder)
 	_load_net_cfg()
-	# Dev: auto-join a server, e.g. -- --online=127.0.0.1 --bot --netsim=50,10,5 --delay=2
+	# Dev: auto-join a server (or --online=auto to find one), e.g. -- --online=127.0.0.1 --bot --netsim=50,10,5 --delay=2
 	# (tools/net_test runs two of these against a local server and compares the hashes).
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--online="):
@@ -171,19 +174,42 @@ func start_game(mode: String, playback: Replay = null) -> void:
 
 # ---------------------------------------------------------------- online
 
-func show_online(status := "") -> void:
+func show_online(status := "", auto_search := true) -> void:
 	if net != null:
 		net.leave()
+	finder.stop()
 	var box := _make_screen("Play Online")
 	box.custom_minimum_size = Vector2(420, 0)
+	var status_lbl := Label.new()
+	status_lbl.text = status
+	status_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	status_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	status_lbl.custom_minimum_size = Vector2(400, 40)
+	status_lbl.add_theme_font_size_override("font_size", 14)
+	box.add_child(status_lbl)
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	box.add_child(row)
+	var again := _button(row, "Find a match", func() -> void: pass)
+	again.custom_minimum_size = Vector2(150, 30)
+	var back := _button(row, "Back", func() -> void:
+		finder.stop()
+		net.leave()
+		show_main_menu())
+	back.custom_minimum_size = Vector2(90, 30)
+	var more := _button(row, "Settings", func() -> void: pass)
+	more.custom_minimum_size = Vector2(90, 30)
+
+	# Settings (hidden): a fixed server address, input delay, and the bad-network simulator.
 	var grid := GridContainer.new()
 	grid.columns = 2
+	grid.visible = false
 	box.add_child(grid)
 	var host := LineEdit.new()
-	host.text = "%s:%d" % [net_cfg["host"], net_cfg["port"]] if int(net_cfg["port"]) != NetProtocol.DEFAULT_PORT else str(net_cfg["host"])
-	host.placeholder_text = "server IP, e.g. 203.0.113.7 or 192.168.1.20"
-	host.custom_minimum_size = Vector2(260, 0)
-	_grid_row(grid, "Server", host)
+	host.text = str(net_cfg["server"])
+	host.placeholder_text = "automatic"
+	host.custom_minimum_size = Vector2(240, 0)
+	_grid_row(grid, "Server (blank = automatic)", host)
 	var delay := _choice([0, 1, 2, 3, 4], int(net_cfg["delay"]), "%d ticks")
 	_grid_row(grid, "Input delay", delay)
 	var lat := _choice([0, 25, 50, 100, 150, 250], int(net_cfg["latency"]), "+%d ms")
@@ -192,42 +218,47 @@ func show_online(status := "") -> void:
 	_grid_row(grid, "Sim jitter", jit)
 	var loss := _choice([0, 1, 3, 5, 10, 20], int(net_cfg["loss"]), "%d%% loss")
 	_grid_row(grid, "Sim packet loss", loss)
-	var status_lbl := Label.new()
-	status_lbl.text = status if status != "" else "Both players join the same server; the first two are matched."
-	status_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	status_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	status_lbl.custom_minimum_size = Vector2(400, 0)
-	status_lbl.add_theme_font_size_override("font_size", 11)
-	var row := HBoxContainer.new()
-	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	box.add_child(row)
-	var join := _button(row, "Join match", func() -> void: pass)
-	join.custom_minimum_size = Vector2(160, 30)
-	var back := _button(row, "Back", func() -> void:
-		net.leave()
-		show_main_menu())
-	back.custom_minimum_size = Vector2(100, 30)
-	box.add_child(status_lbl)
-	var on_status := func(t: String) -> void: status_lbl.text = t
-	var on_lost := func(why: String) -> void:
-		status_lbl.text = "Not connected: " + why
-		join.disabled = false
-	net.status_changed.connect(on_status)
-	net.connection_lost.connect(on_lost)
-	box.tree_exiting.connect(func() -> void:
-		net.status_changed.disconnect(on_status)
-		net.connection_lost.disconnect(on_lost))
-	join.pressed.connect(func() -> void:
-		var hp := _split_host(host.text.strip_edges())
-		net_cfg["host"] = hp[0]
-		net_cfg["port"] = hp[1]
+	more.pressed.connect(func() -> void: grid.visible = not grid.visible)
+
+	var search := func() -> void:
+		net_cfg["server"] = host.text.strip_edges()
 		net_cfg["delay"] = [0, 1, 2, 3, 4][delay.selected]
 		net_cfg["latency"] = [0, 25, 50, 100, 150, 250][lat.selected]
 		net_cfg["jitter"] = [0, 5, 15, 30, 60][jit.selected]
 		net_cfg["loss"] = [0, 1, 3, 5, 10, 20][loss.selected]
 		_save_net_cfg()
-		join.disabled = true
-		_join())
+		net.leave()
+		again.disabled = true
+		if net_cfg["server"] != "":
+			var hp := _split_host(net_cfg["server"])
+			_join(hp[0], hp[1])
+		else:
+			status_lbl.text = "Looking for a server ..."
+			finder.start()
+	again.pressed.connect(search)
+	var on_found := func(h: String, port: int, where: String) -> void:
+		status_lbl.text = "Found a server on this Wi-Fi" if where == "lan" else "Connecting ..."
+		_join(h, port)
+	var on_failed := func(why: String) -> void:
+		status_lbl.text = why
+		again.disabled = false
+	var on_status := func(t: String) -> void: status_lbl.text = t
+	var on_lost := func(why: String) -> void:
+		status_lbl.text = "Not connected: " + why
+		again.disabled = false
+	finder.found.connect(on_found)
+	finder.failed.connect(on_failed)
+	net.status_changed.connect(on_status)
+	net.connection_lost.connect(on_lost)
+	box.tree_exiting.connect(func() -> void:
+		finder.found.disconnect(on_found)
+		finder.failed.disconnect(on_failed)
+		net.status_changed.disconnect(on_status)
+		net.connection_lost.disconnect(on_lost))
+	if auto_search:
+		search.call()
+	elif status == "":
+		status_lbl.text = "Tap Find a match to play again."
 
 
 func _grid_row(grid: GridContainer, label: String, ctl: Control) -> void:
@@ -252,10 +283,10 @@ static func _split_host(text: String) -> Array:
 	return [text if text != "" else "127.0.0.1", NetProtocol.DEFAULT_PORT]
 
 
-func _join() -> void:
+func _join(host: String, port: int) -> void:
 	net.set_conditions(int(net_cfg["latency"]), int(net_cfg["jitter"]), float(net_cfg["loss"]))
 	Cosmetics.ensure_loaded()
-	net.join(net_cfg["host"], int(net_cfg["port"]), {
+	net.join(host, port, {
 		"protocol": NetProtocol.PROTOCOL, "sim_version": SimConst.SIM_VERSION,
 		"name": OS.get_name(), "loadout": Cosmetics.resolved_loadout(0),
 		"arena": Cosmetics.arena.duplicate(),
@@ -267,7 +298,7 @@ func _on_match_started(info: Dictionary) -> void:
 	var g := Game.new()
 	g.setup_online(net, info, int(net_cfg["delay"]), _net_bot)
 	g.auto_quit = _net_auto
-	g.exit_requested.connect(func() -> void: show_online())
+	g.exit_requested.connect(func() -> void: show_online("", false))
 	add_child(g)
 	_screen = g
 	if OS.get_cmdline_user_args().has("--overlay"):
@@ -276,8 +307,6 @@ func _on_match_started(info: Dictionary) -> void:
 
 func _auto_online(target: String) -> void:
 	var hp := _split_host(target)
-	net_cfg["host"] = hp[0]
-	net_cfg["port"] = hp[1]
 	_net_bot = OS.get_cmdline_user_args().has("--bot")
 	_net_auto = true
 	for arg in OS.get_cmdline_user_args():
@@ -292,8 +321,15 @@ func _auto_online(target: String) -> void:
 		print("NETRESULT error=", why)
 		get_tree().quit(2))
 	net.status_changed.connect(func(t: String) -> void: print("NET ", t))
-	show_online("Auto-joining %s ..." % target)
-	_join()
+	if target == "auto":  # find the server like the Play Online button does
+		net_cfg["server"] = ""
+		show_online()
+		finder.failed.connect(func(why: String) -> void:
+			print("NETRESULT error=", why)
+			get_tree().quit(2))
+		return
+	show_online("Auto-joining %s ..." % target, false)
+	_join(hp[0], hp[1])
 
 
 func _start_server() -> void:
