@@ -23,9 +23,10 @@ var _chunk_cache: Dictionary = {}  ## texture rid -> Array of {src: Rect2, off: 
 
 func _draw() -> void:
 	var s := game.state
-	var last := s.tick - 1
-	_update_bursts(s)
-	_draw_bursts(s.tick)
+	var now := game.view_tick()
+	var last := now - 1
+	_update_bursts(s, now)
+	_draw_bursts(now)
 	for p in 2:
 		var r := s.riders[p]
 		var pos := game.render_pos(p)
@@ -69,15 +70,15 @@ func _draw() -> void:
 
 # ---------------------------------------------------------------- armor burst
 
-func _update_bursts(s: MatchState) -> void:
+func _update_bursts(s: MatchState, now: int) -> void:
 	# Drop bursts from "the future" (rollback / restart) and finished ones.
 	for key in _bursts.keys():
 		var b: Dictionary = _bursts[key]
-		if b["tick"] > s.tick or s.tick - b["tick"] > BURST_TICKS:
+		if b["tick"] > now or now - b["tick"] > BURST_TICKS:
 			_bursts.erase(key)
 	for p in 2:
 		var r := s.riders[p]
-		if r.ev_hit < 0 or s.tick - r.ev_hit > 10:
+		if r.ev_hit < 0 or now - r.ev_hit > 10:
 			continue
 		var key := "%d:%d" % [p, r.ev_hit]
 		if _bursts.has(key):

@@ -31,7 +31,7 @@ var _dash_seen_tick: Array[int] = [-1, -1]  ## last tick each rider was seen das
 
 func _draw() -> void:
 	var s := game.state
-	var now := s.tick
+	var now := game.view_tick()
 	if now < _last_tick:  # rollback / restart
 		_puffs = _puffs.filter(func(d: Dictionary) -> bool: return d["born"] <= now)
 		for p in 2:

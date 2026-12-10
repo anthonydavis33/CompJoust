@@ -236,6 +236,8 @@ Effects are PixelLab VFX spritesheets with per-frame durations and a pivot. Each
 - Each chunk has a dark backing so it reads on any background.
 - The motion is a pure function of (hit tick, chunk index), so re-drawing after a rollback gives the same result.
 
+**Match-end epilogue.** When the match ends the sim stops, but a visual-only clock (`Game.post_ticks`, `POST_END_TICKS` = 120, 2 s) keeps effects and rider animation running so the final death effect plays out. The results panel appears after it. Views take their tick from `Game.view_tick()` (sim tick + epilogue); the HUD timer stays on the sim tick. Replays and hashes are unaffected.
+
 **Draw order.** `TrailView` is drawn behind the riders and `FxView` in front of them.
 
 **Rollback and restart.** Trail puffs, position history and bursts are client-side lists. Entries newer than the current tick are dropped.
@@ -280,7 +282,7 @@ Other dev flags:
 
 - `-- --cosmetics` opens the cosmetics screen directly.
 - `-- --autotest` runs the determinism suite and quits.
-- `-- --fxlog` prints a line per hit and dash (tick, player, lives, position). Use it to find frames when checking effects with `--write-movie`.
+- `-- --fxlog` prints a line per hit and dash (tick, player, lives, position), and the match-end tick. Use it to find frames when checking effects with `--write-movie`.
 
 ## Open tuning questions
 

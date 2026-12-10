@@ -13,6 +13,9 @@ signal exit_requested
 
 const TICK_DT := 1.0 / 60.0
 const MAX_STEPS_PER_FRAME := 8
+## Visual-only epilogue: effects keep animating this long after the match ends
+## (so the final death plays out) before the results panel appears. Not part of the sim.
+const POST_END_TICKS := 120
 const REPLAY_DIR := "user://replays"
 
 var mode := "bot"
@@ -37,6 +40,7 @@ var debug_menu: DebugMenu
 
 var _acc := 0.0
 var _ended := false
+var post_ticks := 0  ## visual ticks elapsed since the match ended (sim is frozen)
 var _ui: CanvasLayer
 var _dbg_button: Button
 var _end_panel: PanelContainer
@@ -102,6 +106,7 @@ func start_match() -> void:
 	sources = _make_sources()
 	tainted = false
 	_ended = false
+	post_ticks = 0
 	_acc = 0.0
 	_last_warn_sec = -1
 	_end_panel.visible = false
@@ -129,11 +134,14 @@ func _process(delta: float) -> void:
 		var cap := MAX_STEPS_PER_FRAME * speed
 		while _acc >= TICK_DT and steps < cap:
 			_acc -= TICK_DT
-			_tick()
+			if _ended:
+				_post_tick()
+			else:
+				_tick()
 			steps += 1
 		if steps >= cap:
 			_acc = 0.0  # fell too far behind (debugger pause, hitch): drop time instead of spiralling
-	alpha = clampf(_acc / TICK_DT, 0.0, 1.0) if (interpolate and not paused) else 1.0
+	alpha = clampf(_acc / TICK_DT, 0.0, 1.0) if (interpolate and not paused and not _ended) else 1.0
 	arena.refresh()
 	overlay.queue_redraw()
 	hud.queue_redraw()
@@ -155,9 +163,23 @@ func _tick() -> void:
 		_on_end()
 
 
+## Tick used by views for animation and effect ages: the sim tick, plus the epilogue.
+func view_tick() -> int:
+	return state.tick + post_ticks
+
+
+func _post_tick() -> void:
+	post_ticks += 1
+	if post_ticks == POST_END_TICKS:
+		_end_panel.visible = true
+
+
 func step_once() -> void:
 	paused = true
-	_tick()
+	if _ended:
+		_post_tick()
+	else:
+		_tick()
 
 
 func _play_events() -> void:
@@ -200,6 +222,8 @@ func _on_end() -> void:
 	if _ended:
 		return
 	_ended = true
+	if _fxlog:
+		print("FX tick=%d end %s" % [state.tick, Replay.result_text(state.result)])
 	replay.finish(state)
 	Sfx.play("end")
 	var lines := PackedStringArray()
@@ -211,7 +235,7 @@ func _on_end() -> void:
 	else:
 		lines.append(_save_replay())
 	_end_label.text = "\n".join(lines)
-	_end_panel.visible = true
+	# The panel appears after POST_END_TICKS of epilogue (see _post_tick).
 
 
 func _save_replay() -> String:

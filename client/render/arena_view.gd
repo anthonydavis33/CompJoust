@@ -50,12 +50,12 @@ func refresh() -> void:
 		var ghost := rider_views[p * 2 + 1]
 		var r := game.state.riders[p]
 		main.position = pos
-		main.show_frame(r, game.state.tick, game.tunables)
+		main.show_frame(r, game.view_tick(), game.tunables)
 		var near_edge := pos.x < 30.0 or pos.x > W - 30.0
 		ghost.visible = near_edge
 		if near_edge:
 			ghost.position = Vector2(pos.x + (W if pos.x < W * 0.5 else -W), pos.y)
-			ghost.show_frame(r, game.state.tick, game.tunables)
+			ghost.show_frame(r, game.view_tick(), game.tunables)
 	fx.queue_redraw()
 	trails.queue_redraw()
 	queue_redraw()
@@ -138,7 +138,7 @@ func _draw_zone_line(y: float) -> void:
 
 func _draw_hand_for(s: MatchState, t: SimTunables, p: int, lava_y: float) -> void:
 	var r := s.riders[p]
-	var last := s.tick - 1
+	var last := game.view_tick() - 1
 	var grab_age := last - r.ev_grab
 	if r.ev_grab >= 0 and grab_age < 40:
 		# Grab animation: a big closed fist rising then sinking at the grab spot.
