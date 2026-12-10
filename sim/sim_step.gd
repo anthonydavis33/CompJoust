@@ -194,16 +194,21 @@ static func _collide(s: MatchState, t: SimTunables) -> void:
 		return
 	var sx := _contact_side(a, b, dx)  # +1: b is to the right of a
 	var diff := lance_tip_y(b, t) - lance_tip_y(a, t)  # > 0: b's lance is lower
-
-	if absi(diff) <= t.equal_height_threshold:
+	# Back hit: both face the same way, so the one behind rides lance-first into the
+	# other's back. It wins whatever the heights. (Face-to-face or back-to-back: height.)
+	var a_wins := diff > 0
+	var back := t.back_hits != 0 and a.facing == b.facing
+	if back:
+		a_wins = a.facing == sx  # a faces toward b: a is behind b
+	elif absi(diff) <= t.equal_height_threshold:
 		_bounce(s, t, a, b, sx, dx, dy)
 		return
-	var loser: RiderState = b if diff > 0 else a
-	var winner: RiderState = a if diff > 0 else b
+	var loser: RiderState = b if a_wins else a
+	var winner: RiderState = a if a_wins else b
 	if loser.invuln > 0:
 		_bounce(s, t, a, b, sx, dx, dy)
 		return
-	var away := sx if diff > 0 else -sx  # pushes the loser away from the winner
+	var away := sx if a_wins else -sx  # pushes the loser away from the winner
 	loser.lives -= 1
 	loser.invuln = t.hit_invuln
 	loser.vx = away * t.hit_knockback_x

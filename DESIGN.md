@@ -51,7 +51,7 @@ Living record of every decision and tunable. Update it in the same commit as the
   - Lava surface at y=336.
   - Three one-way ledges, mirror-symmetric: (40–180, y240), (460–600, y240), (250–390, y140).
 - **Rider:** 28×28 px box centred on (x, y). It grew 20 → 24 in the cosmetics pass and 24 → 28 after playtesting; the user asked for it a little bigger each time. The lance tip is about 4.7 px above centre (scaled with the box), so comparing lance heights is the same as comparing rider heights. The visual lance extends 6 px beyond the box, but only the box collides.
-- **Hits from behind:** facing plays no part in a joust. When two boxes overlap, the higher lance tip wins wherever either rider is pointing, so a rider can be hit from behind and can hit an opponent who is facing away. Within `equal_height_threshold` (4 px) it's a bounce.
+- **Back hits** (`back_hits` = 1, user decision): if both riders face the same way when their boxes touch, the one behind is riding lance-first into the other's back and wins, whatever the heights. Face-to-face or back-to-back contact is decided by lance height as before, and within `equal_height_threshold` (4 px) it's a bounce. Invulnerability still turns any hit into a bounce. The debug overlay shows "BACK HIT" when facings match.
 - **Flap:**
   - Upward impulse is added to vy.
   - With motion (or from standstill), the push is added to vx in the flap direction.
@@ -110,6 +110,7 @@ Living record of every decision and tunable. Update it in the same commit as the
 | flap_cancels_dash | 1 | |
 | equal_height_threshold | 1024 | 4 px |
 | hit_invuln | 60 | 1.0 s |
+| back_hits | 1 | 1 = a back hit wins regardless of height; 0 = height decides every contact |
 | hit_dash_lock | 45 | after being hit, no dash for 0.75 s: the dash cooldown is raised to at least this. The user decided a hit rider shouldn't be able to dash straight out. |
 | hit_knockback_x / _y | 768 / 512 | 3.0 / 2.0 px/tick |
 | hit_winner_recoil_x | 256 | 1 px/tick |

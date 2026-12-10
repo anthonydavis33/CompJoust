@@ -27,6 +27,7 @@ func run_all(record := false) -> bool:
 	_check_sim_purity()
 	_check_types()
 	_check_snapshot_roundtrip()
+	_check_joust_rules()
 	_check_repeatability()
 	_check_rollback()
 	if record:
@@ -140,6 +141,42 @@ func _check_types() -> void:
 		_pass("all state + tunable fields are int")
 	else:
 		_fail("non-int fields: " + ", ".join(bad))
+
+
+## Contact rules on hand-placed riders: height decides face-to-face; a back hit
+## always wins for the rider behind, even when it is lower.
+func _check_joust_rules() -> void:
+	var t := SimTunables.new()
+	var cases := [
+		# [a.facing, b.facing, a lower than b?, expected loser index]
+		[1, -1, false, 1],  # face to face, a higher -> b loses
+		[1, -1, true, 0],   # face to face, a lower  -> a loses
+		[1, 1, true, 1],    # both face right, a behind b and lower -> b still loses (back hit)
+		[-1, -1, false, 0], # both face left, b behind a, b lower -> a loses (back hit)
+	]
+	var ok := true
+	for c in cases:
+		var s := SimStep.new_match(t, 1)
+		var a := s.riders[0]
+		var b := s.riders[1]
+		for r in [a, b]:
+			r.vx = 0
+			r.vy = 0
+			r.invuln = 0
+			r.grounded = 0
+		a.x = 200 * SimConst.SUB
+		b.x = a.x + t.rider_w / 2
+		a.y = 120 * SimConst.SUB
+		b.y = a.y + (-t.rider_h / 3 if c[2] else t.rider_h / 3)
+		a.facing = c[0]
+		b.facing = c[1]
+		SimStep._collide(s, t)
+		var loser := 0 if a.lives < t.lives else (1 if b.lives < t.lives else -1)
+		if loser != c[3]:
+			ok = false
+			_fail("joust rule %s: loser P%d, expected P%d" % [str(c), loser + 1, c[3] + 1])
+	if ok:
+		_pass("joust rules: height face-to-face, back hits beat height")
 
 
 func _check_snapshot_roundtrip() -> void:

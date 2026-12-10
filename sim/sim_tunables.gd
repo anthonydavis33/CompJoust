@@ -32,6 +32,7 @@ extends Resource
 
 # --- Joust ---
 @export var equal_height_threshold: int = 1024  ## 4 px between lance tips = bounce, no damage
+@export var back_hits: int = 1  ## 1 = riding into an opponent's back always hits, whatever the heights
 @export var hit_invuln: int = 60
 @export var hit_dash_lock: int = 45  ## after being hit, no dash for this many ticks (uses the dash cooldown)
 @export var hit_knockback_x: int = 768
@@ -64,7 +65,7 @@ const SIM_KEYS := [
 	"gravity", "flap_impulse_y", "flap_push_x", "reverse_brake_x", "max_speed_x",
 	"max_rise", "max_fall", "air_drag_div", "ground_friction_div", "ceiling_restitution_pct",
 	"dash_speed", "dash_ticks", "dash_cooldown", "flap_cancels_dash",
-	"equal_height_threshold", "hit_invuln", "hit_dash_lock", "hit_knockback_x", "hit_knockback_y",
+	"equal_height_threshold", "back_hits", "hit_invuln", "hit_dash_lock", "hit_knockback_x", "hit_knockback_y",
 	"hit_winner_recoil_x", "bounce_base_x", "bounce_offset_y", "lives",
 	"normal_ticks", "sink_ticks", "sink_depth", "hand_zone", "hand_delay", "respawn_invuln",
 	"invuln_protects_env", "sudden_death_tick", "lava_rise_interval", "lava_rise_step",
@@ -79,7 +80,7 @@ const RANGES := {
 	"reverse_brake_x": [0, 1024], "max_speed_x": [64, 4096], "max_rise": [64, 4096],
 	"max_fall": [64, 4096], "air_drag_div": [0, 4096], "ground_friction_div": [0, 256],
 	"ceiling_restitution_pct": [0, 150], "dash_speed": [0, 4096], "dash_ticks": [0, 60],
-	"dash_cooldown": [0, 600], "flap_cancels_dash": [0, 1], "equal_height_threshold": [0, 8192],
+	"dash_cooldown": [0, 600], "flap_cancels_dash": [0, 1], "equal_height_threshold": [0, 8192], "back_hits": [0, 1],
 	"hit_invuln": [0, 300], "hit_dash_lock": [0, 600], "hit_knockback_x": [0, 4096], "hit_knockback_y": [0, 4096],
 	"hit_winner_recoil_x": [0, 4096], "bounce_base_x": [0, 4096], "bounce_offset_y": [0, 4096],
 	"lives": [1, 9], "normal_ticks": [60, 36000], "sink_ticks": [1, 1200],
