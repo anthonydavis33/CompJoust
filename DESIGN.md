@@ -5,7 +5,7 @@ Living record of every decision and tunable. Update it in the same commit as the
 ## Status
 
 - **Phase 1 (deterministic sim + local play):** done. The determinism suite passes on Windows and on a Samsung S24 Ultra (SM-S928U, Snapdragon 8 Gen 3, Android build), with identical golden hashes on both.
-- **Phase 2 (online prototype):** built. Headless ENet relay/authority server, client rollback, network simulator, automatic server finding (LAN beacon, then a built-in internet address). Verified on one PC (`tools/net_test.ps1`: server + two bot clients under simulated lag/loss finish on the server's exact hash) and phone vs PC over home Wi-Fi (2026-12-09: in sync, 1 rollback in a 29 s match). Next: a VPS so testers can play over the internet.
+- **Phase 2 (online prototype):** built. Headless ENet relay/authority server, client rollback, network simulator, automatic server finding (LAN beacon, then a built-in internet address). Verified on one PC (`tools/net_test.ps1`: server + two bot clients under simulated lag/loss finish on the server's exact hash) and phone vs PC over home Wi-Fi (2026-12-09: in sync, 1 rollback in a 29 s match). Internet server: a $6/month DigitalOcean droplet (NYC1, 1 vCPU, 1 GB) at 69.55.49.216, set up with `tools/server/setup_vps.sh`; two bot clients from home played a full match through it in sync (2026-12-09).
 
 ## Non-negotiables (from the brief)
 
@@ -327,7 +327,7 @@ Every slot without art falls back to a procedural effect.
 - **Forfeit.** A disconnect, or 10 s with no packets during a match, loses the match for that player. The silence clock starts at match start: a player waiting in the queue sends nothing (fixed after the first phone test forfeited the waiting player at tick 0).
 - **Finding a server (no typed address).** Play Online starts searching straight away:
   1. **LAN:** every server broadcasts `CJSRV <protocol> <sim> <port>` to UDP 7778 every 500 ms. The client listens for 1.2 s and joins the first matching server. Broadcasting from the server means only the *phone* receives on 7778; the PC needs no extra firewall rule. VPS servers run with `--no-beacon`.
-  2. **Internet:** otherwise it joins `NetProtocol.PUBLIC_SERVER`, the address built into the app (empty until there is a VPS).
+  2. **Internet:** otherwise it joins `NetProtocol.PUBLIC_SERVER`, the address built into the app (currently the NYC1 droplet).
   3. Settings on the online screen still allow a fixed address, input delay and the network simulator.
 - **Versions.** HELLO carries the protocol and `SIM_VERSION`. The server rejects a mismatch, so a phone with an old build can't desync silently.
 - **Tunables.** The server sends its `SIM_KEYS` in START, and both clients play with those. Live tunables (F2/DBG), pause, step and restart are disabled online.

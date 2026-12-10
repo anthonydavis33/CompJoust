@@ -25,11 +25,11 @@ const MAX_INPUTS_PER_PACKET := 64
 ## 1. LAN: every server broadcasts a small beacon to UDP DISCOVERY_PORT twice a second;
 ##    a client listens for one for LAN_WAIT_MS and joins the server that sent it.
 ## 2. Internet: otherwise it joins PUBLIC_SERVER ("host" or "host:port"), the address
-##    built into the app. Empty until there is a VPS (README "Online play" step 3).
+##    built into the app (README "Online play" step 3).
 const DISCOVERY_PORT := 7778
 const BEACON_MS := 500
 const LAN_WAIT_MS := 1200
-const PUBLIC_SERVER := ""
+const PUBLIC_SERVER := "69.55.49.216"  ## DigitalOcean NYC1 droplet (tools/server/setup_vps.sh)
 const _BEACON_TAG := "CJSRV"
 
 # Control (reliable)
