@@ -50,7 +50,7 @@ Living record of every decision and tunable. Update it in the same commit as the
   - Full-width ground top at y=328.
   - Lava surface at y=336.
   - Three one-way ledges, mirror-symmetric: (40–180, y240), (460–600, y240), (250–390, y140).
-- **Rider:** 20×20 px box centred on (x, y). The lance tip is 4 px above centre, so comparing lance heights is the same as comparing rider heights. The visual lance extends 6 px beyond the box, but only the box collides.
+- **Rider:** 24×24 px box centred on (x, y). It was 20×20 until the cosmetics pass; the user asked for it a little bigger. The lance tip is 4 px above centre, so comparing lance heights is the same as comparing rider heights. The visual lance extends 6 px beyond the box, but only the box collides.
 - **Flap:**
   - Upward impulse is added to vy.
   - With motion (or from standstill), the push is added to vx in the flap direction.
@@ -96,7 +96,7 @@ Living record of every decision and tunable. Update it in the same commit as the
 
 | Key | Value | Meaning |
 |---|---|---|
-| rider_w / rider_h | 5120 / 5120 | 20×20 px hitbox |
+| rider_w / rider_h | 6144 / 6144 | 24×24 px hitbox |
 | lance_tip_offset_y | −1024 | tip 4 px above centre |
 | gravity | 38 | 0.15 px/tick² |
 | flap_impulse_y | 512 | 2.0 px/tick up per flap |
@@ -196,12 +196,13 @@ Everything visible about a rider or the arena is a swappable cosmetic. Cosmetics
 
 - **Rider layers** (mount, rider, chest, helmet, lance, effects) are authored at **2 art px per game px** and drawn at `Cosmetics.ART_SCALE` = 0.5.
   - At the phone's 4× window scale (S24: 640×360 → 2560×1440) each art pixel is exactly 2×2 screen pixels. On a 1280×720 desktop window it is 1×1. Both are crisp.
-  - Why 2×: at 1:1 a 20 px hitbox leaves about 5 px for a helmet, which is too small to make cosmetics distinguishable.
+  - Why 2×: at 1:1 a 24 px hitbox leaves about 6 px for a helmet, which is too small to make cosmetics distinguishable.
 - **Arena art** (background 640×360, ground strip 640×32, platforms 140 px wide) is 1:1 game px.
-- **Rider canvas:** each rider layer is a 64×64 canvas.
-  - Its centre (32,32) is the hitbox centre, and the hitbox is art px 12..52.
-  - The mount's feet sit on y = 52, the hitbox bottom, so grounded riders stand on the surface.
-  - Starter rider + mount art is about 21×23 game px against the 20×20 hitbox. Growing the hitbox ("a little bigger") is a sim tunable change (`rider_w/h`). The art would then be regenerated, or redrawn at the new size, to stay 2:1.
+- **Rider canvas:** each rider layer is an 80×80 canvas.
+  - Its centre (40,40) is the hitbox centre, and the 24 px hitbox is art px 16..64.
+  - The mount's feet sit on y = 64, the hitbox bottom, so grounded riders stand on the surface.
+  - Bare mounts are generated at 56×56 and lances at 56×56.
+  - Changing the hitbox again: update `HITBOX_GAME_PX` in `tools/art/gen_cosmetics.py` and `CANVAS` there and in `Cosmetics`, then regenerate the mount, rider, chest, helmet and lance slots with `--force`. That keeps the 2:1 ratio. Effects and arena art don't depend on hitbox size.
 
 ### Layering and fairness
 

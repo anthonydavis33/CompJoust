@@ -1,13 +1,13 @@
 {
   "name": "Oak Lance",
   "tip": [
-    43,
-    5
+    51,
+    2
   ],
   "recipe": {
     "id": "oak",
     "name": "Oak Lance",
     "seed": 61,
-    "desc": "one long wooden jousting lance with a pointed steel tip and a cone hand guard, perfectly horizontal, pointing right, game item, plain empty background"
+    "desc": "one long thin slender wooden jousting lance with a small pointed steel tip and a small hand guard, perfectly horizontal, pointing right, game item, plain empty background"
   }
 }

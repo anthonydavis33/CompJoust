@@ -1,13 +1,13 @@
 {
   "name": "Ornate Lance",
   "tip": [
-    42,
-    5
+    53,
+    6
   ],
   "recipe": {
     "id": "ornate",
     "name": "Ornate Lance",
     "seed": 62,
-    "desc": "one long ornate jousting lance with blue and white spiral stripes, a pointed silver tip and a cone hand guard, perfectly horizontal, pointing right, game item, plain empty background"
+    "desc": "one long thin slender ornate jousting lance with blue and white spiral stripes, a small pointed silver tip and a small hand guard, perfectly horizontal, pointing right, game item, plain empty background"
   }
 }

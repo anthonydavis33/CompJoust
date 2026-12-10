@@ -1,5 +1,5 @@
 {
-  "_doc": "Cosmetic generation recipes for tools/art/gen_cosmetics.py. Edit a prompt/seed, delete the item's output folder (or pass --force --only slot/id) and re-run. Rider-layer slots (mount, rider, chest, helmet, lance) use a 64x64 art canvas at 2 art px per game px; the hitbox is the centre 40x40 (art px 12..52). Arena slots are 1 art px per game px.",
+  "_doc": "Cosmetic generation recipes for tools/art/gen_cosmetics.py. Edit a prompt/seed, delete the item's output folder (or pass --force --only slot/id) and re-run. Rider-layer slots (mount, rider, chest, helmet, lance) use an 80x80 art canvas at 2 art px per game px; the 24 px hitbox is the centre 48x48 (art px 16..64). Arena slots are 1 art px per game px.",
   "style": "pixel art game sprite, side view, facing right, clean single color black outline, readable silhouette",
   "base_rider_desc": "add a knight rider sitting upright in the saddle, bare head with short brown hair, plain white cloth tunic, brown boots, no armor, one arm held forward at chest height as if gripping a lance (no lance shown)",
 
@@ -19,7 +19,7 @@
      "desc": "add a young squire rider sitting upright in the saddle, bare head with a blond braid, red cloth tunic, dark boots, no armor, one arm held forward at chest height as if gripping a lance (no lance shown)"}
   ],
   "chest": [
-    {"id": "steel_plate", "name": "Steel Breastplate", "seed": 43, "desc": "give the rider a full shiny steel plate cuirass covering the whole torso, with round steel shoulder pauldrons"},
+    {"id": "steel_plate", "name": "Steel Breastplate", "seed": 44, "desc": "give the rider a full shiny steel plate cuirass covering the whole torso, with round steel shoulder pauldrons"},
     {"id": "gold_scale", "name": "Gilded Scale", "seed": 42, "desc": "give the rider golden scale mail chest armor with a blue sash"}
   ],
   "helmet": [
@@ -27,8 +27,8 @@
     {"id": "plumed", "name": "Plumed Helm", "seed": 52, "desc": "give the rider an open-faced bronze helmet with a tall red feather plume"}
   ],
   "lance": [
-    {"id": "oak", "name": "Oak Lance", "seed": 61, "desc": "one long wooden jousting lance with a pointed steel tip and a cone hand guard, perfectly horizontal, pointing right, game item, plain empty background"},
-    {"id": "ornate", "name": "Ornate Lance", "seed": 62, "desc": "one long ornate jousting lance with blue and white spiral stripes, a pointed silver tip and a cone hand guard, perfectly horizontal, pointing right, game item, plain empty background"}
+    {"id": "oak", "name": "Oak Lance", "seed": 61, "desc": "one long thin slender wooden jousting lance with a small pointed steel tip and a small hand guard, perfectly horizontal, pointing right, game item, plain empty background"},
+    {"id": "ornate", "name": "Ornate Lance", "seed": 62, "desc": "one long thin slender ornate jousting lance with blue and white spiral stripes, a small pointed silver tip and a small hand guard, perfectly horizontal, pointing right, game item, plain empty background"}
   ],
 
   "trail": [

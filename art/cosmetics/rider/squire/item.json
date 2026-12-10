@@ -1,8 +1,8 @@
 {
   "name": "Squire",
   "head_offset": [
-    -1,
-    1
+    0,
+    0
   ],
   "recipe": {
     "id": "squire",

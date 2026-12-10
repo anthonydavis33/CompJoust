@@ -5,7 +5,7 @@ extends VBoxContainer
 
 signal back_requested
 
-const PREVIEW_SCALE := 3.0
+const PREVIEW_SCALE := 2.5
 const CYCLE := ["ground", "flap", "fall", "flap", "dash", "hit"]  ## preview pose loop
 
 var tunables: SimTunables
@@ -59,11 +59,11 @@ func _player_column(p: int) -> Control:
 	col.add_child(title)
 	# Preview: a RiderView scaled up inside a fixed-size box.
 	var box := Control.new()
-	box.custom_minimum_size = Vector2(170, 76)
+	box.custom_minimum_size = Vector2(170, 80)
 	box.clip_contents = true
 	col.add_child(box)
 	var holder := Node2D.new()
-	holder.position = Vector2(78, 40)
+	holder.position = Vector2(76, 44)
 	holder.scale = Vector2(PREVIEW_SCALE, PREVIEW_SCALE)
 	box.add_child(holder)
 	var v := RiderView.new()

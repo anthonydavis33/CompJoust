@@ -14,8 +14,8 @@
    {
     "name": "Griffin",
     "saddle_offset": [
-     2,
-     1
+     0,
+     0
     ],
     "id": "griffin",
     "dir": "res://art/cosmetics/mount/griffin/"
@@ -34,8 +34,8 @@
    {
     "name": "Squire",
     "head_offset": [
-     -1,
-     1
+     0,
+     0
     ],
     "id": "squire",
     "dir": "res://art/cosmetics/rider/squire/"
@@ -69,8 +69,8 @@
    {
     "name": "Oak Lance",
     "tip": [
-     43,
-     5
+     51,
+     2
     ],
     "id": "oak",
     "dir": "res://art/cosmetics/lance/oak/"
@@ -78,8 +78,8 @@
    {
     "name": "Ornate Lance",
     "tip": [
-     42,
-     5
+     53,
+     6
     ],
     "id": "ornate",
     "dir": "res://art/cosmetics/lance/ornate/"

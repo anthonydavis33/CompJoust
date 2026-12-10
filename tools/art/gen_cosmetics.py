@@ -10,8 +10,8 @@ art/cosmetics/<slot>/<id>/ with an item.json (name, anchors, recipe); intermedia
 composites go to art/_work/ (git-ignored). Existing items are skipped unless --force.
 
 How the layered rider works (see DESIGN.md "Cosmetics"):
-  * Every rider-layer image is a 64x64 canvas at 2 art px per game px; its centre (32,32)
-    is the hitbox centre, the hitbox is art px 12..52, the ground contact line is y=52.
+  * Every rider-layer image is an 80x80 canvas at 2 art px per game px; its centre (40,40)
+    is the hitbox centre, the 24 px hitbox is art px 16..64, the ground contact line is y=64.
   * The canonical mount is generated, then pixen-edited "add a rider"; the rider layer is
     the per-pixel difference. Chest/helmet layers are differences of further edits of that
     canonical composite, so all layers line up by construction.
@@ -38,8 +38,14 @@ OUT = ROOT / "art" / "cosmetics"
 WORK = ROOT / "art" / "_work"
 RECIPES = Path(__file__).parent / "recipes.json"
 
-CANVAS = 64
-GROUND_LINE = 52        # art px: hitbox bottom
+HITBOX_GAME_PX = 24     # SimTunables.rider_w / rider_h in game px
+ART_PER_GAME = 2        # Cosmetics.ART_SCALE = 1 / ART_PER_GAME
+CANVAS = 80             # rider-layer canvas (art px); centre = hitbox centre
+GROUND_LINE = CANVAS // 2 + HITBOX_GAME_PX * ART_PER_GAME // 2  # 64: hitbox bottom
+MOUNT_GEN = 56          # pixen size for a bare mount (fills ~52 px, a bit over the 48 px hitbox)
+LANCE_GEN = 56          # pixen size for a lance (~52 px long = 26 game px)
+LANCE_MAX_H = 14        # art px: thicker lances hide the rider (readability)
+LANCE_TIP_GAME = (HITBOX_GAME_PX // 2 + 6, -4)  # RiderView: (hw + 6, lance_tip_offset_y) in game px
 CAL_SEED = 11           # seed for the "add the base rider" edit (canonical + calibration)
 ARENA_W, ARENA_H = 640, 360
 LEDGE_W = 140
@@ -82,6 +88,41 @@ def clean(img: Image.Image, min_px: int = 5) -> Image.Image:
     return out
 
 
+def keep_major(img: Image.Image, frac: float = 0.25) -> Image.Image:
+    """Keep only opaque components at least `frac` the size of the largest one (drops stray
+    fragments such as a stick the edit model drew in the rider's hand)."""
+    w, h = img.size
+    m = alpha_mask(img)
+    seen = [[False] * w for _ in range(h)]
+    comps = []
+    for y in range(h):
+        for x in range(w):
+            if not m[y][x] or seen[y][x]:
+                continue
+            comp, stack = [], [(x, y)]
+            seen[y][x] = True
+            while stack:
+                cx, cy = stack.pop()
+                comp.append((cx, cy))
+                for dx in (-1, 0, 1):
+                    for dy in (-1, 0, 1):
+                        nx, ny = cx + dx, cy + dy
+                        if 0 <= nx < w and 0 <= ny < h and m[ny][nx] and not seen[ny][nx]:
+                            seen[ny][nx] = True
+                            stack.append((nx, ny))
+            comps.append(comp)
+    if not comps:
+        return img
+    big = max(len(c) for c in comps)
+    out = img.copy()
+    po = out.load()
+    for c in comps:
+        if len(c) < big * frac:
+            for cx, cy in c:
+                po[cx, cy] = (0, 0, 0, 0)
+    return out
+
+
 def largest_component_bbox(img: Image.Image) -> tuple[int, int, int, int] | None:
     w, h = img.size
     m = alpha_mask(img)
@@ -116,7 +157,7 @@ def diff_layer(before: Image.Image, after: Image.Image, thresh: int = 60) -> Ima
             p, q = pa[x, y], pb[x, y]
             if q[3] > 8 and sum(abs(p[i] - q[i]) for i in range(4)) > thresh:
                 po[x, y] = q
-    return clean(out)
+    return keep_major(clean(out))
 
 
 def best_offset(ref: Image.Image, other: Image.Image, radius: int = 8,
@@ -150,7 +191,7 @@ def shift(img: Image.Image, dx: int, dy: int) -> Image.Image:
 
 
 def place_in_template(img: Image.Image) -> Image.Image:
-    """Crop to content and place on the 64x64 canvas: centred x, feet on GROUND_LINE."""
+    """Crop to content and place on the template canvas: centred x, feet on GROUND_LINE."""
     bb = img.getbbox()
     spr = img.crop(bb)
     c = Image.new("RGBA", (CANVAS, CANVAS), (0, 0, 0, 0))
@@ -160,7 +201,7 @@ def place_in_template(img: Image.Image) -> Image.Image:
 
 def opaque_fraction(img: Image.Image) -> float:
     a = img.split()[3]
-    return sum(1 for v in a.getdata() if v > 8) / (img.width * img.height)
+    return sum(1 for v in a.tobytes() if v > 8) / (img.width * img.height)
 
 
 def surface_row(img: Image.Image) -> int:
@@ -265,7 +306,7 @@ class Gen:
             if not self.want("mount", it["id"]):
                 continue
             print(f"mount/{it['id']}")
-            stand = clean(place_in_template(pixen(f"{it['desc']}, {self.r['style']}", 48, 48, it["seed"])))
+            stand = clean(place_in_template(pixen(f"{it['desc']}, {self.r['style']}", MOUNT_GEN, MOUNT_GEN, it["seed"])))
             if it.get("canonical"):
                 (OUT / "mount" / it["id"]).mkdir(parents=True, exist_ok=True)
                 stand.save(OUT / "mount" / it["id"] / "stand.png")
@@ -296,7 +337,7 @@ class Gen:
                 c2.save(WORK / f"rider_{it['id']}.png")
                 layer = diff_layer(stand, c2)
                 top = ref.getbbox()[1]
-                head = list(best_offset(ref, layer, radius=6, rows=(top, top + 16)))
+                head = list(best_offset(ref, layer, radius=6, rows=(top, top + 20)))
                 print(f"  head_offset {head}")
             self.save_item("rider", it["id"], {"name": it["name"], "head_offset": head, "recipe": it},
                            {"rider.png": layer})
@@ -312,7 +353,7 @@ class Gen:
                 after = edit(comp, it["desc"], it["seed"] + attempt * 100)
                 after.save(WORK / f"{slot}_{it['id']}_{attempt}.png")
                 layer = diff_layer(comp, after)
-                n = sum(1 for v in layer.split()[3].getdata() if v > 8)
+                n = sum(1 for v in layer.split()[3].tobytes() if v > 8)
                 if n >= 25:
                     break
                 print(f"  only {n} px changed, retrying")
@@ -325,16 +366,16 @@ class Gen:
             print(f"lance/{it['id']}")
             crop = None
             for attempt in range(4):
-                im = pixen(it["desc"], 48, 48, it["seed"] + attempt * 100)
+                im = pixen(it["desc"], LANCE_GEN, LANCE_GEN, it["seed"] + attempt * 100)
                 im.save(WORK / f"lance_{it['id']}_{attempt}.png")
                 if opaque_fraction(im) > 0.35:
                     print("  background not removed, retrying")
                     continue
                 bb = largest_component_bbox(im)
                 crop = clean(im).crop(bb)
-                if crop.width >= 2.5 * crop.height:
+                if crop.width >= 3.5 * crop.height and crop.height <= LANCE_MAX_H:
                     break
-                print(f"  not horizontal enough ({crop.size}), retrying")
+                print(f"  not a thin horizontal lance ({crop.size}), retrying")
                 crop = None
             if crop is None:
                 print("  FAILED: no usable lance; tweak the recipe")
@@ -406,7 +447,7 @@ def load(p: Path) -> Image.Image | None:
 def compose_rider(mount: str, rider: str, chest: str | None, helmet: str | None, lance: str | None,
                   frame: str = "stand") -> Image.Image:
     """Python mirror of RiderView's layering, for the contact sheet (facing right)."""
-    c = Image.new("RGBA", (96, 64), (0, 0, 0, 0))
+    c = Image.new("RGBA", (CANVAS + 32, CANVAS), (0, 0, 0, 0))
     ox = 16
     mj = json.loads((OUT / "mount" / mount / "item.json").read_text())
     rj = json.loads((OUT / "rider" / rider / "item.json").read_text())
@@ -421,8 +462,8 @@ def compose_rider(mount: str, rider: str, chest: str | None, helmet: str | None,
     if lance:
         lj = json.loads((OUT / "lance" / lance / "item.json").read_text())
         li = load(OUT / "lance" / lance / "lance.png")
-        # sim tip: x = +16 game px from centre (hw + 6), y = lance_tip_offset_y = -4 game px
-        tip_art = (ox + 32 + 32, 32 - 8)
+        # sim tip: x = hw + 6 game px from centre, y = lance_tip_offset_y (-4 game px)
+        tip_art = (ox + CANVAS // 2 + LANCE_TIP_GAME[0] * ART_PER_GAME, CANVAS // 2 + LANCE_TIP_GAME[1] * ART_PER_GAME)
         c.alpha_composite(li, (tip_art[0] - lj["tip"][0], tip_art[1] - lj["tip"][1]))
     return c
 

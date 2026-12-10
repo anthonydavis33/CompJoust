@@ -10,7 +10,7 @@ extends RefCounted
 const CATALOG_PATH := "res://art/cosmetics/catalog.json"
 const LOADOUT_PATH := "user://loadout.cfg"
 const ART_SCALE := 0.5
-const CANVAS := 64  ## rider-layer canvas size in art px; its centre is the hitbox centre
+const CANVAS := 80  ## rider-layer canvas size in art px; its centre is the hitbox centre
 
 const RIDER_SLOTS := ["mount", "rider", "chest", "helmet", "lance", "trail", "bounce", "hit", "death"]
 const ARENA_SLOTS := ["background", "ground", "platform"]
