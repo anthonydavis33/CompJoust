@@ -7,11 +7,11 @@
     {"id": "warhorse", "name": "Winged Warhorse", "canonical": true, "seed": 101,
      "desc": "small winged warhorse pegasus mount (no horn) with an empty brown leather saddle, white feathered wings folded against its side, standing",
      "flap": "raise both wings high up above the back, mid wing flap, keep the horse body and saddle exactly in place",
-     "glide": "spread both wings wide out to the sides horizontally and tuck the legs as if flying, keep the body and saddle exactly in place"},
+     "glide": "keep the exact same side view profile facing right, do not turn toward the camera; lower both wings so they stretch backward behind the body in a level gliding pose and tuck the legs under the belly; keep the body, head and saddle exactly in place"},
     {"id": "griffin", "name": "Griffin", "seed": 202,
      "desc": "small griffin mount with an eagle head, golden-brown wings and a lion body, an empty red leather saddle on its back, wings folded, standing",
      "flap": "raise both wings high up above the back, mid wing flap, keep the body and saddle exactly in place",
-     "glide": "spread both wings wide out to the sides horizontally and tuck the legs as if flying, keep the body and saddle exactly in place"}
+     "glide": "keep the exact same side view profile facing right, do not turn toward the camera; lower both wings so they stretch backward behind the body in a level gliding pose and tuck the legs under the belly; keep the body, head and saddle exactly in place"}
   ],
   "rider": [
     {"id": "knight", "name": "Knight", "canonical": true},
@@ -34,6 +34,12 @@
   "trail": [
     {"id": "wind", "name": "Wind Streaks", "desc": "short motion trail puff for a dashing flyer in a 2D side view game: three thin white wind streak lines that stretch to the left and fade out, 6 frames, no loop, about 40 pixels wide and 24 pixels tall"},
     {"id": "sparkle", "name": "Sparkle Dust", "desc": "short magic dust trail puff for a dashing flyer in a 2D side view game: a small cloud of purple and pink sparkles drifting left and fading, 6 frames, no loop, about 40 pixels wide and 24 pixels tall"}
+  ],
+  "dash": [
+    {"id": "comet", "name": "Comet", "seed": 111, "tint": "#ffd66b",
+     "desc": "long horizontal glowing comet streak trail for a dash effect, bright white-yellow hot head at the right end, widening golden-orange energy tail that fades out toward the left end, side view, pixel art game effect, plain empty background"},
+    {"id": "shadow", "name": "Shadow Rush", "seed": 112, "tint": "#b48cff",
+     "desc": "long horizontal violet shadow smoke streak trail for a dash effect, bright lavender head at the right end, dark purple wispy smoky tail that fades out toward the left end, side view, pixel art game effect, plain empty background"}
   ],
   "bounce": [
     {"id": "clang", "name": "Clang", "desc": "metal clash spark for two jousting lances bouncing off each other in a 2D side view game: a bright white-yellow spark burst with a few short sparks spraying up and down, 6 frames, no loop, about 40 pixels across"},

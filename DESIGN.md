@@ -187,7 +187,7 @@ On Android:
 Everything visible about a rider or the arena is a swappable cosmetic. Cosmetics are client-only: they never reach the sim, replays or hashes.
 
 **Slots.**
-- **Per player:** mount, rider, chest armor, helmet, lance, plus trail, bounce, hit and death effects.
+- **Per player:** mount, rider, chest armor, helmet, lance, plus movement trail, dash trail, bounce, hit and death effects.
 - **Arena:** background, ground, platforms. Arena slots are a single shared selection, not per player. For online play this will need a rule; host's choice is the default idea.
 
 **Loadouts** are saved to `user://loadout.cfg` from main menu → **Cosmetics**. By default P2 gets the second variant of every slot, so the two players look different out of the box.
@@ -208,6 +208,8 @@ Everything visible about a rider or the arena is a swappable cosmetic. Cosmetics
 
 - **Draw order:** mount frame → rider → chest (lives ≥ 3) → helmet (lives ≥ 2) → lance → pennant. Armor and helmet remain the life display.
 - **Mount frames:** `stand` when grounded, `flap` for 8 ticks after a flap, `glide` otherwise.
+  - Every frame is a side profile. Facing switches by an instant left/right flip, with no turn or rotation frames (user decision).
+  - The first glide frames turned toward the camera and read as diving; they were regenerated.
 - **Hitbox:** comes only from `SimTunables`; sprites are never used for collision.
 - **Lance:** every lance item stores its tip pixel. `RiderView` pins that pixel to the sim lance tip: x = facing·(hw+6), y = `lance_tip_offset_y`. Any lance skin shows the true contact height.
 - **Pennant:** a pennant in the player's colour (P1 blue, P2 orange) hangs from every lance. Players stay distinguishable even with identical loadouts. It's procedural, not a cosmetic.
@@ -222,9 +224,23 @@ Effects are PixelLab VFX spritesheets with per-frame durations and a pivot. Each
 | hit | `ev_hit` on the victim | the **attacker's** (a kill-effect style reward) | on the victim |
 | bounce | `ev_bounce` (equal-height clash) | each rider's own | on their side of the contact; also used for ceiling bounces |
 | death | `ev_lava` / `ev_grab` | the dying rider's own | at `death_x` on the lava line |
-| trail | dashing (a puff every 2 ticks), or airborne at ≥ 85% of `max_speed_x` (every 8 ticks) | the rider's own | behind the rider |
+| movement trail | a puff every 9 px of distance travelled (not while dashing) | the rider's own | behind the rider |
+| dash trail | the whole dash, then a 10-tick fade (from when the dash really ended, including flap-cancels) | the rider's own | behind the rider |
+| armor burst | a hit that costs the chest (lives 3→2) or the helmet (2→1) | the victim's own piece | where the piece was |
 
-Trail puffs are a client-side list. Puffs born after the current tick are dropped, which handles rollback and restart. Every slot without art falls back to the original procedural effect.
+**Dash trail.** A continuous ribbon texture (bright head on the right) stretched from the dash start to the rider, plus 3 afterimages of the rider tinted with the item's colour.
+- It's drawn every frame for the whole dash, replacing the earlier puffs, which sputtered out.
+- Ribbon length is the distance actually travelled since `ev_dash`, capped at 90 px.
+
+**Armor burst.** The lost piece's own sprite flashes white with a starburst ring. Then it breaks into 7×7 art px chunks that fly outward and away from the attacker, arc under gravity and spin for 60 ticks.
+- Each chunk has a dark backing so it reads on any background.
+- The motion is a pure function of (hit tick, chunk index), so re-drawing after a rollback gives the same result.
+
+**Draw order.** `TrailView` is drawn behind the riders and `FxView` in front of them.
+
+**Rollback and restart.** Trail puffs, position history and bursts are client-side lists. Entries newer than the current tick are dropped.
+
+Every slot without art falls back to a procedural effect.
 
 ### Art pipeline (`tools/art/`)
 
@@ -243,6 +259,9 @@ Trail puffs are a client-side list. Puffs born after the current tick are droppe
   - Each other mount gets the same "add a rider" edit (same seed). The offset that best overlaps that rider with the canonical rider becomes its `saddle_offset`.
   - Each other rider stores a `head_offset`, which aligns their upper body with the canonical rider so helmets and chests sit on their heads.
 - **Mount poses:** `flap` and `glide` are edits of `stand`, re-aligned onto it.
+  - Each pose must stay a side profile. Front views are mirror-symmetric, so a pose whose silhouette is much more mirror-symmetric than `stand` (slack: flap 0.15, glide 0.06) is regenerated with a new seed, falling back to `stand`.
+  - `--pose glide` regenerates just that pose and keeps `stand`, so rider alignment is untouched.
+- **Dash ribbons** (`dash` slot): pixen 128×32, cropped. Each item stores the afterimage `tint`.
 - **Lances:** auto-retried if background removal fails or the result isn't horizontal. The tip is the right-most opaque column.
 - **Platforms and ground:** store `surface_y`, the median top opaque row, which is drawn on the collision surface.
 - **Cost:** about 1 subscription generation per image or edit, and 1 per "lite" VFX. The starter set (24 items) cost about 35 generations.
@@ -261,6 +280,7 @@ Other dev flags:
 
 - `-- --cosmetics` opens the cosmetics screen directly.
 - `-- --autotest` runs the determinism suite and quits.
+- `-- --fxlog` prints a line per hit and dash (tick, player, lives, position). Use it to find frames when checking effects with `--write-movie`.
 
 ## Open tuning questions
 

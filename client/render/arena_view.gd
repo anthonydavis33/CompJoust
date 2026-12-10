@@ -20,10 +20,15 @@ const BG_DIM := Color(0.45, 0.45, 0.52)
 var game: Game
 var rider_views: Array[RiderView] = []  ## [p1, p1 wrap ghost, p2, p2 wrap ghost]
 var fx: FxView
+var trails: TrailView
 var _time := 0.0
 
 
 func _ready() -> void:
+	trails = TrailView.new()
+	trails.game = game
+	trails.arena = self
+	add_child(trails)  # before the riders: trails draw behind them
 	for i in 4:
 		var v := RiderView.new()
 		v.player = i / 2
@@ -52,7 +57,13 @@ func refresh() -> void:
 			ghost.position = Vector2(pos.x + (W if pos.x < W * 0.5 else -W), pos.y)
 			ghost.show_frame(r, game.state.tick, game.tunables)
 	fx.queue_redraw()
+	trails.queue_redraw()
 	queue_redraw()
+
+
+## The main (non-ghost) view of player p.
+func rider_view(p: int) -> RiderView:
+	return rider_views[p * 2] if p * 2 < rider_views.size() else null
 
 
 func _draw() -> void:

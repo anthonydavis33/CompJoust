@@ -5,24 +5,27 @@ extends Node2D
 ##   hit    - the ATTACKER's hit effect, on the rider who got hit
 ##   bounce - each rider's own bounce effect, on their side of the clash (and ceiling bounces)
 ##   death  - the dying rider's death effect, at the lava/hand death spot
-##   trail  - the rider's own trail puffs while dashing or flying near top speed
-## Procedural fallbacks are used for any slot without art.
+##   armor burst - when a hit costs the chest piece (lives 3->2) or the helmet (2->1),
+##          that piece's own sprite shatters into chunks that fly off with gravity
+## Trails live in TrailView (drawn behind the riders). Procedural fallbacks are used for
+## any slot without art.
 
 const PX := 1.0 / SimConst.SUB
-const TRAIL_DASH_EVERY := 2  ## ticks between trail puffs while dashing
-const TRAIL_FAST_EVERY := 8  ## ticks between puffs at >= 85% of max horizontal speed
+const BURST_CELL := 7  ## art px per chunk side
+const BURST_TICKS := 60
+const BURST_FLASH_TICKS := 8
+const BURST_GRAVITY := 0.09  ## game px / tick^2
 
 var game: Game
-var _puffs: Array[Dictionary] = []  ## {p, pos, born, flip}
-var _last_puff_tick := [-100, -100]
+var _bursts: Dictionary = {}  ## "p:tick" -> {p, tick, tex, origin, flip, push, chunks}
+var _chunk_cache: Dictionary = {}  ## texture rid -> Array of {src: Rect2, off: Vector2}
 
 
 func _draw() -> void:
 	var s := game.state
-	var t := game.tunables
 	var last := s.tick - 1
-	_update_trail(s, t)
-	_draw_trail(s)
+	_update_bursts(s)
+	_draw_bursts(s.tick)
 	for p in 2:
 		var r := s.riders[p]
 		var pos := game.render_pos(p)
@@ -64,47 +67,112 @@ func _draw() -> void:
 				_fallback_clash(mid, bage)
 
 
-# ---------------------------------------------------------------- trail
+# ---------------------------------------------------------------- armor burst
 
-func _update_trail(s: MatchState, t: SimTunables) -> void:
-	var now := s.tick
-	# Rollback/restart moved time backwards: drop puffs "from the future".
-	_puffs = _puffs.filter(func(d: Dictionary) -> bool: return d["born"] <= now)
+func _update_bursts(s: MatchState) -> void:
+	# Drop bursts from "the future" (rollback / restart) and finished ones.
+	for key in _bursts.keys():
+		var b: Dictionary = _bursts[key]
+		if b["tick"] > s.tick or s.tick - b["tick"] > BURST_TICKS:
+			_bursts.erase(key)
 	for p in 2:
-		if _last_puff_tick[p] > now:
-			_last_puff_tick[p] = -100
 		var r := s.riders[p]
-		if r.lives <= 0:
+		if r.ev_hit < 0 or s.tick - r.ev_hit > 10:
 			continue
-		var every := 0
-		if r.dash_ticks > 0:
-			every = TRAIL_DASH_EVERY
-		elif absi(r.vx) * 100 >= t.max_speed_x * 85 and r.grounded == 0:
-			every = TRAIL_FAST_EVERY
-		if every > 0 and now - _last_puff_tick[p] >= every:
-			_last_puff_tick[p] = now
-			var dir := signi(r.vx) if r.vx != 0 else r.facing
-			var pos := game.render_pos(p) - Vector2(dir * 8.0, 0)
-			_puffs.append({"p": p, "pos": pos, "born": now, "flip": dir < 0})
-	if _puffs.size() > 64:
-		_puffs = _puffs.slice(_puffs.size() - 64)
+		var key := "%d:%d" % [p, r.ev_hit]
+		if _bursts.has(key):
+			continue
+		var slot := "chest" if r.lives == 2 else ("helmet" if r.lives == 1 else "")
+		if slot == "":
+			continue
+		var info := RiderView.piece_info(p, slot, r.facing)
+		if info.is_empty():
+			continue
+		var att := s.riders[1 - p]
+		var push := signf(game.render_pos(p).x - game.render_pos(1 - p).x)
+		if push == 0.0:
+			push = float(att.facing)  # same x: knocked the way the attacker faces
+		_bursts[key] = {"p": p, "tick": r.ev_hit, "tex": info["tex"], "flip": info["flip"],
+			"origin": game.render_pos(p) + info["center"], "push": push,
+			"chunks": _chunks_for(info["tex"])}
 
 
-func _draw_trail(s: MatchState) -> void:
-	var keep: Array[Dictionary] = []
-	for d in _puffs:
-		var it := Cosmetics.item(d["p"], "trail")
-		var age: int = s.tick - d["born"]
-		if it.is_empty():
-			if age < 10:
-				var y: float = d["pos"].y
-				var x: float = d["pos"].x
-				var dir := -1.0 if d["flip"] else 1.0
-				draw_line(Vector2(x, y), Vector2(x - dir * (6 + age), y), Color(1, 1, 1, 0.6 * (1.0 - age / 10.0)), 1.0)
-				keep.append(d)
-		elif Cosmetics.draw_fx(self, it, age, d["pos"], d["flip"], 0.85):
-			keep.append(d)
-	_puffs = keep
+## Split a piece texture into BURST_CELL-sized chunks that contain opaque pixels.
+func _chunks_for(tex: Texture2D) -> Array:
+	var id := tex.get_rid().get_id()
+	if _chunk_cache.has(id):
+		return _chunk_cache[id]
+	var out: Array = []
+	var img := tex.get_image()
+	if img != null:
+		if img.is_compressed():
+			img.decompress()
+		var w := img.get_width()
+		var h := img.get_height()
+		for cy in range(0, h, BURST_CELL):
+			for cx in range(0, w, BURST_CELL):
+				var n := 0
+				for y in range(cy, mini(cy + BURST_CELL, h)):
+					for x in range(cx, mini(cx + BURST_CELL, w)):
+						if img.get_pixel(x, y).a > 0.1:
+							n += 1
+				if n >= 3:
+					var src := Rect2(cx, cy, mini(BURST_CELL, w - cx), mini(BURST_CELL, h - cy))
+					out.append({"src": src, "off": src.get_center() - Vector2(w, h) * 0.5})
+	_chunk_cache[id] = out
+	return out
+
+
+func _draw_bursts(now: int) -> void:
+	var k := Cosmetics.ART_SCALE
+	for b in _bursts.values():
+		var age: int = now - b["tick"]
+		if age < 0:
+			continue
+		var tex: Texture2D = b["tex"]
+		var flip: bool = b["flip"]
+		var sx := -k if flip else k
+		# 1) the piece flashes where it was knocked off, with a bright starburst
+		if age < BURST_FLASH_TICKS:
+			var fk := 1.0 - float(age) / BURST_FLASH_TICKS
+			var o: Vector2 = b["origin"]
+			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+			draw_arc(o, 3.0 + age * 2.4, 0.0, TAU, 24, Color(1, 1, 0.85, fk), 2.0)
+			for j in 10:
+				var ang := TAU * j / 10.0 + 0.3
+				var d := Vector2(cos(ang), sin(ang))
+				draw_line(o + d * (2.0 + age * 2.0), o + d * (7.0 + age * 3.2), Color(1, 1, 1, fk), 2.0)
+			draw_set_transform(o, 0.0, Vector2(sx, k))
+			draw_texture(tex, -tex.get_size() * 0.5, Color(2, 2, 2, fk))
+		# 2) chunks fly outward (away from the attacker), arc down and spin
+		var fade := clampf(float(BURST_TICKS - age) / 15.0, 0.0, 1.0)
+		var i := 0
+		for c in b["chunks"]:
+			var off: Vector2 = c["off"] * k
+			if flip:
+				off.x = -off.x
+			var rnd := _hash01(b["tick"] * 131 + b["p"] * 7919 + i * 31)
+			var rnd2 := _hash01(b["tick"] * 17 + i * 97 + 5)
+			var dir := off.normalized() if off.length() > 0.5 else Vector2(rnd - 0.5, -1).normalized()
+			var v := dir * (1.4 + 2.0 * rnd) + Vector2(b["push"] * (0.8 + 1.0 * rnd2), -1.6 - 1.2 * rnd2)
+			var t := float(age)
+			var pos: Vector2 = b["origin"] + off + v * t + Vector2(0, 0.5 * BURST_GRAVITY * t * t)
+			var rot := (rnd2 - 0.5) * 0.5 * t
+			var src: Rect2 = c["src"]
+			# dark backing so chunks read on any background
+			draw_set_transform(pos, rot, Vector2(k, k))
+			draw_rect(Rect2(-src.size * 0.5 - Vector2.ONE, src.size + Vector2(2, 2)), Color(0, 0, 0, 0.55 * fade))
+			draw_set_transform(pos, rot, Vector2(sx, k))
+			draw_texture_rect_region(tex, Rect2(-src.size * 0.5, src.size), src, Color(1, 1, 1, fade))
+			i += 1
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+static func _hash01(n: int) -> float:
+	var x := (n * 2654435761) & 0xFFFFFFFF
+	x = ((x >> 16) ^ x) * 0x45d9f3b & 0xFFFFFFFF
+	x = (x >> 16) ^ x
+	return float(x & 0xFFFF) / 65535.0
 
 
 # ---------------------------------------------------------------- fallbacks

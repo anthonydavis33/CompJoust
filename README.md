@@ -40,7 +40,7 @@ Competitive 1v1 mobile joust. Godot 4.7.2, GDScript, deterministic integer sim. 
 ## Cosmetics and art
 
 Pick loadouts from main menu → **Cosmetics**:
-- Per player: mount, rider, chest, helmet, lance, trail, bounce, hit and death effects.
+- Per player: mount, rider, chest, helmet, lance, movement trail, dash trail, bounce, hit and death effects.
 - Shared arena: background, ground and platforms.
 
 How the layers, scale and fairness rules work is in [DESIGN.md](DESIGN.md#cosmetics).
@@ -57,6 +57,7 @@ python tools/art/gen_cosmetics.py
 
 - `--dry-run` lists what's missing; a plain run generates every missing item.
 - To redo one item: `python tools/art/gen_cosmetics.py --only helmet/plumed --force`.
+- To redo one mount pose and keep everything aligned: `python tools/art/gen_cosmetics.py --pose glide`.
 - To add an item, add an entry to `tools/art/recipes.json` (prompt plus seed) and run the script.
 - Each run rewrites `art/cosmetics/catalog.json`, which the game reads, and a review sheet at `art/_work/contact_sheet.png`.
 - After generating, open the project in the editor (or run `godot --headless --path . --import`) so Godot imports the new PNGs.

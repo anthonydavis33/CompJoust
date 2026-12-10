@@ -25,20 +25,26 @@ func _ready() -> void:
 	add_child(cols)
 	for p in 2:
 		cols.add_child(_player_column(p))
-	cols.add_child(_arena_column())
-	var bottom := HBoxContainer.new()
-	bottom.alignment = BoxContainer.ALIGNMENT_CENTER
-	add_child(bottom)
+	var arena_col := _arena_column()
+	cols.add_child(arena_col)
+	# Buttons live under the arena column: the player columns use the full height.
+	var spacer := Control.new()
+	spacer.custom_minimum_size = Vector2(0, 16)
+	arena_col.add_child(spacer)
+	var bottom := VBoxContainer.new()
+	bottom.add_theme_constant_override("separation", 6)
+	arena_col.add_child(bottom)
 	var armor := Button.new()
 	armor.text = "Preview: full armor"
 	armor.add_theme_font_size_override("font_size", 9)
+	armor.custom_minimum_size = Vector2(0, 24)
 	armor.pressed.connect(func() -> void:
 		_show_lives = 3 if _show_lives == 1 else _show_lives - 1
 		armor.text = ["", "Preview: no armor", "Preview: helmet only", "Preview: full armor"][_show_lives])
 	bottom.add_child(armor)
 	var back := Button.new()
 	back.text = "Back"
-	back.custom_minimum_size = Vector2(80, 0)
+	back.custom_minimum_size = Vector2(0, 24)
 	back.add_theme_font_size_override("font_size", 9)
 	back.pressed.connect(func() -> void: back_requested.emit())
 	bottom.add_child(back)

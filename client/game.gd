@@ -42,6 +42,7 @@ var _dbg_button: Button
 var _end_panel: PanelContainer
 var _end_label: Label
 var _last_warn_sec := -1
+var _fxlog := OS.get_cmdline_user_args().has("--fxlog")  ## dev: print hit/dash events
 
 
 func setup(p_mode: String, p_tunables: SimTunables, p_playback: Replay = null, p_bot_level: int = 1) -> void:
@@ -161,6 +162,12 @@ func step_once() -> void:
 
 func _play_events() -> void:
 	var last := state.tick - 1
+	if _fxlog:
+		for p in 2:
+			var r := state.riders[p]
+			if r.ev_hit == last or r.ev_dash == last:
+				print("FX tick=%d p=%d %s lives=%d x=%d y=%d" % [last, p, "hit" if r.ev_hit == last else "dash",
+					r.lives, r.x / SimConst.SUB, r.y / SimConst.SUB])
 	for r in state.riders:
 		if r.ev_flap == last:
 			Sfx.play("flap")

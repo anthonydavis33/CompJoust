@@ -128,6 +128,33 @@ func _set_layer(n: String, tx: Texture2D, art_off: Vector2, flip: bool, show: bo
 	s.position = Vector2(art_off.x * (-1.0 if flip else 1.0), art_off.y) * Cosmetics.ART_SCALE
 
 
+## Draw a flat-tinted copy of the rider's current layers on `ci` at `at` (dash afterimages).
+func draw_ghost(ci: CanvasItem, at: Vector2, col: Color) -> void:
+	if not _has_art:
+		return
+	for n in ["mount", "rider", "chest", "helmet"]:
+		var s: Sprite2D = _layers[n]
+		if not s.visible or s.texture == null:
+			continue
+		var sz := s.texture.get_size()
+		var sx := s.scale.x * (-1.0 if s.flip_h else 1.0)
+		ci.draw_set_transform(at + s.position, 0.0, Vector2(sx, s.scale.y))
+		ci.draw_texture(s.texture, -sz * 0.5, col)
+	ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+## Texture and local centre (game px, relative to the hitbox centre) of an armor piece
+## ("chest" / "helmet") for player `lp` facing `facing`. Used by the armor-burst effect.
+static func piece_info(lp: int, slot: String, facing: int) -> Dictionary:
+	var tex := Cosmetics.tex(Cosmetics.item(lp, slot), slot + ".png")
+	if tex == null:
+		return {}
+	var off := _vec(Cosmetics.item(lp, "mount").get("saddle_offset", [0, 0])) \
+		+ _vec(Cosmetics.item(lp, "rider").get("head_offset", [0, 0]))
+	var sign := -1.0 if facing < 0 else 1.0
+	return {"tex": tex, "center": Vector2(off.x * sign, off.y) * Cosmetics.ART_SCALE, "flip": facing < 0}
+
+
 static func _vec(a: Variant) -> Vector2:
 	if a is Array and a.size() >= 2:
 		return Vector2(float(a[0]), float(a[1]))

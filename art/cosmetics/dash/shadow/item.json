@@ -1,0 +1,11 @@
+{
+  "name": "Shadow Rush",
+  "tint": "#b48cff",
+  "recipe": {
+    "id": "shadow",
+    "name": "Shadow Rush",
+    "seed": 112,
+    "tint": "#b48cff",
+    "desc": "long horizontal violet shadow smoke streak trail for a dash effect, bright lavender head at the right end, dark purple wispy smoky tail that fades out toward the left end, side view, pixel art game effect, plain empty background"
+  }
+}

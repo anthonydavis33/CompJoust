@@ -12,11 +12,11 @@ const LOADOUT_PATH := "user://loadout.cfg"
 const ART_SCALE := 0.5
 const CANVAS := 80  ## rider-layer canvas size in art px; its centre is the hitbox centre
 
-const RIDER_SLOTS := ["mount", "rider", "chest", "helmet", "lance", "trail", "bounce", "hit", "death"]
+const RIDER_SLOTS := ["mount", "rider", "chest", "helmet", "lance", "trail", "dash", "bounce", "hit", "death"]
 const ARENA_SLOTS := ["background", "ground", "platform"]
 const SLOT_LABELS := {
 	"mount": "Mount", "rider": "Rider", "chest": "Chest", "helmet": "Helmet", "lance": "Lance",
-	"trail": "Trail", "bounce": "Bounce FX", "hit": "Hit FX", "death": "Death FX",
+	"trail": "Move Trail", "dash": "Dash Trail", "bounce": "Bounce FX", "hit": "Hit FX", "death": "Death FX",
 	"background": "Background", "ground": "Ground", "platform": "Platforms",
 }
 

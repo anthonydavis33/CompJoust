@@ -217,6 +217,20 @@
     "dir": "res://art/cosmetics/trail/sparkle/"
    }
   ],
+  "dash": [
+   {
+    "name": "Comet",
+    "tint": "#ffd66b",
+    "id": "comet",
+    "dir": "res://art/cosmetics/dash/comet/"
+   },
+   {
+    "name": "Shadow Rush",
+    "tint": "#b48cff",
+    "id": "shadow",
+    "dir": "res://art/cosmetics/dash/shadow/"
+   }
+  ],
   "bounce": [
    {
     "name": "Clang",

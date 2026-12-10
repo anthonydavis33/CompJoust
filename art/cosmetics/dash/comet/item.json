@@ -1,0 +1,11 @@
+{
+  "name": "Comet",
+  "tint": "#ffd66b",
+  "recipe": {
+    "id": "comet",
+    "name": "Comet",
+    "seed": 111,
+    "tint": "#ffd66b",
+    "desc": "long horizontal glowing comet streak trail for a dash effect, bright white-yellow hot head at the right end, widening golden-orange energy tail that fades out toward the left end, side view, pixel art game effect, plain empty background"
+  }
+}

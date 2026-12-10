@@ -199,6 +199,24 @@ def place_in_template(img: Image.Image) -> Image.Image:
     return c
 
 
+SIDE_PROFILE_SLACK = {"flap": 0.15, "glide": 0.06}  # raised wings add symmetry legitimately
+
+
+def mirror_symmetry(img: Image.Image) -> float:
+    """Alpha IoU of the sprite (cropped to content) with its own mirror image.
+    Side views of a mount score low; views facing the camera score high."""
+    spr = img.crop(img.getbbox())
+    a = alpha_mask(spr)
+    w = spr.width
+    both = either = 0
+    for row in a:
+        for x in range(w):
+            p, q = row[x], row[w - 1 - x]
+            both += p and q
+            either += p or q
+    return both / max(1, either)
+
+
 def opaque_fraction(img: Image.Image) -> float:
     a = img.split()[3]
     return sum(1 for v in a.tobytes() if v > 8) / (img.width * img.height)
@@ -293,13 +311,38 @@ class Gen:
             edit(Image.open(stand_p).convert("RGBA"), self.r["base_rider_desc"], CAL_SEED).save(comp_p)
         return Image.open(stand_p).convert("RGBA"), Image.open(comp_p).convert("RGBA")
 
-    def frames_for(self, stand: Image.Image, it: dict) -> dict[str, Image.Image]:
-        out = {"stand.png": stand}
-        for key in ("flap", "glide"):
-            im = edit(stand, it[key], it["seed"] + (1 if key == "flap" else 2))
+    def pose(self, stand: Image.Image, it: dict, key: str) -> Image.Image:
+        """One air pose as an edit of the stand frame. Must stay a side profile: front views
+        are mirror-symmetric, so a pose much more symmetric than the stand frame is rejected
+        (that was the 'mount turns to the camera when gliding' bug). Falls back to stand."""
+        base_sym = mirror_symmetry(stand)
+        for attempt in range(4):
+            im = edit(stand, it[key], it["seed"] + (1 if key == "flap" else 2) + attempt * 100)
             dx, dy = best_offset(im, stand, radius=6)  # move frame onto the stand pose
-            out[f"{key}.png"] = clean(shift(im, dx, dy))
-        return out
+            im = clean(shift(im, dx, dy))
+            sym = mirror_symmetry(im)
+            im.save(WORK / f"pose_{it['id']}_{key}_{attempt}.png")
+            if sym <= base_sym + SIDE_PROFILE_SLACK[key]:
+                return im
+            print(f"  {key}: looks front-facing (symmetry {sym:.2f} vs stand {base_sym:.2f}), retrying")
+        print(f"  {key}: FAILED to get a side profile; using the stand frame")
+        return stand
+
+    def frames_for(self, stand: Image.Image, it: dict) -> dict[str, Image.Image]:
+        return {"stand.png": stand, "flap.png": self.pose(stand, it, "flap"),
+                "glide.png": self.pose(stand, it, "glide")}
+
+    def redo_pose(self, key: str) -> None:
+        """Regenerate one pose of existing mounts, keeping stand.png (and so every rider,
+        chest and helmet alignment) unchanged."""
+        for it in self.r["mount"]:
+            if self.only and self.only not in ("mount", f"mount/{it['id']}"):
+                continue
+            d = OUT / "mount" / it["id"]
+            if not (d / "stand.png").exists():
+                continue
+            print(f"mount/{it['id']} {key}")
+            self.pose(Image.open(d / "stand.png").convert("RGBA"), it, key).save(d / f"{key}.png")
 
     def mounts(self) -> None:
         for it in self.r["mount"]:
@@ -406,6 +449,32 @@ class Gen:
             (d / "item.json").write_text(json.dumps(item, indent=2) + "\n")
             print(f"  saved {slot}/{it['id']}: {len(frames)} frames {w}x{h}")
 
+    def dashes(self) -> None:
+        """Dash-trail ribbons: a horizontal streak (bright head on the right) that TrailView
+        stretches from the dash start to the rider, plus a tint for the afterimages."""
+        for it in self.r.get("dash", []):
+            if not self.want("dash", it["id"]):
+                continue
+            print(f"dash/{it['id']}")
+            rib = None
+            for attempt in range(3):
+                im = pixen(it["desc"], 128, 32, it["seed"] + attempt * 100)
+                im.save(WORK / f"dash_{it['id']}_{attempt}.png")
+                if opaque_fraction(im) > 0.6:
+                    print("  background not removed, retrying")
+                    continue
+                bb = im.getbbox()
+                rib = clean(im).crop(bb) if bb else None
+                if rib is not None and rib.width >= 3 * rib.height:
+                    break
+                print(f"  not a long horizontal streak ({rib.size if rib else None}), retrying")
+                rib = None
+            if rib is None:
+                print("  FAILED: no usable ribbon; tweak the recipe")
+                continue
+            self.save_item("dash", it["id"], {"name": it["name"], "tint": it["tint"], "recipe": it},
+                           {"ribbon.png": rib})
+
     def arena(self) -> None:
         for it in self.r["background"]:
             if self.want("background", it["id"]):
@@ -435,6 +504,7 @@ class Gen:
         self.lances()
         for s in ("trail", "bounce", "hit", "death"):
             self.effects(s)
+        self.dashes()
         self.arena()
 
 
@@ -510,6 +580,8 @@ def contact_sheet() -> Path:
             parts.append((f"{slot}/{i}", load(OUT / slot / i / f"{fn}.png")))
     for i in ids("lance"):
         parts.append((f"lance/{i}", load(OUT / "lance" / i / "lance.png")))
+    for i in ids("dash"):
+        parts.append((f"dash/{i}", load(OUT / "dash" / i / "ribbon.png")))
     if parts:
         rows.append(row_of(parts, S))
     fx = []
@@ -545,7 +617,7 @@ def contact_sheet() -> Path:
 
 
 SLOT_FILES = {"mount": ["stand.png", "flap.png", "glide.png"], "rider": ["rider.png"], "chest": ["chest.png"],
-              "helmet": ["helmet.png"], "lance": ["lance.png"], "trail": ["sheet.png"], "bounce": ["sheet.png"],
+              "helmet": ["helmet.png"], "lance": ["lance.png"], "trail": ["sheet.png"], "dash": ["ribbon.png"], "bounce": ["sheet.png"],
               "hit": ["sheet.png"], "death": ["sheet.png"], "background": ["background.png"],
               "ground": ["ground.png"], "platform": ["platform.png"]}
 
@@ -579,11 +651,13 @@ def main() -> None:
     ap.add_argument("--force", action="store_true")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--sheet", action="store_true", help="only rebuild the contact sheet")
+    ap.add_argument("--pose", choices=["flap", "glide"], help="regenerate only this pose of existing mounts")
     a = ap.parse_args()
     if not a.sheet:
         recipes = json.loads(RECIPES.read_text())
         before = pl.balance()["subscription"]["generations"] if not a.dry_run else None
-        Gen(recipes, a.force, a.only, a.dry_run).run()
+        g = Gen(recipes, a.force, a.only, a.dry_run)
+        g.redo_pose(a.pose) if a.pose else g.run()
         if before is not None:
             after = pl.balance()["subscription"]["generations"]
             print(f"generations used: {before - after:.1f}  (remaining {after:.1f})")
