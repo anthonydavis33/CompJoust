@@ -95,9 +95,11 @@ func _start_match(a: ENetPacketPeer, b: ENetPacketPeer) -> void:
 	_next_id += 1
 	var peers := [a, b]
 	var hellos: Array = [_info[a]["hello"], _info[b]["hello"]]
+	var now := Time.get_ticks_msec()
 	for p in 2:
 		_info[peers[p]]["match"] = m
 		_info[peers[p]]["player"] = p
+		_info[peers[p]]["last_ms"] = now  # a waiting player sends nothing; start the silence clock here
 		_send(peers[p], NetProtocol.control(NetProtocol.START, {
 			"player": p, "seed": seed, "tunables": tunables.to_sim_dict(), "match_id": m.match_id,
 			"opponent_loadout": hellos[1 - p].get("loadout", {}), "arena": hellos[0].get("arena", {}),

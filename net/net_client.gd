@@ -98,6 +98,7 @@ func _process(_delta: float) -> void:
 				_send_now(NetProtocol.control(NetProtocol.HELLO, _hello), NetProtocol.CH_CONTROL, true)
 			ENetConnection.EVENT_DISCONNECT:
 				var was := connected
+				_peer = null  # ENet has already dropped it; disconnecting again errors
 				leave()
 				connection_lost.emit("disconnected by the server" if was else "could not connect")
 				return
