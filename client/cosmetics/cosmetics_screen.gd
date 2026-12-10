@@ -32,7 +32,7 @@ func _ready() -> void:
 	cols.add_child(arena_col)
 	# Buttons live under the arena column: the player columns use the full height.
 	var spacer := Control.new()
-	spacer.custom_minimum_size = Vector2(0, 16)
+	spacer.custom_minimum_size = Vector2(0, 4)
 	arena_col.add_child(spacer)
 	var bottom := VBoxContainer.new()
 	bottom.add_theme_constant_override("separation", 6)

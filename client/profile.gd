@@ -25,7 +25,8 @@ static func has_name() -> bool:
 	return player_name != ""
 
 
-static func set_name(n: String) -> void:
+## (Not "set_name": Profile is a script Resource, and Profile.set_name() calls Resource.set_name.)
+static func save_player_name(n: String) -> void:
 	ensure_loaded()
 	player_name = sanitize(n)
 	var cf := ConfigFile.new()

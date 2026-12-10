@@ -395,13 +395,17 @@ func show_profile(first_time := false) -> void:
 		if clean == "":
 			hint.visible = true
 			return false
-		Profile.set_name(clean)
+		Profile.save_player_name(clean)
 		name_edit.text = clean
 		hint.visible = false
 		return true
 	name_edit.text_submitted.connect(func(_t: String) -> void:
 		save_name.call()
 		name_edit.release_focus())
+	name_edit.text_changed.connect(func(t: String) -> void:  # keep it even without Done/Back
+		if Profile.sanitize(t) != "":
+			Profile.save_player_name(t)
+			hint.visible = false)
 	name_edit.focus_exited.connect(func() -> void:
 		if Profile.sanitize(name_edit.text) != "":
 			save_name.call())
