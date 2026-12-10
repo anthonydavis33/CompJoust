@@ -95,7 +95,7 @@ func _draw_victory(font: Font) -> void:
 	var w := VictoryView.winner(s)
 	var col: Color = COLORS[w] if w >= 0 else Color(0.9, 0.9, 0.9)
 	_draw_confetti(bt, col)
-	var text := "DRAW" if w < 0 else "P%d WINS!" % (w + 1)
+	var text := "DRAW" if w < 0 else "%s WINS!" % game.player_name(w).to_upper()
 	# Slam in: big and transparent -> normal size with a little overshoot.
 	var k := clampf(bt / 10.0, 0.0, 1.0)
 	var sc := 1.0 + 2.2 * pow(1.0 - k, 3.0) - 0.12 * sin(clampf((bt - 10.0) / 8.0, 0.0, 1.0) * PI)

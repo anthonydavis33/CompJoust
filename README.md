@@ -117,7 +117,7 @@ To update, they install the new APK over the old one. Build a new APK whenever t
 
 ## Cosmetics and art
 
-Pick loadouts from main menu → **Cosmetics**:
+Pick your name and your rider's look from main menu → **Profile** (the first launch opens it). Your rider is what online opponents see. **Player 2 / bot look** on that screen opens the full picker:
 - Per player: mount, rider, chest, helmet, lance, movement trail, dash trail, bounce, hit and death effects.
 - Shared arena: background, ground and platforms.
 

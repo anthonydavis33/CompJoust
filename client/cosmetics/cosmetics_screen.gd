@@ -9,6 +9,9 @@ const PREVIEW_SCALE := 2.5
 const CYCLE := ["ground", "flap", "fall", "flap", "dash", "hit"]  ## preview pose loop
 
 var tunables: SimTunables
+var players: Array = [0, 1]  ## which loadouts to show ([0] = the Profile screen: just yours)
+var extra_buttons: Array = []  ## [[text, Callable]] added above Back
+var header: Control = null  ## optional, placed at the top of the arena column (the name field)
 var _previews: Array[RiderView] = []
 var _states: Array[RiderState] = []
 var _tick := 0
@@ -23,7 +26,7 @@ func _ready() -> void:
 	var cols := HBoxContainer.new()
 	cols.add_theme_constant_override("separation", 14)
 	add_child(cols)
-	for p in 2:
+	for p in players:
 		cols.add_child(_player_column(p))
 	var arena_col := _arena_column()
 	cols.add_child(arena_col)
@@ -42,6 +45,13 @@ func _ready() -> void:
 		_show_lives = 3 if _show_lives == 1 else _show_lives - 1
 		armor.text = ["", "Preview: no armor", "Preview: helmet only", "Preview: full armor"][_show_lives])
 	bottom.add_child(armor)
+	for eb in extra_buttons:
+		var x := Button.new()
+		x.text = eb[0]
+		x.custom_minimum_size = Vector2(0, 24)
+		x.add_theme_font_size_override("font_size", 9)
+		x.pressed.connect(eb[1])
+		bottom.add_child(x)
 	var back := Button.new()
 	back.text = "Back"
 	back.custom_minimum_size = Vector2(0, 24)
@@ -59,7 +69,7 @@ func _player_column(p: int) -> Control:
 	var col := VBoxContainer.new()
 	col.add_theme_constant_override("separation", 1)
 	var title := Label.new()
-	title.text = "Player %d" % (p + 1)
+	title.text = "Your rider" if players.size() == 1 else "Player %d" % (p + 1)
 	title.add_theme_color_override("font_color", RiderView.COLORS[p])
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	col.add_child(title)
@@ -87,6 +97,8 @@ func _player_column(p: int) -> Control:
 func _arena_column() -> Control:
 	var col := VBoxContainer.new()
 	col.add_theme_constant_override("separation", 1)
+	if header != null:
+		col.add_child(header)
 	var title := Label.new()
 	title.text = "Arena"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER

@@ -35,7 +35,7 @@ const _BEACON_TAG := "CJSRV"
 # Control (reliable)
 const HELLO := 1  ## C->S {protocol, sim_version, name, loadout, arena, delay}
 const WAITING := 2  ## S->C {} - queued, waiting for an opponent
-const START := 3  ## S->C {player, seed, tunables, opponent_loadout, arena, match_id}
+const START := 3  ## S->C {player, seed, tunables, opponent_loadout, opponent_name, arena, match_id}
 const HASH := 6  ## C->S {tick, hash} - confirmed-state checkpoint
 const RESULT := 7  ## S->C {result, tick, hash, reason} - authoritative
 const DESYNC := 8  ## S->C {tick, player, expected, got}

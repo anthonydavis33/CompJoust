@@ -298,6 +298,14 @@ Every slot without art falls back to a procedural effect.
 
 **Avoiding Joust's look.** The starter mounts are a winged warhorse and a griffin. A knight on an ostrich is the signature look of *Joust*, and the brief asks for an original look.
 
+## Profile
+
+- **Name.** `Profile` (`client/profile.gd`) keeps the player's display name in `user://profile.cfg`. The first launch opens the Profile screen and won't leave it without a name.
+- **Rules.** At most 14 characters: letters (any language with upper/lower case), digits, space, `-`, `_`, `.`; repeated spaces collapse. The server runs the same `Profile.sanitize` on names it relays. **No profanity filter yet:** needed before anything public (the brief asks for reporting and filtering with guilds).
+- **Where it shows.** The VS intro cards (name in capitals, "P1  YOU", "Knight on a Winged Warhorse") and the win banner ("ANTHONY WINS!"). Online, HELLO carries the name and START gives each client `opponent_name`; a missing name shows as OPPONENT. Vs bot: BOT; local 2P: your name and PLAYER 2.
+- **Cosmetics.** The Profile screen shows your rider (loadout P1: what opponents see online), the arena and the name. "Player 2 / bot look" opens the full two-player cosmetics screen for local play.
+- Later this becomes the backend account (Nakama), with the name and loadout stored server-side.
+
 ## Online (Phase 2)
 
 **Model.** Rollback with a server-authoritative relay, as the brief decided.
@@ -361,6 +369,7 @@ Other dev flags:
 - `-- --autotest` runs the determinism suite and quits.
 - `-- --server [--port=7777] [--short] [--no-beacon]` runs the match server (use with `--headless`).
 - `-- --nointro` skips the "VS" intro.
+- `-- --profile` opens the Profile screen. `--name=X` (with `--online`) plays under name X for that run only.
 - `-- --online=auto|HOST[:PORT] [--bot] [--netsim=lat,jit,loss] [--delay=N] [--overlay]` joins a server straight away. With `--bot` a bot plays your side, and the client prints a `NETRESULT` line and quits when the match is settled.
 - `-- --fxlog` prints a line per hit and dash (tick, player, lives, position), and the match-end tick (the victory sequence starts the frame after). Use it to find frames when checking effects with `--write-movie`.
 

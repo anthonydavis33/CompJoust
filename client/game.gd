@@ -363,21 +363,36 @@ func _intro_tick() -> void:
 			Sfx.play("end")
 
 
-## Name-card text for the intro: [title, role, mount + rider].
+## Display name of player p: your profile name, the opponent's (online), BOT, or PLAYER n.
+func player_name(p: int) -> String:
+	match mode:
+		"online":
+			if p == local_player():
+				return Profile.player_name if Profile.has_name() else "YOU"
+			var n := Profile.sanitize(str(net_info.get("opponent_name", "")))
+			return n if n != "" else "OPPONENT"
+		"bot":
+			if p == 1:
+				return "BOT"
+		"botbot":
+			return "BOT %d" % (p + 1)
+		"replay":
+			return "PLAYER %d" % (p + 1)
+	if p == 0 and Profile.has_name():
+		return Profile.player_name
+	return "PLAYER %d" % (p + 1)
+
+
+## Name-card text for the intro: [name, "P1 · YOU", mount + rider].
 func intro_labels() -> Array:
 	var out: Array = []
 	for p in 2:
-		var role := "PLAYER"
-		match mode:
-			"bot":
-				role = "YOU" if p == 0 else "BOT"
-			"botbot":
-				role = "BOT"
-			"online":
-				role = "YOU" if p == local_player() else "OPPONENT"
+		var tag := "P%d" % (p + 1)
+		if (mode == "online" and p == local_player()) or (mode in ["bot", "local2p"] and p == 0):
+			tag += "  YOU"
 		var mount: String = Cosmetics.item(p, "mount").get("name", "")
 		var rider: String = Cosmetics.item(p, "rider").get("name", "")
-		out.append(["PLAYER %d" % (p + 1), role, ("%s on a %s" % [rider, mount]) if mount != "" and rider != "" else ""])
+		out.append([player_name(p).to_upper(), tag, ("%s on a %s" % [rider, mount]) if mount != "" and rider != "" else ""])
 	return out
 
 

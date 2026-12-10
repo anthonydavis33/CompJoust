@@ -73,6 +73,12 @@ func _ready() -> void:
 	if OS.get_cmdline_user_args().has("--cosmetics"):
 		show_cosmetics()
 		return
+	if OS.get_cmdline_user_args().has("--profile"):
+		show_profile()
+		return
+	if not Profile.has_name():
+		show_profile(true)  # first launch: pick a name before anything else
+		return
 	show_main_menu()
 
 
@@ -145,7 +151,7 @@ func show_main_menu() -> void:
 	lvl.selected = bot_level
 	lvl.item_selected.connect(func(i: int) -> void: bot_level = i)
 	row.add_child(lvl)
-	_button(box, "Cosmetics", show_cosmetics)
+	_button(box, "Profile: %s" % Profile.player_name, show_profile)
 	_button(box, "Replays", show_replays)
 	_button(box, "Determinism tests", show_tests)
 	var help := Label.new()
@@ -288,7 +294,7 @@ func _join(host: String, port: int) -> void:
 	Cosmetics.ensure_loaded()
 	net.join(host, port, {
 		"protocol": NetProtocol.PROTOCOL, "sim_version": SimConst.SIM_VERSION,
-		"name": OS.get_name(), "loadout": Cosmetics.resolved_loadout(0),
+		"name": Profile.player_name, "loadout": Cosmetics.resolved_loadout(0),
 		"arena": Cosmetics.arena.duplicate(),
 	})
 
@@ -312,6 +318,9 @@ func _auto_online(target: String) -> void:
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--delay="):
 			net_cfg["delay"] = int(arg.get_slice("=", 1))
+		elif arg.begins_with("--name="):  # this run only; not saved
+			Profile.ensure_loaded()
+			Profile.player_name = Profile.sanitize(arg.get_slice("=", 1))
 		elif arg.begins_with("--netsim="):
 			var parts := arg.get_slice("=", 1).split(",")
 			net_cfg["latency"] = int(parts[0])
@@ -357,12 +366,64 @@ func _save_net_cfg() -> void:
 	cf.save(NET_CFG_PATH)
 
 
+## Your name and your rider's cosmetics (loadout P1). `first_time` = the launch prompt.
+func show_profile(first_time := false) -> void:
+	var box := _make_screen("Welcome! Pick a name" if first_time else "Profile")
+	box.custom_minimum_size = Vector2(420, 0)
+	box.add_theme_constant_override("separation", 4)
+	var row := VBoxContainer.new()
+	row.add_theme_constant_override("separation", 0)
+	var lbl := Label.new()
+	lbl.text = "Your name"
+	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	row.add_child(lbl)
+	var name_edit := LineEdit.new()
+	name_edit.text = Profile.player_name
+	name_edit.placeholder_text = "tap to type"
+	name_edit.max_length = Profile.MAX_LEN
+	name_edit.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	row.add_child(name_edit)
+	var hint := Label.new()
+	hint.add_theme_font_size_override("font_size", 9)
+	hint.add_theme_color_override("font_color", Color(1, 0.6, 0.5))
+	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hint.text = "Enter a name"
+	hint.visible = false
+	row.add_child(hint)
+	var save_name := func() -> bool:
+		var clean := Profile.sanitize(name_edit.text)
+		if clean == "":
+			hint.visible = true
+			return false
+		Profile.set_name(clean)
+		name_edit.text = clean
+		hint.visible = false
+		return true
+	name_edit.text_submitted.connect(func(_t: String) -> void:
+		save_name.call()
+		name_edit.release_focus())
+	name_edit.focus_exited.connect(func() -> void:
+		if Profile.sanitize(name_edit.text) != "":
+			save_name.call())
+	var scr := CosmeticsScreen.new()
+	scr.tunables = tunables
+	scr.players = [0]
+	scr.header = row
+	scr.extra_buttons = [["Player 2 / bot look", show_cosmetics]]
+	scr.back_requested.connect(func() -> void:
+		if save_name.call():
+			show_main_menu())
+	box.add_child(scr)
+	if first_time:
+		name_edit.grab_focus.call_deferred()
+
+
 func show_cosmetics() -> void:
 	var box := _make_screen("Cosmetics")
 	box.custom_minimum_size = Vector2(600, 0)
 	var scr := CosmeticsScreen.new()
 	scr.tunables = tunables
-	scr.back_requested.connect(show_main_menu)
+	scr.back_requested.connect(func() -> void: show_profile())
 	box.add_child(scr)
 
 

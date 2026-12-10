@@ -105,6 +105,7 @@ func _start_match(a: ENetPacketPeer, b: ENetPacketPeer) -> void:
 	_next_id += 1
 	var peers := [a, b]
 	var hellos: Array = [_info[a]["hello"], _info[b]["hello"]]
+	var names: Array = [Profile.sanitize(str(hellos[0].get("name", ""))), Profile.sanitize(str(hellos[1].get("name", "")))]
 	var now := Time.get_ticks_msec()
 	for p in 2:
 		_info[peers[p]]["match"] = m
@@ -113,8 +114,9 @@ func _start_match(a: ENetPacketPeer, b: ENetPacketPeer) -> void:
 		_send(peers[p], NetProtocol.control(NetProtocol.START, {
 			"player": p, "seed": seed, "tunables": tunables.to_sim_dict(), "match_id": m.match_id,
 			"opponent_loadout": hellos[1 - p].get("loadout", {}), "arena": hellos[0].get("arena", {}),
+			"opponent_name": names[1 - p],
 		}))
-	_log("match %d start: %s (P1) vs %s (P2), seed %d" % [m.match_id, _addr(a), _addr(b), seed])
+	_log("match %d start: %s '%s' (P1) vs %s '%s' (P2), seed %d" % [m.match_id, _addr(a), names[0], _addr(b), names[1], seed])
 
 
 func _on_input(peer: ENetPacketPeer, pkt: PackedByteArray) -> void:
