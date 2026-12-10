@@ -1,0 +1,9 @@
+{
+  "name": "Great Helm",
+  "recipe": {
+    "id": "great_helm",
+    "name": "Great Helm",
+    "seed": 51,
+    "desc": "give the rider a closed steel knight great helm with a narrow eye slit"
+  }
+}

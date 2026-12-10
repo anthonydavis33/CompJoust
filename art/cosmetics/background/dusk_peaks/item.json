@@ -1,0 +1,9 @@
+{
+  "name": "Dusk Peaks",
+  "recipe": {
+    "id": "dusk_peaks",
+    "name": "Dusk Peaks",
+    "seed": 73,
+    "desc": "2D side view game background, wide open landscape view with no frame, no border, no walls and no window: dusk sky with soft purple and orange gradient, distant dark blue mountain silhouettes and a small castle far away, muted low contrast colors, no characters, no foreground ground"
+  }
+}

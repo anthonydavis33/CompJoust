@@ -1,0 +1,86 @@
+{
+  "name": "Armor Shards",
+  "frames": [
+    {
+      "rect": [
+        0,
+        0,
+        48,
+        48
+      ],
+      "ms": 83
+    },
+    {
+      "rect": [
+        48,
+        0,
+        48,
+        48
+      ],
+      "ms": 83
+    },
+    {
+      "rect": [
+        96,
+        0,
+        48,
+        48
+      ],
+      "ms": 83
+    },
+    {
+      "rect": [
+        0,
+        48,
+        48,
+        48
+      ],
+      "ms": 83
+    },
+    {
+      "rect": [
+        48,
+        48,
+        48,
+        48
+      ],
+      "ms": 83
+    },
+    {
+      "rect": [
+        96,
+        48,
+        48,
+        48
+      ],
+      "ms": 83
+    },
+    {
+      "rect": [
+        0,
+        96,
+        48,
+        48
+      ],
+      "ms": 83
+    },
+    {
+      "rect": [
+        48,
+        96,
+        48,
+        48
+      ],
+      "ms": 83
+    }
+  ],
+  "pivot": [
+    24,
+    24
+  ],
+  "recipe": {
+    "id": "shards",
+    "name": "Armor Shards",
+    "desc": "impact hit for a 2D pixel art jousting game: a white flash and grey steel armor shards flying outward and falling, 8 frames, no loop, about 48 pixels across"
+  }
+}

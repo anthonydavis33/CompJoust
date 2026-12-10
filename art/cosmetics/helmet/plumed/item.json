@@ -1,0 +1,9 @@
+{
+  "name": "Plumed Helm",
+  "recipe": {
+    "id": "plumed",
+    "name": "Plumed Helm",
+    "seed": 52,
+    "desc": "give the rider an open-faced bronze helmet with a tall red feather plume"
+  }
+}

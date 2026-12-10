@@ -1,0 +1,86 @@
+{
+  "name": "Star Burst",
+  "frames": [
+    {
+      "rect": [
+        0,
+        0,
+        48,
+        48
+      ],
+      "ms": 63
+    },
+    {
+      "rect": [
+        48,
+        0,
+        48,
+        48
+      ],
+      "ms": 63
+    },
+    {
+      "rect": [
+        96,
+        0,
+        48,
+        48
+      ],
+      "ms": 63
+    },
+    {
+      "rect": [
+        0,
+        48,
+        48,
+        48
+      ],
+      "ms": 63
+    },
+    {
+      "rect": [
+        48,
+        48,
+        48,
+        48
+      ],
+      "ms": 63
+    },
+    {
+      "rect": [
+        96,
+        48,
+        48,
+        48
+      ],
+      "ms": 63
+    },
+    {
+      "rect": [
+        0,
+        96,
+        48,
+        48
+      ],
+      "ms": 63
+    },
+    {
+      "rect": [
+        48,
+        96,
+        48,
+        48
+      ],
+      "ms": 63
+    }
+  ],
+  "pivot": [
+    24,
+    24
+  ],
+  "recipe": {
+    "id": "star",
+    "name": "Star Burst",
+    "desc": "small fast impact hit burst for a 2D pixel art jousting game: white and yellow star flash with a few sparks flying outward, 8 frames, no loop, about 48 pixels across"
+  }
+}

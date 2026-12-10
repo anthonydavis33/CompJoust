@@ -1,0 +1,13 @@
+{
+  "name": "Squire",
+  "head_offset": [
+    -1,
+    1
+  ],
+  "recipe": {
+    "id": "squire",
+    "name": "Squire",
+    "seed": 31,
+    "desc": "add a young squire rider sitting upright in the saddle, bare head with a blond braid, red cloth tunic, dark boots, no armor, one arm held forward at chest height as if gripping a lance (no lance shown)"
+  }
+}

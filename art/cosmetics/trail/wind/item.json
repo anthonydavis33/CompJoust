@@ -1,0 +1,68 @@
+{
+  "name": "Wind Streaks",
+  "frames": [
+    {
+      "rect": [
+        0,
+        0,
+        40,
+        24
+      ],
+      "ms": 83
+    },
+    {
+      "rect": [
+        40,
+        0,
+        40,
+        24
+      ],
+      "ms": 83
+    },
+    {
+      "rect": [
+        80,
+        0,
+        40,
+        24
+      ],
+      "ms": 83
+    },
+    {
+      "rect": [
+        0,
+        24,
+        40,
+        24
+      ],
+      "ms": 83
+    },
+    {
+      "rect": [
+        40,
+        24,
+        40,
+        24
+      ],
+      "ms": 83
+    },
+    {
+      "rect": [
+        80,
+        24,
+        40,
+        24
+      ],
+      "ms": 83
+    }
+  ],
+  "pivot": [
+    20,
+    12
+  ],
+  "recipe": {
+    "id": "wind",
+    "name": "Wind Streaks",
+    "desc": "short motion trail puff for a dashing flyer in a 2D side view game: three thin white wind streak lines that stretch to the left and fade out, 6 frames, no loop, about 40 pixels wide and 24 pixels tall"
+  }
+}

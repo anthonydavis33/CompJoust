@@ -1,0 +1,68 @@
+{
+  "name": "Sparkle Dust",
+  "frames": [
+    {
+      "rect": [
+        0,
+        0,
+        40,
+        24
+      ],
+      "ms": 83
+    },
+    {
+      "rect": [
+        40,
+        0,
+        40,
+        24
+      ],
+      "ms": 83
+    },
+    {
+      "rect": [
+        80,
+        0,
+        40,
+        24
+      ],
+      "ms": 83
+    },
+    {
+      "rect": [
+        0,
+        24,
+        40,
+        24
+      ],
+      "ms": 83
+    },
+    {
+      "rect": [
+        40,
+        24,
+        40,
+        24
+      ],
+      "ms": 83
+    },
+    {
+      "rect": [
+        80,
+        24,
+        40,
+        24
+      ],
+      "ms": 83
+    }
+  ],
+  "pivot": [
+    30,
+    12
+  ],
+  "recipe": {
+    "id": "sparkle",
+    "name": "Sparkle Dust",
+    "desc": "short magic dust trail puff for a dashing flyer in a 2D side view game: a small cloud of purple and pink sparkles drifting left and fading, 6 frames, no loop, about 40 pixels wide and 24 pixels tall"
+  }
+}

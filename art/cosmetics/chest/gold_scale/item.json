@@ -1,0 +1,9 @@
+{
+  "name": "Gilded Scale",
+  "recipe": {
+    "id": "gold_scale",
+    "name": "Gilded Scale",
+    "seed": 42,
+    "desc": "give the rider golden scale mail chest armor with a blue sash"
+  }
+}

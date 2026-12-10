@@ -1,0 +1,554 @@
+"""Generate CompJoust cosmetics with PixelLab from tools/art/recipes.json.
+
+    python tools/art/gen_cosmetics.py                 # generate everything missing
+    python tools/art/gen_cosmetics.py --only mount/griffin --force
+    python tools/art/gen_cosmetics.py --sheet         # just rebuild art/_work/contact_sheet.png
+    python tools/art/gen_cosmetics.py --dry-run       # list what would be generated
+
+Needs PIXELLAB_API_TOKEN in the environment and Pillow. Outputs go to
+art/cosmetics/<slot>/<id>/ with an item.json (name, anchors, recipe); intermediate
+composites go to art/_work/ (git-ignored). Existing items are skipped unless --force.
+
+How the layered rider works (see DESIGN.md "Cosmetics"):
+  * Every rider-layer image is a 64x64 canvas at 2 art px per game px; its centre (32,32)
+    is the hitbox centre, the hitbox is art px 12..52, the ground contact line is y=52.
+  * The canonical mount is generated, then pixen-edited "add a rider"; the rider layer is
+    the per-pixel difference. Chest/helmet layers are differences of further edits of that
+    canonical composite, so all layers line up by construction.
+  * Other mounts get the same "add a rider" edit as a calibration pass; the offset that
+    best aligns that rider with the canonical one is the mount's saddle_offset.
+  * Other riders store head_offset (alignment of their upper body with the canonical
+    rider) so helmets/chests sit on their heads.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+from pathlib import Path
+
+from PIL import Image, ImageDraw
+
+sys.path.insert(0, str(Path(__file__).parent))
+import pl_client as pl  # noqa: E402
+
+ROOT = Path(__file__).resolve().parents[2]
+OUT = ROOT / "art" / "cosmetics"
+WORK = ROOT / "art" / "_work"
+RECIPES = Path(__file__).parent / "recipes.json"
+
+CANVAS = 64
+GROUND_LINE = 52        # art px: hitbox bottom
+CAL_SEED = 11           # seed for the "add the base rider" edit (canonical + calibration)
+ARENA_W, ARENA_H = 640, 360
+LEDGE_W = 140
+
+log_spent = []
+
+
+# ------------------------------------------------------------------ image helpers
+
+def alpha_mask(img: Image.Image, thresh: int = 8) -> list[list[bool]]:
+    a = img.split()[3].load()
+    return [[a[x, y] > thresh for x in range(img.width)] for y in range(img.height)]
+
+
+def clean(img: Image.Image, min_px: int = 5) -> Image.Image:
+    """Drop isolated specks: 8-connected opaque components smaller than min_px."""
+    w, h = img.size
+    m = alpha_mask(img)
+    seen = [[False] * w for _ in range(h)]
+    out = img.copy()
+    po = out.load()
+    for y in range(h):
+        for x in range(w):
+            if not m[y][x] or seen[y][x]:
+                continue
+            comp, stack = [], [(x, y)]
+            seen[y][x] = True
+            while stack:
+                cx, cy = stack.pop()
+                comp.append((cx, cy))
+                for dx in (-1, 0, 1):
+                    for dy in (-1, 0, 1):
+                        nx, ny = cx + dx, cy + dy
+                        if 0 <= nx < w and 0 <= ny < h and m[ny][nx] and not seen[ny][nx]:
+                            seen[ny][nx] = True
+                            stack.append((nx, ny))
+            if len(comp) < min_px:
+                for cx, cy in comp:
+                    po[cx, cy] = (0, 0, 0, 0)
+    return out
+
+
+def largest_component_bbox(img: Image.Image) -> tuple[int, int, int, int] | None:
+    w, h = img.size
+    m = alpha_mask(img)
+    seen = [[False] * w for _ in range(h)]
+    best = None
+    for y in range(h):
+        for x in range(w):
+            if not m[y][x] or seen[y][x]:
+                continue
+            xs, ys, stack = [], [], [(x, y)]
+            seen[y][x] = True
+            while stack:
+                cx, cy = stack.pop()
+                xs.append(cx)
+                ys.append(cy)
+                for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (-1, -1), (1, -1), (-1, 1)):
+                    nx, ny = cx + dx, cy + dy
+                    if 0 <= nx < w and 0 <= ny < h and m[ny][nx] and not seen[ny][nx]:
+                        seen[ny][nx] = True
+                        stack.append((nx, ny))
+            if best is None or len(xs) > best[0]:
+                best = (len(xs), (min(xs), min(ys), max(xs) + 1, max(ys) + 1))
+    return best[1] if best else None
+
+
+def diff_layer(before: Image.Image, after: Image.Image, thresh: int = 60) -> Image.Image:
+    """Pixels of `after` that differ noticeably from `before` (the added layer)."""
+    out = Image.new("RGBA", after.size, (0, 0, 0, 0))
+    pa, pb, po = before.load(), after.load(), out.load()
+    for y in range(after.height):
+        for x in range(after.width):
+            p, q = pa[x, y], pb[x, y]
+            if q[3] > 8 and sum(abs(p[i] - q[i]) for i in range(4)) > thresh:
+                po[x, y] = q
+    return clean(out)
+
+
+def best_offset(ref: Image.Image, other: Image.Image, radius: int = 8,
+                rows: tuple[int, int] | None = None) -> tuple[int, int]:
+    """(dx, dy) such that `other` shifted by it best overlaps `ref` (alpha IoU).
+    Draw a layer made for `ref`'s position at -offset... we return the shift that moves
+    `ref` content onto `other`: other(x, y) ~ ref(x - dx, y - dy)."""
+    ma, mb = alpha_mask(ref), alpha_mask(other)
+    h, w = len(ma), len(ma[0])
+    y0, y1 = rows if rows else (0, h)
+    pts_a = [(x, y) for y in range(y0, y1) for x in range(w) if ma[y][x]]
+    nb = sum(1 for y in range(h) for x in range(w) if mb[y][x])
+    best, best_s = (0, 0), -1.0
+    for dy in range(-radius, radius + 1):
+        for dx in range(-radius, radius + 1):
+            hit = 0
+            for x, y in pts_a:
+                X, Y = x + dx, y + dy
+                if 0 <= X < w and 0 <= Y < h and mb[Y][X]:
+                    hit += 1
+            s = hit / max(1, len(pts_a) + nb - hit)
+            if s > best_s or (s == best_s and abs(dx) + abs(dy) < abs(best[0]) + abs(best[1])):
+                best, best_s = (dx, dy), s
+    return best
+
+
+def shift(img: Image.Image, dx: int, dy: int) -> Image.Image:
+    out = Image.new("RGBA", img.size, (0, 0, 0, 0))
+    out.alpha_composite(img, (max(dx, 0), max(dy, 0)), (max(-dx, 0), max(-dy, 0)))
+    return out
+
+
+def place_in_template(img: Image.Image) -> Image.Image:
+    """Crop to content and place on the 64x64 canvas: centred x, feet on GROUND_LINE."""
+    bb = img.getbbox()
+    spr = img.crop(bb)
+    c = Image.new("RGBA", (CANVAS, CANVAS), (0, 0, 0, 0))
+    c.alpha_composite(spr, (CANVAS // 2 - spr.width // 2, GROUND_LINE - spr.height))
+    return c
+
+
+def opaque_fraction(img: Image.Image) -> float:
+    a = img.split()[3]
+    return sum(1 for v in a.getdata() if v > 8) / (img.width * img.height)
+
+
+def surface_row(img: Image.Image) -> int:
+    """Median first opaque row over the columns that have content (walkable top)."""
+    m = alpha_mask(img)
+    tops = []
+    for x in range(img.width):
+        for y in range(img.height):
+            if m[y][x]:
+                tops.append(y)
+                break
+    tops.sort()
+    return tops[len(tops) // 2] if tops else 0
+
+
+# ------------------------------------------------------------------ API wrappers
+
+def pixen(desc: str, w: int, h: int, seed: int, no_bg: bool = True) -> Image.Image:
+    body = {"description": desc, "image_size": {"width": w, "height": h}, "no_background": no_bg,
+            "view": "side", "outline": "single color black outline", "detail": "medium detail", "seed": seed}
+    if w <= 128:
+        body["direction"] = "east"
+    r = pl.post("/create-image-pixen", body)
+    log_spent.append(("pixen", pl.usage_str(r)))
+    return pl.b64_to_img(r["image"])
+
+
+def edit(img: Image.Image, desc: str, seed: int) -> Image.Image:
+    j = pl.post("/edit-image-pixen", {"image": pl.img_to_b64(img), "description": desc,
+                                      "seed": seed, "no_background": True})
+    res = pl.wait_job(j["background_job_id"])
+    log_spent.append(("edit", pl.usage_str(j)))
+    return pl.b64_to_img(res["image"])
+
+
+def vfx(desc: str, name: str) -> tuple[bytes, dict]:
+    j = pl.post("/vfx", {"description": desc, "artist": "lite", "name": name})
+    res = pl.wait_job(j["background_job_id"], every=6)
+    log_spent.append(("vfx", f"{j.get('quoted_generations')} gen"))
+    files = res["files"]
+    png = next(u for k, u in files.items() if k.endswith(".png") and not k.endswith("-normals.png"))
+    js = next(u for k, u in files.items() if k.endswith(".json"))
+    return pl.download(png), json.loads(pl.download(js))
+
+
+# ------------------------------------------------------------------ item builders
+
+class Gen:
+    def __init__(self, recipes: dict, force: bool, only: str | None, dry: bool):
+        self.r = recipes
+        self.force = force
+        self.only = only
+        self.dry = dry
+        WORK.mkdir(parents=True, exist_ok=True)
+        (WORK / ".gdignore").touch()  # keep Godot from importing scratch images
+
+    def want(self, slot: str, iid: str) -> bool:
+        if self.only and self.only not in (slot, f"{slot}/{iid}"):
+            return False
+        done = (OUT / slot / iid / "item.json").exists()
+        if done and not self.force:
+            return False
+        if self.dry:
+            print(f"would generate {slot}/{iid}")
+            return False
+        return True
+
+    def save_item(self, slot: str, iid: str, meta: dict, images: dict[str, Image.Image]) -> None:
+        d = OUT / slot / iid
+        d.mkdir(parents=True, exist_ok=True)
+        for name, im in images.items():
+            im.save(d / name)
+        (d / "item.json").write_text(json.dumps(meta, indent=2) + "\n")
+        print(f"  saved {slot}/{iid}: {', '.join(images)}")
+
+    def canonical(self, slot: str) -> dict:
+        return next(i for i in self.r[slot] if i.get("canonical"))
+
+    # -- canonical mount + canonical rider are produced together
+    def base_composite(self) -> tuple[Image.Image, Image.Image]:
+        """(canonical mount stand, canonical mount + base rider)."""
+        m = self.canonical("mount")
+        stand_p = OUT / "mount" / m["id"] / "stand.png"
+        comp_p = WORK / "base_composite.png"
+        if not stand_p.exists():
+            raise SystemExit("canonical mount missing: generate mount/" + m["id"] + " first")
+        if not comp_p.exists():
+            print("  making base composite (canonical mount + base rider)")
+            edit(Image.open(stand_p).convert("RGBA"), self.r["base_rider_desc"], CAL_SEED).save(comp_p)
+        return Image.open(stand_p).convert("RGBA"), Image.open(comp_p).convert("RGBA")
+
+    def frames_for(self, stand: Image.Image, it: dict) -> dict[str, Image.Image]:
+        out = {"stand.png": stand}
+        for key in ("flap", "glide"):
+            im = edit(stand, it[key], it["seed"] + (1 if key == "flap" else 2))
+            dx, dy = best_offset(im, stand, radius=6)  # move frame onto the stand pose
+            out[f"{key}.png"] = clean(shift(im, dx, dy))
+        return out
+
+    def mounts(self) -> None:
+        for it in self.r["mount"]:
+            if not self.want("mount", it["id"]):
+                continue
+            print(f"mount/{it['id']}")
+            stand = clean(place_in_template(pixen(f"{it['desc']}, {self.r['style']}", 48, 48, it["seed"])))
+            if it.get("canonical"):
+                (OUT / "mount" / it["id"]).mkdir(parents=True, exist_ok=True)
+                stand.save(OUT / "mount" / it["id"] / "stand.png")
+                (WORK / "base_composite.png").unlink(missing_ok=True)
+                saddle = [0, 0]
+            else:
+                _, base_comp = self.base_composite()
+                base_stand = Image.open(OUT / "mount" / self.canonical("mount")["id"] / "stand.png").convert("RGBA")
+                ref_rider = diff_layer(base_stand, base_comp)
+                cal = edit(stand, self.r["base_rider_desc"], CAL_SEED)
+                cal.save(WORK / f"calib_{it['id']}.png")
+                saddle = list(best_offset(ref_rider, diff_layer(stand, cal)))
+                print(f"  saddle_offset {saddle}")
+            imgs = self.frames_for(stand, it)
+            self.save_item("mount", it["id"], {"name": it["name"], "saddle_offset": saddle, "recipe": it}, imgs)
+
+    def riders(self) -> None:
+        for it in self.r["rider"]:
+            if not self.want("rider", it["id"]):
+                continue
+            print(f"rider/{it['id']}")
+            stand, comp = self.base_composite()
+            ref = diff_layer(stand, comp)
+            if it.get("canonical"):
+                layer, head = ref, [0, 0]
+            else:
+                c2 = edit(stand, it["desc"], it["seed"])
+                c2.save(WORK / f"rider_{it['id']}.png")
+                layer = diff_layer(stand, c2)
+                top = ref.getbbox()[1]
+                head = list(best_offset(ref, layer, radius=6, rows=(top, top + 16)))
+                print(f"  head_offset {head}")
+            self.save_item("rider", it["id"], {"name": it["name"], "head_offset": head, "recipe": it},
+                           {"rider.png": layer})
+
+    def gear(self, slot: str) -> None:
+        for it in self.r[slot]:
+            if not self.want(slot, it["id"]):
+                continue
+            print(f"{slot}/{it['id']}")
+            _, comp = self.base_composite()
+            layer = None
+            for attempt in range(3):
+                after = edit(comp, it["desc"], it["seed"] + attempt * 100)
+                after.save(WORK / f"{slot}_{it['id']}_{attempt}.png")
+                layer = diff_layer(comp, after)
+                n = sum(1 for v in layer.split()[3].getdata() if v > 8)
+                if n >= 25:
+                    break
+                print(f"  only {n} px changed, retrying")
+            self.save_item(slot, it["id"], {"name": it["name"], "recipe": it}, {f"{slot}.png": layer})
+
+    def lances(self) -> None:
+        for it in self.r["lance"]:
+            if not self.want("lance", it["id"]):
+                continue
+            print(f"lance/{it['id']}")
+            crop = None
+            for attempt in range(4):
+                im = pixen(it["desc"], 48, 48, it["seed"] + attempt * 100)
+                im.save(WORK / f"lance_{it['id']}_{attempt}.png")
+                if opaque_fraction(im) > 0.35:
+                    print("  background not removed, retrying")
+                    continue
+                bb = largest_component_bbox(im)
+                crop = clean(im).crop(bb)
+                if crop.width >= 2.5 * crop.height:
+                    break
+                print(f"  not horizontal enough ({crop.size}), retrying")
+                crop = None
+            if crop is None:
+                print("  FAILED: no usable lance; tweak the recipe")
+                continue
+            m = alpha_mask(crop)
+            tip_x = crop.width - 1
+            ys = [y for y in range(crop.height) if m[y][tip_x]]
+            tip = [tip_x, (min(ys) + max(ys)) // 2]
+            self.save_item("lance", it["id"], {"name": it["name"], "tip": tip, "recipe": it}, {"lance.png": crop})
+
+    def effects(self, slot: str) -> None:
+        for it in self.r[slot]:
+            if not self.want(slot, it["id"]):
+                continue
+            print(f"{slot}/{it['id']}")
+            png, meta = vfx(it["desc"], f"cj_{slot}_{it['id']}")
+            d = OUT / slot / it["id"]
+            d.mkdir(parents=True, exist_ok=True)
+            (d / "sheet.png").write_bytes(png)
+            frames = []
+            for f in meta["frames"]:
+                fr = f["frame"]
+                frames.append({"rect": [fr["x"], fr["y"], fr["w"], fr["h"]], "ms": f.get("duration", 63)})
+            p = meta["frames"][0].get("pivot", {"x": 0.5, "y": 0.5})
+            w, h = frames[0]["rect"][2], frames[0]["rect"][3]
+            item = {"name": it["name"], "frames": frames, "pivot": [round(p["x"] * w), round(p["y"] * h)],
+                    "recipe": it}
+            (d / "item.json").write_text(json.dumps(item, indent=2) + "\n")
+            print(f"  saved {slot}/{it['id']}: {len(frames)} frames {w}x{h}")
+
+    def arena(self) -> None:
+        for it in self.r["background"]:
+            if self.want("background", it["id"]):
+                print(f"background/{it['id']}")
+                im = pixen(it["desc"], ARENA_W, ARENA_H, it["seed"], no_bg=False)
+                self.save_item("background", it["id"], {"name": it["name"], "recipe": it}, {"background.png": im})
+        for it in self.r["ground"]:
+            if self.want("ground", it["id"]):
+                print(f"ground/{it['id']}")
+                im = pixen(it["desc"], ARENA_W, 32, it["seed"], no_bg=True)
+                self.save_item("ground", it["id"], {"name": it["name"], "surface_y": surface_row(im), "recipe": it},
+                               {"ground.png": im})
+        for it in self.r["platform"]:
+            if self.want("platform", it["id"]):
+                print(f"platform/{it['id']}")
+                im = pixen(it["desc"], LEDGE_W, 36, it["seed"], no_bg=True)
+                bb = im.getbbox()
+                im = clean(im.crop((0, bb[1], im.width, bb[3])))
+                self.save_item("platform", it["id"], {"name": it["name"], "surface_y": surface_row(im), "recipe": it},
+                               {"platform.png": im})
+
+    def run(self) -> None:
+        self.mounts()
+        self.riders()
+        self.gear("chest")
+        self.gear("helmet")
+        self.lances()
+        for s in ("trail", "bounce", "hit", "death"):
+            self.effects(s)
+        self.arena()
+
+
+# ------------------------------------------------------------------ contact sheet
+
+def load(p: Path) -> Image.Image | None:
+    return Image.open(p).convert("RGBA") if p.exists() else None
+
+
+def compose_rider(mount: str, rider: str, chest: str | None, helmet: str | None, lance: str | None,
+                  frame: str = "stand") -> Image.Image:
+    """Python mirror of RiderView's layering, for the contact sheet (facing right)."""
+    c = Image.new("RGBA", (96, 64), (0, 0, 0, 0))
+    ox = 16
+    mj = json.loads((OUT / "mount" / mount / "item.json").read_text())
+    rj = json.loads((OUT / "rider" / rider / "item.json").read_text())
+    sx, sy = mj["saddle_offset"]
+    hx, hy = rj["head_offset"]
+    c.alpha_composite(load(OUT / "mount" / mount / f"{frame}.png"), (ox, 0))
+    c.alpha_composite(load(OUT / "rider" / rider / "rider.png"), (ox + sx, sy))
+    if chest:
+        c.alpha_composite(load(OUT / "chest" / chest / "chest.png"), (ox + sx + hx, sy + hy))
+    if helmet:
+        c.alpha_composite(load(OUT / "helmet" / helmet / "helmet.png"), (ox + sx + hx, sy + hy))
+    if lance:
+        lj = json.loads((OUT / "lance" / lance / "item.json").read_text())
+        li = load(OUT / "lance" / lance / "lance.png")
+        # sim tip: x = +16 game px from centre (hw + 6), y = lance_tip_offset_y = -4 game px
+        tip_art = (ox + 32 + 32, 32 - 8)
+        c.alpha_composite(li, (tip_art[0] - lj["tip"][0], tip_art[1] - lj["tip"][1]))
+    return c
+
+
+def contact_sheet() -> Path:
+    S = 3
+    rows: list[Image.Image] = []
+
+    def row_of(images: list[tuple[str, Image.Image]], scale: int, bg=(70, 70, 92, 255)) -> Image.Image:
+        cells = []
+        for label, im in images:
+            b = Image.new("RGBA", im.size, bg)
+            b.alpha_composite(im)
+            b = b.resize((im.width * scale, im.height * scale), Image.NEAREST)
+            cell = Image.new("RGBA", (b.width, b.height + 12), (24, 24, 28, 255))
+            cell.paste(b, (0, 12))
+            ImageDraw.Draw(cell).text((2, 0), label, fill=(230, 230, 230, 255))
+            cells.append(cell)
+        w = sum(c.width + 6 for c in cells)
+        h = max(c.height for c in cells) if cells else 1
+        r = Image.new("RGBA", (max(w, 1), h), (24, 24, 28, 255))
+        x = 0
+        for c in cells:
+            r.paste(c, (x, 0))
+            x += c.width + 6
+        return r
+
+    ids = lambda slot: sorted(p.name for p in (OUT / slot).iterdir() if (p / "item.json").exists()) if (OUT / slot).exists() else []
+    combos = []
+    for m in ids("mount"):
+        for i, rd in enumerate(ids("rider")):
+            ch = ids("chest")[i % len(ids("chest"))] if ids("chest") else None
+            he = ids("helmet")[i % len(ids("helmet"))] if ids("helmet") else None
+            la = ids("lance")[i % len(ids("lance"))] if ids("lance") else None
+            for fr in ("stand", "flap", "glide"):
+                combos.append((f"{m}/{rd} {fr}", compose_rider(m, rd, ch, he, la, fr)))
+    if combos:
+        rows.append(row_of(combos[:6], S))
+        if len(combos) > 6:
+            rows.append(row_of(combos[6:], S))
+    parts = []
+    for slot, fn in (("rider", "rider"), ("chest", "chest"), ("helmet", "helmet")):
+        for i in ids(slot):
+            parts.append((f"{slot}/{i}", load(OUT / slot / i / f"{fn}.png")))
+    for i in ids("lance"):
+        parts.append((f"lance/{i}", load(OUT / "lance" / i / "lance.png")))
+    if parts:
+        rows.append(row_of(parts, S))
+    fx = []
+    for slot in ("trail", "bounce", "hit", "death"):
+        for i in ids(slot):
+            meta = json.loads((OUT / slot / i / "item.json").read_text())
+            sheet = load(OUT / slot / i / "sheet.png")
+            n = len(meta["frames"])
+            for k in (n // 4, n // 2):
+                x, y, w, h = meta["frames"][k]["rect"]
+                fx.append((f"{slot}/{i} f{k}", sheet.crop((x, y, x + w, y + h))))
+    if fx:
+        rows.append(row_of(fx, 2))
+    for slot, fn in (("platform", "platform"), ("ground", "ground")):
+        its = [(f"{slot}/{i}", load(OUT / slot / i / f"{fn}.png")) for i in ids(slot)]
+        if its:
+            rows.append(row_of(its, 2 if slot == "platform" else 1))
+    bgs = [(f"background/{i}", load(OUT / "background" / i / "background.png").resize((320, 180), Image.NEAREST))
+           for i in ids("background")]
+    if bgs:
+        rows.append(row_of(bgs, 1))
+    W = max(r.width for r in rows) if rows else 10
+    H = sum(r.height + 10 for r in rows) if rows else 10
+    sheet = Image.new("RGBA", (W, H), (24, 24, 28, 255))
+    y = 0
+    for r in rows:
+        sheet.paste(r, (0, y))
+        y += r.height + 10
+    WORK.mkdir(parents=True, exist_ok=True)
+    out = WORK / "contact_sheet.png"
+    sheet.save(out)
+    return out
+
+
+SLOT_FILES = {"mount": ["stand.png", "flap.png", "glide.png"], "rider": ["rider.png"], "chest": ["chest.png"],
+              "helmet": ["helmet.png"], "lance": ["lance.png"], "trail": ["sheet.png"], "bounce": ["sheet.png"],
+              "hit": ["sheet.png"], "death": ["sheet.png"], "background": ["background.png"],
+              "ground": ["ground.png"], "platform": ["platform.png"]}
+
+
+def write_catalog() -> Path:
+    """art/cosmetics/catalog.json: what the game loads (no directory listing needed in exports).
+    Items keep recipe order, so the canonical/default item of each slot comes first."""
+    recipes = json.loads(RECIPES.read_text())
+    cat = {"_doc": "Generated by tools/art/gen_cosmetics.py - do not edit by hand.", "slots": {}}
+    for slot in SLOT_FILES:
+        items = []
+        for rec in recipes.get(slot, []):
+            d = OUT / slot / rec["id"]
+            if not (d / "item.json").exists() or not all((d / f).exists() for f in SLOT_FILES[slot]):
+                continue
+            meta = json.loads((d / "item.json").read_text())
+            meta.pop("recipe", None)
+            meta["id"] = rec["id"]
+            meta["dir"] = f"res://art/cosmetics/{slot}/{rec['id']}/"
+            items.append(meta)
+        cat["slots"][slot] = items
+    p = OUT / "catalog.json"
+    OUT.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps(cat, indent=1) + "\n")
+    return p
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--only", help="slot or slot/id")
+    ap.add_argument("--force", action="store_true")
+    ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--sheet", action="store_true", help="only rebuild the contact sheet")
+    a = ap.parse_args()
+    if not a.sheet:
+        recipes = json.loads(RECIPES.read_text())
+        before = pl.balance()["subscription"]["generations"] if not a.dry_run else None
+        Gen(recipes, a.force, a.only, a.dry_run).run()
+        if before is not None:
+            after = pl.balance()["subscription"]["generations"]
+            print(f"generations used: {before - after:.1f}  (remaining {after:.1f})")
+    print("catalog:", write_catalog())
+    print("contact sheet:", contact_sheet())
+
+
+if __name__ == "__main__":
+    main()

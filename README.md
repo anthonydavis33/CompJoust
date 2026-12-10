@@ -37,6 +37,30 @@ Competitive 1v1 mobile joust. Godot 4.7.2, GDScript, deterministic integer sim. 
 - On a phone: main menu → **Determinism tests** → **Run**.
 - To check a single replay: `godot --headless --path . -s res://tests/run_determinism.gd -- --replay file.cjr`
 
+## Cosmetics and art
+
+Pick loadouts from main menu → **Cosmetics**:
+- Per player: mount, rider, chest, helmet, lance, trail, bounce, hit and death effects.
+- Shared arena: background, ground and platforms.
+
+How the layers, scale and fairness rules work is in [DESIGN.md](DESIGN.md#cosmetics).
+
+The art is generated with [PixelLab](https://www.pixellab.ai). You need Python 3 with Pillow, and your token in the `PIXELLAB_API_TOKEN` environment variable.
+
+```powershell
+python tools/art/gen_cosmetics.py --dry-run
+```
+
+```powershell
+python tools/art/gen_cosmetics.py
+```
+
+- `--dry-run` lists what's missing; a plain run generates every missing item.
+- To redo one item: `python tools/art/gen_cosmetics.py --only helmet/plumed --force`.
+- To add an item, add an entry to `tools/art/recipes.json` (prompt plus seed) and run the script.
+- Each run rewrites `art/cosmetics/catalog.json`, which the game reads, and a review sheet at `art/_work/contact_sheet.png`.
+- After generating, open the project in the editor (or run `godot --headless --path . --import`) so Godot imports the new PNGs.
+
 ## Android
 
 The `Android` preset in `export_presets.cfg` is landscape-locked, arm64 only, and bundles the golden replays so the determinism tests run on the device. It builds a standard APK, without the Gradle build, so no NDK or Android Studio is needed.

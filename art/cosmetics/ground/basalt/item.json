@@ -1,0 +1,10 @@
+{
+  "name": "Basalt",
+  "surface_y": 0,
+  "recipe": {
+    "id": "basalt",
+    "name": "Basalt",
+    "seed": 81,
+    "desc": "seamless horizontal strip of dark volcanic basalt rock ground seen from the side, flat cracked stone top edge with glowing ember cracks, side view game terrain"
+  }
+}

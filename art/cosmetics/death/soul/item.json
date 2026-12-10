@@ -1,0 +1,104 @@
+{
+  "name": "Soul Wisp",
+  "frames": [
+    {
+      "rect": [
+        0,
+        0,
+        32,
+        64
+      ],
+      "ms": 83
+    },
+    {
+      "rect": [
+        32,
+        0,
+        32,
+        64
+      ],
+      "ms": 83
+    },
+    {
+      "rect": [
+        64,
+        0,
+        32,
+        64
+      ],
+      "ms": 83
+    },
+    {
+      "rect": [
+        96,
+        0,
+        32,
+        64
+      ],
+      "ms": 83
+    },
+    {
+      "rect": [
+        0,
+        64,
+        32,
+        64
+      ],
+      "ms": 83
+    },
+    {
+      "rect": [
+        32,
+        64,
+        32,
+        64
+      ],
+      "ms": 83
+    },
+    {
+      "rect": [
+        64,
+        64,
+        32,
+        64
+      ],
+      "ms": 83
+    },
+    {
+      "rect": [
+        96,
+        64,
+        32,
+        64
+      ],
+      "ms": 83
+    },
+    {
+      "rect": [
+        0,
+        128,
+        32,
+        64
+      ],
+      "ms": 83
+    },
+    {
+      "rect": [
+        32,
+        128,
+        32,
+        64
+      ],
+      "ms": 83
+    }
+  ],
+  "pivot": [
+    16,
+    32
+  ],
+  "recipe": {
+    "id": "soul",
+    "name": "Soul Wisp",
+    "desc": "death effect for a defeated rider in a 2D side view game: a pale blue ghostly soul wisp rising upward with small sparkles and fading out, 10 frames, no loop, about 32 pixels wide and 64 pixels tall, anchored at the bottom"
+  }
+}

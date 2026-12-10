@@ -1,0 +1,149 @@
+class_name CosmeticsScreen
+extends VBoxContainer
+## Loadout picker: P1 and P2 rider/effect slots with a live preview, plus the arena.
+## Selections save to user://loadout.cfg immediately (Cosmetics.select).
+
+signal back_requested
+
+const PREVIEW_SCALE := 3.0
+const CYCLE := ["ground", "flap", "fall", "flap", "dash", "hit"]  ## preview pose loop
+
+var tunables: SimTunables
+var _previews: Array[RiderView] = []
+var _states: Array[RiderState] = []
+var _tick := 0
+var _time := 0.0
+var _bg_thumb: TextureRect
+var _show_lives := 3
+
+
+func _ready() -> void:
+	Cosmetics.ensure_loaded()
+	add_theme_constant_override("separation", 2)
+	var cols := HBoxContainer.new()
+	cols.add_theme_constant_override("separation", 14)
+	add_child(cols)
+	for p in 2:
+		cols.add_child(_player_column(p))
+	cols.add_child(_arena_column())
+	var bottom := HBoxContainer.new()
+	bottom.alignment = BoxContainer.ALIGNMENT_CENTER
+	add_child(bottom)
+	var armor := Button.new()
+	armor.text = "Preview: full armor"
+	armor.add_theme_font_size_override("font_size", 9)
+	armor.pressed.connect(func() -> void:
+		_show_lives = 3 if _show_lives == 1 else _show_lives - 1
+		armor.text = ["", "Preview: no armor", "Preview: helmet only", "Preview: full armor"][_show_lives])
+	bottom.add_child(armor)
+	var back := Button.new()
+	back.text = "Back"
+	back.custom_minimum_size = Vector2(80, 0)
+	back.add_theme_font_size_override("font_size", 9)
+	back.pressed.connect(func() -> void: back_requested.emit())
+	bottom.add_child(back)
+	if not Cosmetics.has_rider_art():
+		var warn := Label.new()
+		warn.text = "No rider art installed (art/cosmetics/catalog.json) - showing placeholders."
+		warn.add_theme_font_size_override("font_size", 9)
+		add_child(warn)
+
+
+func _player_column(p: int) -> Control:
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 1)
+	var title := Label.new()
+	title.text = "Player %d" % (p + 1)
+	title.add_theme_color_override("font_color", RiderView.COLORS[p])
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	col.add_child(title)
+	# Preview: a RiderView scaled up inside a fixed-size box.
+	var box := Control.new()
+	box.custom_minimum_size = Vector2(170, 76)
+	box.clip_contents = true
+	col.add_child(box)
+	var holder := Node2D.new()
+	holder.position = Vector2(78, 40)
+	holder.scale = Vector2(PREVIEW_SCALE, PREVIEW_SCALE)
+	box.add_child(holder)
+	var v := RiderView.new()
+	v.player = p
+	holder.add_child(v)
+	_previews.append(v)
+	var rs := RiderState.new()
+	rs.facing = 1
+	_states.append(rs)
+	for slot in Cosmetics.RIDER_SLOTS:
+		col.add_child(_slot_row(p, slot))
+	return col
+
+
+func _arena_column() -> Control:
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 1)
+	var title := Label.new()
+	title.text = "Arena"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	col.add_child(title)
+	_bg_thumb = TextureRect.new()
+	_bg_thumb.custom_minimum_size = Vector2(150, 84)
+	_bg_thumb.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_bg_thumb.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	col.add_child(_bg_thumb)
+	for slot in Cosmetics.ARENA_SLOTS:
+		col.add_child(_slot_row(-1, slot))
+	_refresh_thumb()
+	return col
+
+
+func _slot_row(p: int, slot: String) -> Control:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 2)
+	var lbl := Label.new()
+	lbl.text = Cosmetics.SLOT_LABELS[slot]
+	lbl.custom_minimum_size = Vector2(52, 0)
+	lbl.add_theme_font_size_override("font_size", 9)
+	row.add_child(lbl)
+	var name_lbl := Label.new()
+	var cur := Cosmetics.item(p, slot)
+	name_lbl.text = cur.get("name", "(none)")
+	name_lbl.custom_minimum_size = Vector2(76, 0)
+	name_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	name_lbl.add_theme_font_size_override("font_size", 9)
+	var empty := Cosmetics.items(slot).size() < 2
+	for step in [-1, 1]:
+		var b := Button.new()
+		b.text = "<" if step < 0 else ">"
+		b.custom_minimum_size = Vector2(18, 15)
+		b.add_theme_font_size_override("font_size", 9)
+		b.disabled = empty
+		b.focus_mode = Control.FOCUS_NONE
+		b.pressed.connect(func() -> void:
+			name_lbl.text = Cosmetics.cycle(p, slot, step).get("name", "(none)")
+			if p < 0:
+				_refresh_thumb())
+		row.add_child(b)
+		if step < 0:
+			row.add_child(name_lbl)
+	return row
+
+
+func _refresh_thumb() -> void:
+	if _bg_thumb != null:
+		_bg_thumb.texture = Cosmetics.tex(Cosmetics.item(-1, "background"), "background.png")
+
+
+func _process(delta: float) -> void:
+	_time += delta
+	_tick += 1
+	var pose: String = CYCLE[int(_time / 0.6) % CYCLE.size()]
+	for i in _previews.size():
+		var r := _states[i]
+		r.lives = _show_lives
+		r.grounded = 1 if pose == "ground" else 0
+		r.dash_ticks = 4 if pose == "dash" else 0
+		r.vy = 100
+		r.ev_flap = _tick - 2 if pose == "flap" else -1
+		r.ev_hit = _tick - 2 if pose == "hit" else -1
+		r.invuln = 0
+		_previews[i].show_frame(r, _tick, tunables)

@@ -11,3 +11,7 @@
 .DS_Store
 Thumbs.db
 .vscode/
+
+# Art pipeline intermediates
+/art/_work/
+__pycache__/

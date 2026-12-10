@@ -46,6 +46,9 @@ func _ready() -> void:
 			if OS.get_cmdline_user_args().has("--overlay"):
 				(_screen as Game).overlay.visible = true
 			return
+	if OS.get_cmdline_user_args().has("--cosmetics"):
+		show_cosmetics()
+		return
 	show_main_menu()
 
 
@@ -114,6 +117,7 @@ func show_main_menu() -> void:
 	lvl.selected = bot_level
 	lvl.item_selected.connect(func(i: int) -> void: bot_level = i)
 	box.add_child(lvl)
+	_button(box, "Cosmetics", show_cosmetics)
 	_button(box, "Replays", show_replays)
 	_button(box, "Determinism tests", show_tests)
 	var help := Label.new()
@@ -138,6 +142,15 @@ func start_game(mode: String, playback: Replay = null) -> void:
 	g.exit_requested.connect(show_main_menu)
 	add_child(g)
 	_screen = g
+
+
+func show_cosmetics() -> void:
+	var box := _make_screen("Cosmetics")
+	box.custom_minimum_size = Vector2(600, 0)
+	var scr := CosmeticsScreen.new()
+	scr.tunables = tunables
+	scr.back_requested.connect(show_main_menu)
+	box.add_child(scr)
 
 
 func show_replays() -> void:

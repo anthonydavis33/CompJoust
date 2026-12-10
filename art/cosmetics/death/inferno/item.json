@@ -1,0 +1,104 @@
+{
+  "name": "Inferno",
+  "frames": [
+    {
+      "rect": [
+        0,
+        0,
+        48,
+        64
+      ],
+      "ms": 83
+    },
+    {
+      "rect": [
+        48,
+        0,
+        48,
+        64
+      ],
+      "ms": 83
+    },
+    {
+      "rect": [
+        96,
+        0,
+        48,
+        64
+      ],
+      "ms": 83
+    },
+    {
+      "rect": [
+        144,
+        0,
+        48,
+        64
+      ],
+      "ms": 83
+    },
+    {
+      "rect": [
+        0,
+        64,
+        48,
+        64
+      ],
+      "ms": 83
+    },
+    {
+      "rect": [
+        48,
+        64,
+        48,
+        64
+      ],
+      "ms": 83
+    },
+    {
+      "rect": [
+        96,
+        64,
+        48,
+        64
+      ],
+      "ms": 83
+    },
+    {
+      "rect": [
+        144,
+        64,
+        48,
+        64
+      ],
+      "ms": 83
+    },
+    {
+      "rect": [
+        0,
+        128,
+        48,
+        64
+      ],
+      "ms": 83
+    },
+    {
+      "rect": [
+        48,
+        128,
+        48,
+        64
+      ],
+      "ms": 83
+    }
+  ],
+  "pivot": [
+    24,
+    60
+  ],
+  "recipe": {
+    "id": "inferno",
+    "name": "Inferno",
+    "desc": "death burst for a rider falling into lava in a 2D side view game: an orange and yellow fire eruption shooting upward with black smoke puffs rising and fading, 10 frames, no loop, about 48 pixels wide and 64 pixels tall, anchored at the bottom"
+  }
+}

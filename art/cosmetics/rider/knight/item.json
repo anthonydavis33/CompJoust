@@ -1,0 +1,12 @@
+{
+  "name": "Knight",
+  "head_offset": [
+    0,
+    0
+  ],
+  "recipe": {
+    "id": "knight",
+    "name": "Knight",
+    "canonical": true
+  }
+}

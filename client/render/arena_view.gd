@@ -14,6 +14,8 @@ const COL_LAVA := Color(0.95, 0.32, 0.05)
 const COL_LAVA_HI := Color(1.0, 0.75, 0.2)
 const COL_HAND := Color(0.30, 0.42, 0.22)
 const COL_HAND_WARN := Color(0.85, 0.15, 0.1)
+## Readability rule: cosmetic backgrounds are always drawn dimmed so riders pop.
+const BG_DIM := Color(0.45, 0.45, 0.52)
 
 var game: Game
 var rider_views: Array[RiderView] = []  ## [p1, p1 wrap ghost, p2, p2 wrap ghost]
@@ -56,18 +58,30 @@ func refresh() -> void:
 func _draw() -> void:
 	var s := game.state
 	var t := game.tunables
-	draw_rect(Rect2(0, 0, W, H), COL_BG)
+	var bg_tex := Cosmetics.tex(Cosmetics.item(-1, "background"), "background.png")
+	if bg_tex != null:
+		draw_texture_rect(bg_tex, Rect2(0, 0, W, H), false, BG_DIM)
+	else:
+		draw_rect(Rect2(0, 0, W, H), COL_BG)
 	draw_rect(Rect2(0, 0, W, 2), Color(0.55, 0.55, 0.65))
 
 	var lava_y := s.lava_y * PX
+	var plat := Cosmetics.item(-1, "platform")
+	var plat_tex := Cosmetics.tex(plat, "platform.png")
 	for ledge in SimConst.LEDGES:
 		var top: int = ledge[2]
 		if top >= s.lava_y:
 			continue
 		var x0: float = ledge[0] * PX
 		var x1: float = ledge[1] * PX
-		draw_rect(Rect2(x0, top * PX, x1 - x0, SimConst.LEDGE_THICKNESS * PX), COL_LEDGE)
-		draw_rect(Rect2(x0, top * PX, x1 - x0, 1), COL_LEDGE_TOP)
+		if plat_tex != null:
+			# Art is authored 1:1 at the ledge width; its walkable top row sits on the ledge top.
+			var sy: float = plat.get("surface_y", 0)
+			var pw := float(plat_tex.get_width())
+			draw_texture(plat_tex, Vector2(round((x0 + x1 - pw) * 0.5), top * PX - sy))
+		else:
+			draw_rect(Rect2(x0, top * PX, x1 - x0, SimConst.LEDGE_THICKNESS * PX), COL_LEDGE)
+			draw_rect(Rect2(x0, top * PX, x1 - x0, 1), COL_LEDGE_TOP)
 
 	# Lava with a gentle surface wobble (visual only; the sim surface is flat).
 	var pts := PackedVector2Array()
@@ -83,8 +97,20 @@ func _draw() -> void:
 	# Ground slab: only the part above the lava is drawn, so it visibly sinks in.
 	var gt := s.ground_top * PX
 	if gt < lava_y:
-		draw_rect(Rect2(0, gt, W, lava_y - gt + 2), COL_GROUND)
-		draw_rect(Rect2(0, gt, W, 1), COL_LEDGE_TOP)
+		var gr := Cosmetics.item(-1, "ground")
+		var gtex := Cosmetics.tex(gr, "ground.png")
+		if gtex != null:
+			# Walkable top row on ground_top; only the part above the lava is drawn.
+			var sy: float = gr.get("surface_y", 0)
+			var vis_h := minf(lava_y - gt + 2.0 + sy, float(gtex.get_height()))
+			var gx := 0.0
+			while gx < W:
+				draw_texture_rect_region(gtex, Rect2(gx, gt - sy, gtex.get_width(), vis_h),
+					Rect2(0, 0, gtex.get_width(), vis_h))
+				gx += gtex.get_width()
+		else:
+			draw_rect(Rect2(0, gt, W, lava_y - gt + 2), COL_GROUND)
+			draw_rect(Rect2(0, gt, W, 1), COL_LEDGE_TOP)
 
 	if SimStep.hand_active(s, t):
 		_draw_zone_line(lava_y - t.hand_zone * PX)

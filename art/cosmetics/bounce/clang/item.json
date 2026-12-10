@@ -1,0 +1,68 @@
+{
+  "name": "Clang",
+  "frames": [
+    {
+      "rect": [
+        0,
+        0,
+        52,
+        50
+      ],
+      "ms": 91
+    },
+    {
+      "rect": [
+        52,
+        0,
+        52,
+        50
+      ],
+      "ms": 91
+    },
+    {
+      "rect": [
+        104,
+        0,
+        52,
+        50
+      ],
+      "ms": 91
+    },
+    {
+      "rect": [
+        0,
+        50,
+        52,
+        50
+      ],
+      "ms": 91
+    },
+    {
+      "rect": [
+        52,
+        50,
+        52,
+        50
+      ],
+      "ms": 91
+    },
+    {
+      "rect": [
+        104,
+        50,
+        52,
+        50
+      ],
+      "ms": 91
+    }
+  ],
+  "pivot": [
+    8,
+    25
+  ],
+  "recipe": {
+    "id": "clang",
+    "name": "Clang",
+    "desc": "metal clash spark for two jousting lances bouncing off each other in a 2D side view game: a bright white-yellow spark burst with a few short sparks spraying up and down, 6 frames, no loop, about 40 pixels across"
+  }
+}

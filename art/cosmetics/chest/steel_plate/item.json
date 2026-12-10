@@ -1,0 +1,9 @@
+{
+  "name": "Steel Breastplate",
+  "recipe": {
+    "id": "steel_plate",
+    "name": "Steel Breastplate",
+    "seed": 43,
+    "desc": "give the rider a full shiny steel plate cuirass covering the whole torso, with round steel shoulder pauldrons"
+  }
+}

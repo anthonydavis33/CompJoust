@@ -9,7 +9,7 @@ Living record of every decision and tunable. Update it in the same commit as the
 
 ## Non-negotiables (from the brief)
 
-1. Exact, fair hitboxes. Every rider uses `rider_w × rider_h` from `SimTunables`. Skins (`RiderSkin`) are visual only and never touch the sim.
+1. Exact, fair hitboxes. Every rider uses `rider_w × rider_h` from `SimTunables`. Cosmetics (`Cosmetics`, `RiderView`) are visual only and never touch the sim, replays or hashes.
 2. Readability is fairness. The lance is drawn identically for every skin (white core, black outline, tip exactly at the sim lance height). Skins must keep the default silhouette.
 3. Instant input. A flap is queued on touch-**down** (`InputEventScreenTouch.pressed`) and consumed on the next sim tick.
 4. Determinism. Same inputs give the same state hash on every device and on the server.
@@ -182,6 +182,72 @@ On Android:
 - **Effects:** sounds and effects are driven by event-tick fields in the state (`ev_*`).
   - Phase 2 caveat: re-simulation can re-fire events, so de-duplicate by (event, tick).
 
+## Cosmetics
+
+Everything visible about a rider or the arena is a swappable cosmetic. Cosmetics are client-only: they never reach the sim, replays or hashes.
+
+**Slots.**
+- **Per player:** mount, rider, chest armor, helmet, lance, plus trail, bounce, hit and death effects.
+- **Arena:** background, ground, platforms. Arena slots are a single shared selection, not per player. For online play this will need a rule; host's choice is the default idea.
+
+**Loadouts** are saved to `user://loadout.cfg` from main menu → **Cosmetics**. By default P2 gets the second variant of every slot, so the two players look different out of the box.
+
+### Art scale
+
+- **Rider layers** (mount, rider, chest, helmet, lance, effects) are authored at **2 art px per game px** and drawn at `Cosmetics.ART_SCALE` = 0.5.
+  - At the phone's 4× window scale (S24: 640×360 → 2560×1440) each art pixel is exactly 2×2 screen pixels. On a 1280×720 desktop window it is 1×1. Both are crisp.
+  - Why 2×: at 1:1 a 20 px hitbox leaves about 5 px for a helmet, which is too small to make cosmetics distinguishable.
+- **Arena art** (background 640×360, ground strip 640×32, platforms 140 px wide) is 1:1 game px.
+- **Rider canvas:** each rider layer is a 64×64 canvas.
+  - Its centre (32,32) is the hitbox centre, and the hitbox is art px 12..52.
+  - The mount's feet sit on y = 52, the hitbox bottom, so grounded riders stand on the surface.
+  - Starter rider + mount art is about 21×23 game px against the 20×20 hitbox. Growing the hitbox ("a little bigger") is a sim tunable change (`rider_w/h`). The art would then be regenerated, or redrawn at the new size, to stay 2:1.
+
+### Layering and fairness
+
+- **Draw order:** mount frame → rider → chest (lives ≥ 3) → helmet (lives ≥ 2) → lance → pennant. Armor and helmet remain the life display.
+- **Mount frames:** `stand` when grounded, `flap` for 8 ticks after a flap, `glide` otherwise.
+- **Hitbox:** comes only from `SimTunables`; sprites are never used for collision.
+- **Lance:** every lance item stores its tip pixel. `RiderView` pins that pixel to the sim lance tip: x = facing·(hw+6), y = `lance_tip_offset_y`. Any lance skin shows the true contact height.
+- **Pennant:** a pennant in the player's colour (P1 blue, P2 orange) hangs from every lance. Players stay distinguishable even with identical loadouts. It's procedural, not a cosmetic.
+- **State tints:** red for 12 ticks after a hit, grey when out of lives, and the existing invulnerability blink.
+
+### Effects
+
+Effects are PixelLab VFX spritesheets with per-frame durations and a pivot. Each one is triggered by an event tick in the state, so it is rollback- and replay-safe:
+
+| Effect | Trigger | Whose cosmetic | Where |
+|---|---|---|---|
+| hit | `ev_hit` on the victim | the **attacker's** (a kill-effect style reward) | on the victim |
+| bounce | `ev_bounce` (equal-height clash) | each rider's own | on their side of the contact; also used for ceiling bounces |
+| death | `ev_lava` / `ev_grab` | the dying rider's own | at `death_x` on the lava line |
+| trail | dashing (a puff every 2 ticks), or airborne at ≥ 85% of `max_speed_x` (every 8 ticks) | the rider's own | behind the rider |
+
+Trail puffs are a client-side list. Puffs born after the current tick are dropped, which handles rollback and restart. Every slot without art falls back to the original procedural effect.
+
+### Art pipeline (`tools/art/`)
+
+- **Sources:**
+  - `recipes.json` holds every prompt and seed.
+  - `gen_cosmetics.py` calls the PixelLab v2 API through `pl_client.py`, using the token in `PIXELLAB_API_TOKEN`.
+- **Outputs:** go to `art/cosmetics/<slot>/<id>/` with an `item.json` holding the name, anchors and the recipe used.
+  - `art/cosmetics/catalog.json` is what the game reads. This avoids directory listing in exported builds; the Android preset includes it.
+  - Intermediates and a review contact sheet go to `art/_work/`, which is git-ignored and Godot-ignored.
+- **Base parts** (mounts, lances, arena) use PixelLab's `create-image-pixen`. In tests it gave much cleaner sprites than bitforge or mask-constrained inpainting.
+- **Layers by difference:**
+  - The canonical mount (`canonical: true`) is pixen-edited (`edit-image-pixen`) with "add a rider". The rider layer is the per-pixel difference.
+  - Chest and helmet layers are differences of further edits of that composite, so all layers line up by construction.
+  - Specks under 5 px are removed.
+- **Calibration:**
+  - Each other mount gets the same "add a rider" edit (same seed). The offset that best overlaps that rider with the canonical rider becomes its `saddle_offset`.
+  - Each other rider stores a `head_offset`, which aligns their upper body with the canonical rider so helmets and chests sit on their heads.
+- **Mount poses:** `flap` and `glide` are edits of `stand`, re-aligned onto it.
+- **Lances:** auto-retried if background removal fails or the result isn't horizontal. The tip is the right-most opaque column.
+- **Platforms and ground:** store `surface_y`, the median top opaque row, which is drawn on the collision surface.
+- **Cost:** about 1 subscription generation per image or edit, and 1 per "lite" VFX. The starter set (24 items) cost about 35 generations.
+
+**Avoiding Joust's look.** The starter mounts are a winged warhorse and a griffin. A knight on an ostrich is the signature look of *Joust*, and the brief asks for an original look.
+
 ## Dev shortcuts
 
 ```
@@ -189,6 +255,11 @@ godot --path . -- --autostart=bot|local2p|botbot [--overlay] [--short]
 ```
 
 `--short` compresses the timeline: sinking at 10 s, sudden death at 25 s, hard cap at 40 s.
+
+Other dev flags:
+
+- `-- --cosmetics` opens the cosmetics screen directly.
+- `-- --autotest` runs the determinism suite and quits.
 
 ## Open tuning questions
 

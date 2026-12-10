@@ -1,0 +1,9 @@
+{
+  "name": "Storm Sea",
+  "recipe": {
+    "id": "storm_sea",
+    "name": "Storm Sea",
+    "seed": 72,
+    "desc": "2D side view game background: dark stormy night sky with heavy clouds and a faint moon over a distant sea and cliffs, muted low contrast blue-grey colors, no characters, no foreground ground"
+  }
+}

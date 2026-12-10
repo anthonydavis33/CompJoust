@@ -1,0 +1,16 @@
+{
+  "name": "Winged Warhorse",
+  "saddle_offset": [
+    0,
+    0
+  ],
+  "recipe": {
+    "id": "warhorse",
+    "name": "Winged Warhorse",
+    "canonical": true,
+    "seed": 101,
+    "desc": "small winged warhorse pegasus mount (no horn) with an empty brown leather saddle, white feathered wings folded against its side, standing",
+    "flap": "raise both wings high up above the back, mid wing flap, keep the horse body and saddle exactly in place",
+    "glide": "spread both wings wide out to the sides horizontally and tuck the legs as if flying, keep the body and saddle exactly in place"
+  }
+}

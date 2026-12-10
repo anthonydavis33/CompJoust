@@ -1,31 +1,47 @@
 class_name RiderView
 extends Node2D
-## Draws one rider centred on its hitbox centre. Placeholder shapes for now; give it
-## a RiderSkin to swap in sprites (one per state + armor/helmet layers).
+## Draws one rider centred on its hitbox centre from the player's cosmetic loadout:
+## mount frame -> rider -> chest armor (lives >= 3) -> helmet (lives >= 2) -> lance -> pennant.
+## Falls back to placeholder shapes when no art is installed.
+##
+## Fairness/readability rules (DESIGN.md "Cosmetics"):
+##  * layers are art-only; the hitbox is SimTunables.rider_w/h, never the sprite
+##  * the lance sprite's tip pixel is pinned to the sim's lance-tip height
+##  * a pennant in the player's colour hangs from every lance, whatever the skin
 
 const COLORS := [Color(0.30, 0.62, 1.0), Color(1.0, 0.55, 0.18)]
 const LANCE_CORE := Color(1, 1, 1)
 const LANCE_EDGE := Color(0, 0, 0)
 
 var player := 0
-var skin: RiderSkin = null
+## Optional per-view override of the loadout (the cosmetics screen preview uses it).
+var loadout_player := -1
 
 var _r: RiderState
 var _tick := 0
 var _t: SimTunables
-var _base: Sprite2D
-var _armor: Sprite2D
-var _helmet: Sprite2D
+var _layers := {}  ## name -> Sprite2D
+var _marks: Node2D
+var _has_art := false
+var _lance_tip := Vector2.ZERO  ## art px tip pixel of the current lance sprite
 
 
 func _ready() -> void:
-	_base = Sprite2D.new()
-	_armor = Sprite2D.new()
-	_helmet = Sprite2D.new()
-	for s in [_base, _armor, _helmet]:
+	for n in ["mount", "rider", "chest", "helmet", "lance"]:
+		var s := Sprite2D.new()
 		s.visible = false
 		s.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		s.scale = Vector2(Cosmetics.ART_SCALE, Cosmetics.ART_SCALE)
 		add_child(s)
+		_layers[n] = s
+	(_layers["lance"] as Sprite2D).centered = false
+	_marks = Node2D.new()
+	_marks.draw.connect(_draw_marks)
+	add_child(_marks)
+
+
+func _lp() -> int:
+	return loadout_player if loadout_player >= 0 else player
 
 
 func show_frame(r: RiderState, tick: int, t: SimTunables) -> void:
@@ -33,19 +49,21 @@ func show_frame(r: RiderState, tick: int, t: SimTunables) -> void:
 	_tick = tick
 	_t = t
 	var flashing := r.invuln > 0 and (tick / 4) % 2 == 0
-	modulate = Color(1, 1, 1, 0.3 if flashing else 1.0)
 	var st := visual_state(r, tick)
-	var use_sprites := skin != null and skin.has_state(st)
-	_base.visible = use_sprites
-	_armor.visible = use_sprites and skin.armor != null and r.lives >= 3
-	_helmet.visible = use_sprites and skin.helmet != null and r.lives >= 2
-	if use_sprites:
-		_base.texture = skin.states[st]
-		_armor.texture = skin.armor
-		_helmet.texture = skin.helmet
-		for s in [_base, _armor, _helmet]:
-			s.flip_h = r.facing < 0
+	var tint := Color(1, 1, 1)
+	if st == "hit":
+		tint = Color(1, 0.55, 0.55)
+	elif st == "dead":
+		tint = Color(0.45, 0.45, 0.45)
+	modulate = Color(tint.r, tint.g, tint.b, 0.3 if flashing else 1.0)
+	_has_art = Cosmetics.has_rider_art()
+	if _has_art:
+		_update_layers(r, st)
+	else:
+		for s in _layers.values():
+			s.visible = false
 	queue_redraw()
+	_marks.queue_redraw()
 
 
 static func visual_state(r: RiderState, tick: int) -> String:
@@ -63,44 +81,111 @@ static func visual_state(r: RiderState, tick: int) -> String:
 	return "rise" if r.vy < 0 else "fall"
 
 
-func _draw() -> void:
-	if _r == null:
+static func mount_frame(st: String) -> String:
+	match st:
+		"ground":
+			return "stand.png"
+		"flap":
+			return "flap.png"
+	return "glide.png"
+
+
+func _update_layers(r: RiderState, st: String) -> void:
+	var lp := _lp()
+	var flip := r.facing < 0
+	var k := Cosmetics.ART_SCALE
+	var mount := Cosmetics.item(lp, "mount")
+	var rider := Cosmetics.item(lp, "rider")
+	var saddle := _vec(mount.get("saddle_offset", [0, 0]))
+	var head := saddle + _vec(rider.get("head_offset", [0, 0]))
+	_set_layer("mount", Cosmetics.tex(mount, mount_frame(st)), Vector2.ZERO, flip, true)
+	_set_layer("rider", Cosmetics.tex(rider, "rider.png"), saddle, flip, true)
+	_set_layer("chest", Cosmetics.tex(Cosmetics.item(lp, "chest"), "chest.png"), head, flip, r.lives >= 3)
+	_set_layer("helmet", Cosmetics.tex(Cosmetics.item(lp, "helmet"), "helmet.png"), head, flip, r.lives >= 2)
+	# Lance: sprite's tip pixel lands exactly on the sim lance tip.
+	var lance := Cosmetics.item(lp, "lance")
+	var ltex := Cosmetics.tex(lance, "lance.png")
+	var ls: Sprite2D = _layers["lance"]
+	ls.visible = ltex != null
+	if ltex != null:
+		var tip_px := _vec(lance.get("tip", [ltex.get_width() - 1, ltex.get_height() / 2]))
+		_lance_tip = tip_px
+		var tip := _tip_point()
+		ls.texture = ltex
+		ls.flip_h = flip
+		var w := float(ltex.get_width())
+		var x := tip.x - (tip_px.x + 1.0) * k if not flip else tip.x - (w - 1.0 - tip_px.x) * k
+		ls.position = Vector2(x, tip.y - (tip_px.y + 0.5) * k)
+
+
+func _set_layer(n: String, tx: Texture2D, art_off: Vector2, flip: bool, show: bool) -> void:
+	var s: Sprite2D = _layers[n]
+	s.visible = show and tx != null
+	if not s.visible:
 		return
+	s.texture = tx
+	s.flip_h = flip
+	s.position = Vector2(art_off.x * (-1.0 if flip else 1.0), art_off.y) * Cosmetics.ART_SCALE
+
+
+static func _vec(a: Variant) -> Vector2:
+	if a is Array and a.size() >= 2:
+		return Vector2(float(a[0]), float(a[1]))
+	return Vector2.ZERO
+
+
+func _tip_point() -> Vector2:
+	var hw := _t.rider_w / 512.0
+	return Vector2(float(_r.facing) * (hw + 6.0), _t.lance_tip_offset_y / float(SimConst.SUB))
+
+
+func _draw() -> void:
+	if _r == null or _has_art:
+		return
+	# ---- placeholder rider (no art installed)
 	var f := float(_r.facing)
 	var hw := _t.rider_w / 512.0
 	var hh := _t.rider_h / 512.0
 	var st := visual_state(_r, _tick)
 	var col: Color = COLORS[player]
-	if st == "dead":
-		col = Color(0.35, 0.35, 0.35)
-	var use_sprites := skin != null and skin.has_state(st)
+	draw_rect(Rect2(-hw, 0, hw * 2, hh - 3), col.darkened(0.25))
+	draw_rect(Rect2(f * (hw - 2) - 3, -5, 6, 6), col.darkened(0.25))
+	draw_rect(Rect2(f * (hw + 1) - (0.0 if f > 0 else 3.0), -3, 3, 2), Color(1, 0.8, 0.2))  # beak
+	draw_line(Vector2(-3, hh - 3), Vector2(-3, hh), col.darkened(0.5), 1.5)
+	draw_line(Vector2(3, hh - 3), Vector2(3, hh), col.darkened(0.5), 1.5)
+	var wing_up := st == "flap" or st == "dash"
+	var wy := -9.0 if wing_up else 8.0
+	draw_colored_polygon(PackedVector2Array([
+		Vector2(-f * 6, 1), Vector2(f * 3, 1), Vector2(-f * 3, wy)]), col.lightened(0.2))
+	var torso := Rect2(-3.5, -hh, 7, hh)
+	draw_rect(torso, col.lightened(0.35))
+	if _r.lives >= 3:
+		draw_rect(torso, Color(0.85, 0.88, 0.95), false, 1.0)
+	if _r.lives >= 2:
+		draw_rect(Rect2(-4.5, -hh - 3, 9, 4), Color(0.75, 0.78, 0.85))
+	else:
+		draw_rect(Rect2(-3, -hh - 3, 6, 4), Color(0.95, 0.8, 0.65))  # bare head
 
-	if not use_sprites:
-		# Mount body (lower half of the hitbox) + head + legs.
-		draw_rect(Rect2(-hw, 0, hw * 2, hh - 3), col.darkened(0.25))
-		draw_rect(Rect2(f * (hw - 2) - 3, -5, 6, 6), col.darkened(0.25))
-		draw_rect(Rect2(f * (hw + 1) - (0.0 if f > 0 else 3.0), -3, 3, 2), Color(1, 0.8, 0.2))  # beak
-		draw_line(Vector2(-3, hh - 3), Vector2(-3, hh), col.darkened(0.5), 1.5)
-		draw_line(Vector2(3, hh - 3), Vector2(3, hh), col.darkened(0.5), 1.5)
-		# Wing: up on a fresh flap, down otherwise.
-		var wing_up := st == "flap" or st == "dash"
-		var wy := -9.0 if wing_up else 8.0
-		draw_colored_polygon(PackedVector2Array([
-			Vector2(-f * 6, 1), Vector2(f * 3, 1), Vector2(-f * 3, wy)]), col.lightened(0.2))
-		# Rider torso, armor outline, helmet.
-		var torso := Rect2(-3.5, -hh, 7, hh)
-		draw_rect(torso, col.lightened(0.35))
-		if _r.lives >= 3:
-			draw_rect(torso, Color(0.85, 0.88, 0.95), false, 1.0)
-		if _r.lives >= 2:
-			draw_rect(Rect2(-4.5, -hh - 3, 9, 4), Color(0.75, 0.78, 0.85))
-		else:
-			draw_rect(Rect2(-3, -hh - 3, 6, 4), Color(0.95, 0.8, 0.65))  # bare head
 
-	# Lance: identical for every skin. Tip sits exactly at the sim's lance-tip height.
-	var tip_y := _t.lance_tip_offset_y / float(SimConst.SUB)
-	var a := Vector2(-f * 3, tip_y + 1.5)
-	var b := Vector2(f * (hw + 6), tip_y)
-	draw_line(a, b, LANCE_EDGE, 3.0)
-	draw_line(a, b, LANCE_CORE, 1.4)
-	draw_circle(b, 1.3, LANCE_CORE)
+func _draw_marks() -> void:
+	if _r == null:
+		return
+	var f := float(_r.facing)
+	var tip := _tip_point()
+	if not (_layers["lance"] as Sprite2D).visible:
+		# Placeholder lance: identical for everyone, tip exactly at the sim's lance-tip height.
+		var a := Vector2(-f * 3, tip.y + 1.5)
+		_marks.draw_line(a, tip, LANCE_EDGE, 3.0)
+		_marks.draw_line(a, tip, LANCE_CORE, 1.4)
+		_marks.draw_circle(tip, 1.3, LANCE_CORE)
+	# Pennant in the player's colour, hanging under the shaft just behind the tip.
+	var col: Color = COLORS[player]
+	if _r.lives <= 0:
+		col = Color(0.5, 0.5, 0.5)
+	var x0 := tip.x - f * 5.0
+	var x1 := tip.x - f * 10.0
+	var y := tip.y + 1.0
+	var flutter := 1.0 if (_tick / 6) % 2 == 0 else 0.0
+	var tri := PackedVector2Array([Vector2(x0, y), Vector2(x1, y), Vector2(x1 + f * 1.0, y + 4.0 + flutter)])
+	_marks.draw_colored_polygon(tri, col)
+	_marks.draw_polyline(PackedVector2Array([tri[0], tri[1], tri[2], tri[0]]), Color(0, 0, 0, 0.8), 1.0)

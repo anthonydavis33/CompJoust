@@ -1,0 +1,10 @@
+{
+  "name": "Meadow",
+  "surface_y": 0,
+  "recipe": {
+    "id": "meadow",
+    "name": "Meadow",
+    "seed": 82,
+    "desc": "seamless horizontal strip of earth ground seen from the side, flat grassy top edge over brown soil and stones, side view game terrain"
+  }
+}

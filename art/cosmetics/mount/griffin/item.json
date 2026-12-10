@@ -1,0 +1,15 @@
+{
+  "name": "Griffin",
+  "saddle_offset": [
+    2,
+    1
+  ],
+  "recipe": {
+    "id": "griffin",
+    "name": "Griffin",
+    "seed": 202,
+    "desc": "small griffin mount with an eagle head, golden-brown wings and a lion body, an empty red leather saddle on its back, wings folded, standing",
+    "flap": "raise both wings high up above the back, mid wing flap, keep the body and saddle exactly in place",
+    "glide": "spread both wings wide out to the sides horizontally and tuck the legs as if flying, keep the body and saddle exactly in place"
+  }
+}

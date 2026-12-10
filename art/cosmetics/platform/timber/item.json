@@ -1,0 +1,10 @@
+{
+  "name": "Timber",
+  "surface_y": 0,
+  "recipe": {
+    "id": "timber",
+    "name": "Timber",
+    "seed": 92,
+    "desc": "wide flat floating wooden plank platform with dark iron brackets underneath, flat top, side view, spans the full width of the image, pixel art game platform"
+  }
+}

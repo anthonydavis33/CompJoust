@@ -1,0 +1,68 @@
+{
+  "name": "Arc Flash",
+  "frames": [
+    {
+      "rect": [
+        0,
+        0,
+        48,
+        48
+      ],
+      "ms": 83
+    },
+    {
+      "rect": [
+        48,
+        0,
+        48,
+        48
+      ],
+      "ms": 83
+    },
+    {
+      "rect": [
+        96,
+        0,
+        48,
+        48
+      ],
+      "ms": 83
+    },
+    {
+      "rect": [
+        0,
+        48,
+        48,
+        48
+      ],
+      "ms": 83
+    },
+    {
+      "rect": [
+        48,
+        48,
+        48,
+        48
+      ],
+      "ms": 83
+    },
+    {
+      "rect": [
+        96,
+        48,
+        48,
+        48
+      ],
+      "ms": 83
+    }
+  ],
+  "pivot": [
+    24,
+    24
+  ],
+  "recipe": {
+    "id": "arc",
+    "name": "Arc Flash",
+    "desc": "electric clash for two jousters bouncing off each other in a 2D side view game: a small cyan lightning ring flash with zig-zag arcs, 6 frames, no loop, about 40 pixels across"
+  }
+}
