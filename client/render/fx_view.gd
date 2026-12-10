@@ -18,7 +18,7 @@ const BURST_GRAVITY := 0.09  ## game px / tick^2
 
 var game: Game
 var _bursts: Dictionary = {}  ## "p:tick" -> {p, tick, tex, origin, flip, push, chunks}
-var _chunk_cache: Dictionary = {}  ## texture rid -> Array of {src: Rect2, off: Vector2}
+static var _chunk_cache: Dictionary = {}  ## texture rid -> Array of {src: Rect2, off: Vector2}
 
 
 func _draw() -> void:
@@ -44,7 +44,8 @@ func _draw() -> void:
 		# Death (lava or hand grab) with the dying rider's own effect.
 		var dt := maxi(r.ev_lava, r.ev_grab)
 		age = last - dt
-		if dt >= 0 and age < 90:
+		# (The match-ending death is shown by VictoryView's shatter instead.)
+		if dt >= 0 and age < 90 and not (game.is_over() and r.lives <= 0):
 			var at := Vector2(r.death_x * PX, s.lava_y * PX)
 			if not Cosmetics.draw_fx(self, Cosmetics.item(p, "death"), age, at):
 				if r.ev_lava == dt and age < 30:
@@ -95,11 +96,11 @@ func _update_bursts(s: MatchState, now: int) -> void:
 			push = float(att.facing)  # same x: knocked the way the attacker faces
 		_bursts[key] = {"p": p, "tick": r.ev_hit, "tex": info["tex"], "flip": info["flip"],
 			"origin": game.render_pos(p) + info["center"], "push": push,
-			"chunks": _chunks_for(info["tex"])}
+			"chunks": chunks_for(info["tex"])}
 
 
 ## Split a piece texture into BURST_CELL-sized chunks that contain opaque pixels.
-func _chunks_for(tex: Texture2D) -> Array:
+static func chunks_for(tex: Texture2D) -> Array:
 	var id := tex.get_rid().get_id()
 	if _chunk_cache.has(id):
 		return _chunk_cache[id]
@@ -152,8 +153,8 @@ func _draw_bursts(now: int) -> void:
 			var off: Vector2 = c["off"] * k
 			if flip:
 				off.x = -off.x
-			var rnd := _hash01(b["tick"] * 131 + b["p"] * 7919 + i * 31)
-			var rnd2 := _hash01(b["tick"] * 17 + i * 97 + 5)
+			var rnd := hash01(b["tick"] * 131 + b["p"] * 7919 + i * 31)
+			var rnd2 := hash01(b["tick"] * 17 + i * 97 + 5)
 			var dir := off.normalized() if off.length() > 0.5 else Vector2(rnd - 0.5, -1).normalized()
 			var v := dir * (1.4 + 2.0 * rnd) + Vector2(b["push"] * (0.8 + 1.0 * rnd2), -1.6 - 1.2 * rnd2)
 			var t := float(age)
@@ -169,7 +170,7 @@ func _draw_bursts(now: int) -> void:
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
-static func _hash01(n: int) -> float:
+static func hash01(n: int) -> float:
 	var x := (n * 2654435761) & 0xFFFFFFFF
 	x = ((x >> 16) ^ x) * 0x45d9f3b & 0xFFFFFFFF
 	x = (x >> 16) ^ x

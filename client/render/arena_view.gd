@@ -21,6 +21,8 @@ var game: Game
 var rider_views: Array[RiderView] = []  ## [p1, p1 wrap ghost, p2, p2 wrap ghost]
 var fx: FxView
 var trails: TrailView
+var victory_back: VictoryView
+var victory_front: VictoryView
 var _time := 0.0
 
 
@@ -29,6 +31,10 @@ func _ready() -> void:
 	trails.game = game
 	trails.arena = self
 	add_child(trails)  # before the riders: trails draw behind them
+	victory_back = VictoryView.new()
+	victory_back.game = game
+	victory_back.arena = self
+	add_child(victory_back)
 	for i in 4:
 		var v := RiderView.new()
 		v.player = i / 2
@@ -37,6 +43,11 @@ func _ready() -> void:
 	fx = FxView.new()
 	fx.game = game
 	add_child(fx)
+	victory_front = VictoryView.new()
+	victory_front.game = game
+	victory_front.arena = self
+	victory_front.front = true
+	add_child(victory_front)
 
 
 func _process(delta: float) -> void:
@@ -50,15 +61,48 @@ func refresh() -> void:
 		var ghost := rider_views[p * 2 + 1]
 		var r := game.state.riders[p]
 		main.position = pos
+		main.visible = true
 		main.show_frame(r, game.view_tick(), game.tunables)
 		var near_edge := pos.x < 30.0 or pos.x > W - 30.0
 		ghost.visible = near_edge
 		if near_edge:
 			ghost.position = Vector2(pos.x + (W if pos.x < W * 0.5 else -W), pos.y)
 			ghost.show_frame(r, game.view_tick(), game.tunables)
+	_apply_victory()
 	fx.queue_redraw()
 	trails.queue_redraw()
+	victory_back.queue_redraw()
+	victory_front.queue_redraw()
 	queue_redraw()
+
+
+## Match-end sequence: loser blinks then vanishes (VictoryView shatters it), winner
+## hovers, camera zooms in on the winner and shakes on the shatter. Visual only.
+func _apply_victory() -> void:
+	if not game.is_over():
+		scale = Vector2.ONE
+		position = Vector2.ZERO
+		return
+	var t := game.post_time()
+	var w := VictoryView.winner(game.state)
+	if w >= 0:
+		rider_views[w * 2].position.y += VictoryView.bob(t)
+		rider_views[w * 2].modulate = Color.WHITE
+	for p in VictoryView.losers(game.state):
+		var main := rider_views[p * 2]
+		var m: Variant = VictoryView.blink_modulate(t)
+		main.visible = m != null
+		rider_views[p * 2 + 1].visible = false
+		if m != null:
+			main.position = VictoryView.loser_pos(game, p, t)
+			main.modulate = m
+	var cam := VictoryView.camera(game, t)
+	var z: float = cam["zoom"]
+	var c: Vector2 = cam["center"]
+	var half := Vector2(W, H) / (2.0 * z)
+	c = Vector2(clampf(c.x, half.x, W - half.x), clampf(c.y, half.y, H - half.y))
+	scale = Vector2(z, z)
+	position = Vector2(W, H) * 0.5 - c * z + cam["shake"]
 
 
 ## The main (non-ghost) view of player p.
@@ -145,7 +189,7 @@ func _draw_hand_for(s: MatchState, t: SimTunables, p: int, lava_y: float) -> voi
 		var k := 1.0 - absf(grab_age - 12.0) / 28.0
 		_draw_hand(r.death_x * PX, lava_y, 20.0 + 50.0 * maxf(k, 0.0), true, COL_HAND_WARN)
 		return
-	if r.lives <= 0 or r.hand_timer <= 0:
+	if r.lives <= 0 or r.hand_timer <= 0 or game.is_over():
 		return
 	var f := clampf(float(r.hand_timer) / maxf(1.0, t.hand_delay), 0.0, 1.0)
 	var col := COL_HAND.lerp(COL_HAND_WARN, f)

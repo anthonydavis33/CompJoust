@@ -236,7 +236,17 @@ Effects are PixelLab VFX spritesheets with per-frame durations and a pivot. Each
 - Each chunk has a dark backing so it reads on any background.
 - The motion is a pure function of (hit tick, chunk index), so re-drawing after a rollback gives the same result.
 
-**Match-end epilogue.** When the match ends the sim stops, but a visual-only clock (`Game.post_ticks`, `POST_END_TICKS` = 120, 2 s) keeps effects and rider animation running so the final death effect plays out. The results panel appears after it. Views take their tick from `Game.view_tick()` (sim tick + epilogue); the HUD timer stays on the sim tick. Replays and hashes are unaffected.
+**Match-end sequence.** When the match ends the sim stops; a visual-only clock (`Game.post_ticks`, 160 ticks ≈ 2.7 s) runs `VictoryView`'s sequence, then the results panel appears. Views take their tick from `Game.view_tick()`; the HUD timer stays on the sim tick. Replays and hashes are unaffected.
+
+| ticks after the end | what happens |
+|---|---|
+| 0–40 | light screen flash; the loser rises out of the lava and blinks white/red, faster and faster |
+| 40 | the loser shatters: every visible layer (mount, rider, armor, lance) breaks into chunks; big flash, starburst, screen shake; the loser's own death cosmetic plays there (instead of at the lava) |
+| 30–80 | camera eases to 2× zoom on the winner, who hovers with light rays (gold + player colour) behind them |
+| 60 | "P1 WINS!" slams in with a shine sweep and confetti; end sound |
+| 160 | results panel, placed below the winner |
+
+A draw shatters both riders with no zoom. Tunables are constants at the top of `client/render/victory_view.gd`.
 
 **Draw order.** `TrailView` is drawn behind the riders and `FxView` in front of them.
 
@@ -282,7 +292,7 @@ Other dev flags:
 
 - `-- --cosmetics` opens the cosmetics screen directly.
 - `-- --autotest` runs the determinism suite and quits.
-- `-- --fxlog` prints a line per hit and dash (tick, player, lives, position), and the match-end tick. Use it to find frames when checking effects with `--write-movie`.
+- `-- --fxlog` prints a line per hit and dash (tick, player, lives, position), and the match-end tick (the victory sequence starts the frame after). Use it to find frames when checking effects with `--write-movie`.
 
 ## Open tuning questions
 

@@ -128,6 +128,20 @@ func _set_layer(n: String, tx: Texture2D, art_off: Vector2, flip: bool, show: bo
 	s.position = Vector2(art_off.x * (-1.0 if flip else 1.0), art_off.y) * Cosmetics.ART_SCALE
 
 
+## The visible art layers as {tex, center (local, game px), flip} (match-end shatter).
+func layer_parts() -> Array:
+	var out: Array = []
+	if not _has_art:
+		return out
+	for n in ["mount", "rider", "chest", "helmet", "lance"]:
+		var s: Sprite2D = _layers[n]
+		if not s.visible or s.texture == null:
+			continue
+		var c := s.position if s.centered else s.position + s.texture.get_size() * absf(s.scale.x) * 0.5
+		out.append({"tex": s.texture, "center": c, "flip": s.flip_h})
+	return out
+
+
 ## Draw a flat-tinted copy of the rider's current layers on `ci` at `at` (dash afterimages).
 func draw_ghost(ci: CanvasItem, at: Vector2, col: Color) -> void:
 	if not _has_art:

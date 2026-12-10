@@ -13,9 +13,9 @@ signal exit_requested
 
 const TICK_DT := 1.0 / 60.0
 const MAX_STEPS_PER_FRAME := 8
-## Visual-only epilogue: effects keep animating this long after the match ends
-## (so the final death plays out) before the results panel appears. Not part of the sim.
-const POST_END_TICKS := 120
+## Visual-only epilogue (VictoryView's sequence) before the results panel appears.
+## Not part of the sim.
+const POST_END_TICKS := 160  ## = VictoryView.PANEL_AT
 const REPLAY_DIR := "user://replays"
 
 var mode := "bot"
@@ -168,8 +168,25 @@ func view_tick() -> int:
 	return state.tick + post_ticks
 
 
+func is_over() -> bool:
+	return _ended
+
+
+## Smooth epilogue time (ticks, fractional) for camera and animation easing.
+func post_time() -> float:
+	if not _ended:
+		return 0.0
+	return post_ticks + (clampf(_acc / TICK_DT, 0.0, 1.0) if not paused else 0.0)
+
+
 func _post_tick() -> void:
 	post_ticks += 1
+	var has_loser: bool = not VictoryView.losers(state).is_empty()
+	if post_ticks == VictoryView.BLINK_TICKS and has_loser:
+		Sfx.play("hit")
+		Sfx.play("lava")
+	if post_ticks == VictoryView.BANNER_AT and state.result != MatchState.RESULT_NONE:
+		Sfx.play("end")
 	if post_ticks == POST_END_TICKS:
 		_end_panel.visible = true
 
@@ -225,7 +242,6 @@ func _on_end() -> void:
 	if _fxlog:
 		print("FX tick=%d end %s" % [state.tick, Replay.result_text(state.result)])
 	replay.finish(state)
-	Sfx.play("end")
 	var lines := PackedStringArray()
 	lines.append(Replay.result_text(state.result).to_upper())
 	if mode == "replay":
@@ -260,7 +276,7 @@ func quit_to_menu() -> void:
 
 func _build_end_panel() -> void:
 	_end_panel = PanelContainer.new()
-	_end_panel.position = Vector2(170, 110)
+	_end_panel.position = Vector2(170, 212)  # below the zoomed-in winner
 	_end_panel.size = Vector2(300, 140)
 	_end_panel.custom_minimum_size = Vector2(300, 140)
 	var v := VBoxContainer.new()

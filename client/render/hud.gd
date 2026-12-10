@@ -34,6 +34,9 @@ func _draw() -> void:
 	elif s.phase == MatchState.Phase.SUDDEN_DEATH and s.tick - t.sudden_death_tick < 150:
 		banner = "SUDDEN DEATH - THE LAVA RISES"
 		bcol = Color(1, 0.25, 0.2)
+	if game.is_over():
+		banner = ""
+		_draw_victory(font)
 	if banner != "":
 		draw_string(font, Vector2(0, 70), banner, HORIZONTAL_ALIGNMENT_CENTER, 640, 18, bcol)
 
@@ -60,3 +63,61 @@ func _draw_lives(font: Font, p: int, lives: int, max_lives: int) -> void:
 		if intact:
 			draw_rect(r, col if k == max_lives - 1 else Color(0.82, 0.85, 0.92))
 		draw_rect(r, col, false, 1.0)
+
+
+# ---------------------------------------------------------------- match-end sequence
+
+## Screen-space parts of VictoryView's sequence: flashes, the winner banner and confetti.
+func _draw_victory(font: Font) -> void:
+	var t := game.post_time()
+	var s := game.state
+	if s.result == MatchState.RESULT_NONE:
+		return
+	# Flashes: a light one on the final death, a strong one on the shatter.
+	if t < 6.0:
+		draw_rect(Rect2(0, 0, 640, 360), Color(1, 1, 1, 0.25 * (1.0 - t / 6.0)))
+	var st: float = t - VictoryView.BLINK_TICKS
+	if st >= 0.0 and st < 10.0:
+		draw_rect(Rect2(0, 0, 640, 360), Color(1, 1, 0.95, 0.45 * (1.0 - st / 10.0)))
+	var bt: float = t - VictoryView.BANNER_AT
+	if bt < 0.0:
+		return
+	var w := VictoryView.winner(s)
+	var col: Color = COLORS[w] if w >= 0 else Color(0.9, 0.9, 0.9)
+	_draw_confetti(bt, col)
+	var text := "DRAW" if w < 0 else "P%d WINS!" % (w + 1)
+	# Slam in: big and transparent -> normal size with a little overshoot.
+	var k := clampf(bt / 10.0, 0.0, 1.0)
+	var sc := 1.0 + 2.2 * pow(1.0 - k, 3.0) - 0.12 * sin(clampf((bt - 10.0) / 8.0, 0.0, 1.0) * PI)
+	var center := Vector2(320, 76)
+	draw_set_transform(center, 0.0, Vector2(sc, sc))
+	var size := 36
+	var width := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+	var at := Vector2(-width * 0.5, size * 0.35)
+	var a := k
+	draw_string_outline(font, at + Vector2(2, 3), text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, 8, Color(0, 0, 0, 0.6 * a))
+	draw_string_outline(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, 6, Color(0.1, 0.05, 0.0, a))
+	draw_string(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, Color(col.lerp(Color(1, 0.9, 0.4), 0.35), a))
+	# Shine sweeping across once.
+	var sweep := (bt - 12.0) / 20.0
+	if sweep > 0.0 and sweep < 1.0:
+		var x := lerpf(-width * 0.6, width * 0.6, sweep)
+		draw_colored_polygon(PackedVector2Array([Vector2(x - 6, -size * 0.6), Vector2(x + 4, -size * 0.6),
+			Vector2(x - 4, size * 0.45), Vector2(x - 14, size * 0.45)]), Color(1, 1, 1, 0.45))
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+func _draw_confetti(bt: float, col: Color) -> void:
+	var palette := [col, Color(1, 0.85, 0.3), Color(1, 1, 1), col.lightened(0.4)]
+	for i in 70:
+		var r1 := FxView.hash01(i * 37 + 1)
+		var r2 := FxView.hash01(i * 53 + 7)
+		var r3 := FxView.hash01(i * 71 + 13)
+		var y := -10.0 - r2 * 120.0 + bt * (0.9 + 0.9 * r3)
+		if y > 370.0 or y < -12.0:
+			continue
+		var x := r1 * 640.0 + sin(bt * (0.05 + 0.05 * r2) + i) * 10.0
+		draw_set_transform(Vector2(x, y), bt * (0.08 + 0.1 * r3) * (1.0 if i % 2 == 0 else -1.0),
+			Vector2(1.0, absf(sin(bt * 0.15 + i))) )
+		draw_rect(Rect2(-1.5, -2.5, 3, 5), palette[i % palette.size()])
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
