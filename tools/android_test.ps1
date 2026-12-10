@@ -32,6 +32,8 @@ if (-not $NoBuild) {
 
 Write-Host "Installing..."
 & $adb install -r $apk | Select-Object -Last 1
+# A dozing screen pauses the app and the suite never reports: wake it first.
+& $adb shell input keyevent KEYCODE_WAKEUP
 & $adb shell am force-stop $pkg
 & $adb shell run-as $pkg rm -f files/determinism_report.txt
 & $adb shell run-as $pkg touch files/autotest
