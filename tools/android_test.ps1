@@ -17,6 +17,12 @@ $adb = "$sdk\platform-tools\adb.exe"
 $pkg = "com.compjoust.prototype"
 $apk = "$root\build\android\CompJoust.apk"
 
+$devices = & $adb devices 2>$null | Select-String "\tdevice$"
+if (-not $devices) {
+    Write-Host "No phone connected. Plug it in (data cable), unlock it, check USB debugging is on, then run: $adb devices"
+    exit 2
+}
+
 if (-not $NoBuild) {
     New-Item -ItemType Directory -Force "$root\build\android" | Out-Null
     Write-Host "Exporting debug APK..."
