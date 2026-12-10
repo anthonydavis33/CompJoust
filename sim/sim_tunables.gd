@@ -32,7 +32,7 @@ extends Resource
 
 # --- Joust ---
 @export var equal_height_threshold: int = 1024  ## 4 px between lance tips = bounce, no damage
-@export var back_hits: int = 1  ## 1 = riding into an opponent's back always hits, whatever the heights
+@export var back_hits: int = 1  ## 1 = riding lance-level into an opponent's back always hits, whatever the heights
 @export var hit_invuln: int = 60
 @export var hit_dash_lock: int = 45  ## after being hit, no dash for this many ticks (uses the dash cooldown)
 @export var hit_knockback_x: int = 768

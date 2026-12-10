@@ -148,11 +148,14 @@ func _check_types() -> void:
 func _check_joust_rules() -> void:
 	var t := SimTunables.new()
 	var cases := [
-		# [a.facing, b.facing, a lower than b?, expected loser index]
+		# [a.facing, b.facing, a lower than b?, expected loser index, dy px (b.y - a.y, optional)]
 		[1, -1, false, 1],  # face to face, a higher -> b loses
 		[1, -1, true, 0],   # face to face, a lower  -> a loses
 		[1, 1, true, 1],    # both face right, a behind b and lower -> b still loses (back hit)
 		[-1, -1, false, 0], # both face left, b behind a, b lower -> a loses (back hit)
+		# Replay 2026-12-09_20-21-56 tick 906: a dashed over b and ended 6 px ahead, a full
+		# body above, both facing left. b's lance passes under a: height decides, b loses.
+		[-1, -1, false, 1, 27],
 	]
 	var ok := true
 	for c in cases:
@@ -168,6 +171,8 @@ func _check_joust_rules() -> void:
 		b.x = a.x + t.rider_w / 2
 		a.y = 120 * SimConst.SUB
 		b.y = a.y + (-t.rider_h / 3 if c[2] else t.rider_h / 3)
+		if c.size() > 4:
+			b.y = a.y + c[4] * SimConst.SUB
 		a.facing = c[0]
 		b.facing = c[1]
 		SimStep._collide(s, t)
@@ -176,7 +181,7 @@ func _check_joust_rules() -> void:
 			ok = false
 			_fail("joust rule %s: loser P%d, expected P%d" % [str(c), loser + 1, c[3] + 1])
 	if ok:
-		_pass("joust rules: height face-to-face, back hits beat height")
+		_pass("joust rules: height face-to-face, lance-level back hits beat height")
 
 
 func _check_snapshot_roundtrip() -> void:

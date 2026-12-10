@@ -32,8 +32,8 @@
   ],
 
   "trail": [
-    {"id": "wind", "name": "Wind Streaks", "desc": "short motion trail puff for a dashing flyer in a 2D side view game: three thin white wind streak lines that stretch to the left and fade out, 6 frames, no loop, about 40 pixels wide and 24 pixels tall"},
-    {"id": "sparkle", "name": "Sparkle Dust", "desc": "short magic dust trail puff for a dashing flyer in a 2D side view game: a small cloud of purple and pink sparkles drifting left and fading, 6 frames, no loop, about 40 pixels wide and 24 pixels tall"}
+    {"id": "wind", "name": "Wind Streaks", "ribbon": {"outer": "#a8e4ff", "core": "#ffffff", "style": "wind"}, "desc": "short motion trail puff for a dashing flyer in a 2D side view game: three thin white wind streak lines that stretch to the left and fade out, 6 frames, no loop, about 40 pixels wide and 24 pixels tall"},
+    {"id": "sparkle", "name": "Sparkle Dust", "ribbon": {"outer": "#b45cff", "core": "#ffc2f2", "style": "sparkle"}, "desc": "short magic dust trail puff for a dashing flyer in a 2D side view game: a small cloud of purple and pink sparkles drifting left and fading, 6 frames, no loop, about 40 pixels wide and 24 pixels tall"}
   ],
   "dash": [
     {"id": "comet", "name": "Comet", "seed": 111, "tint": "#ffd66b",

@@ -64,5 +64,10 @@
     "id": "wind",
     "name": "Wind Streaks",
     "desc": "short motion trail puff for a dashing flyer in a 2D side view game: three thin white wind streak lines that stretch to the left and fade out, 6 frames, no loop, about 40 pixels wide and 24 pixels tall"
+  },
+  "ribbon": {
+    "outer": "#a8e4ff",
+    "core": "#ffffff",
+    "style": "wind"
   }
 }

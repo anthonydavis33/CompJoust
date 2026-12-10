@@ -40,9 +40,9 @@ func _draw() -> void:
 	var verdict := "EQUAL (bounce)" if diff <= thr else ("P1 higher" if tips[0] < tips[1] else "P2 higher")
 	var ra := game.state.riders[0]
 	var rb := game.state.riders[1]
-	if t.back_hits != 0 and ra.facing == rb.facing:
-		# Same facing: on contact the rider behind wins (back hit), whatever the heights.
-		var sx := signi(SimConst.wrap_delta(rb.x - ra.x))
+	var sx := signi(SimConst.wrap_delta(rb.x - ra.x))
+	if sx != 0 and SimStep.is_back_hit(ra, rb, sx, t):
+		# On contact the rider behind wins (back hit), whatever the heights.
 		verdict = "BACK HIT: P%d behind" % (1 if ra.facing == sx else 2)
 	draw_string(font, Vector2(4, 322), "lance diff %.2f px  -> %s" % [diff, verdict], HORIZONTAL_ALIGNMENT_LEFT, -1, 9)
 

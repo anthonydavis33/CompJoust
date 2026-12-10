@@ -51,7 +51,9 @@ Living record of every decision and tunable. Update it in the same commit as the
   - Lava surface at y=336.
   - Three one-way ledges, mirror-symmetric: (40–180, y240), (460–600, y240), (250–390, y140).
 - **Rider:** 28×28 px box centred on (x, y). It grew 20 → 24 in the cosmetics pass and 24 → 28 after playtesting; the user asked for it a little bigger each time. The lance tip is about 4.7 px above centre (scaled with the box), so comparing lance heights is the same as comparing rider heights. The visual lance extends 6 px beyond the box, but only the box collides.
-- **Back hits** (`back_hits` = 1, user decision): if both riders face the same way when their boxes touch, the one behind is riding lance-first into the other's back and wins, whatever the heights. Face-to-face or back-to-back contact is decided by lance height as before, and within `equal_height_threshold` (4 px) it's a bounce. Invulnerability still turns any hit into a bounce. The debug overlay shows "BACK HIT" when facings match.
+- **Back hits** (`back_hits` = 1, user decision): if both riders face the same way when their boxes touch, the one behind is riding lance-first into the other's back and wins, whatever the heights, as long as its lance tip is level with the front rider's body (within ±`rider_h`/2 of its centre).
+  - If the lance would pass over or under the body, height decides as usual. Replay 2026-12-09_20-21-56 showed why: the player dashed over the bot, ended 6 px ahead and a full body above, and lost to a "back hit" from a lance 23 px under their feet.
+  - Face-to-face or back-to-back contact is decided by lance height, and within `equal_height_threshold` (4 px) it's a bounce. Invulnerability still turns any hit into a bounce. The debug overlay shows "BACK HIT" when a contact would count as one.
 - **Flap:**
   - Upward impulse is added to vy.
   - With motion (or from standstill), the push is added to vx in the flap direction.
@@ -228,7 +230,7 @@ Effects are PixelLab VFX spritesheets with per-frame durations and a pivot. Each
 | hit | `ev_hit` on the victim | the **attacker's** (a kill-effect style reward) | on the victim |
 | bounce | `ev_bounce` (equal-height clash) | each rider's own | on their side of the contact; also used for ceiling bounces |
 | death | `ev_lava` / `ev_grab` | the dying rider's own | at `death_x` on the lava line |
-| movement trail | a puff every 9 px of distance travelled (not while dashing) | the rider's own | behind the rider |
+| movement trail | a tapered ribbon along the last 28 ticks of the rider's path, fading with speed (user asked for a beam/ribbon instead of puffs) | the rider's own: colours + style in item.json `ribbon` (`wind`: streak lines; `sparkle`: twinkling stars) | behind the rider |
 | dash trail | the whole dash, then a 10-tick fade (from when the dash really ended, including flap-cancels) | the rider's own | behind the rider |
 | armor burst | a hit that costs the chest (lives 3→2) or the helmet (2→1) | the victim's own piece | where the piece was |
 

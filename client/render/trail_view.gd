@@ -2,18 +2,22 @@ class_name TrailView
 extends Node2D
 ## Trails, drawn BEHIND the riders (ArenaView adds this node before the rider views).
 ##
-##  * Movement trail ("trail" slot): a puff from the rider's trail sheet every
-##    MOVE_PUFF_EVERY_PX of distance travelled, so it is always there while moving and
-##    denser at speed. Not spawned while dashing (the dash trail takes over).
+##  * Movement trail ("trail" slot): a tapered ribbon that follows the rider's path over
+##    the last RIBBON_TICKS ticks, so it bends with every flap and turn and shrinks away
+##    when the rider slows. Each item sets its colours and style in item.json "ribbon":
+##      wind    - pale ribbon with two wavy streak lines along it
+##      sparkle - glowing ribbon with twinkling stars drifting along it
 ##  * Dash trail ("dash" slot): for the whole dash plus DASH_FADE_TICKS after it, a
 ##    continuous ribbon stretched from the dash's start to the rider, plus GHOSTS fading
-##    afterimages tinted with the item's colour. Consistent every frame - no puffs.
+##    afterimages tinted with the item's colour.
 ##
 ## Visual only. Positions come from game.render_pos each frame; history from "the future"
 ## (after a rollback or restart) is dropped.
 
-const MOVE_PUFF_EVERY_PX := 9.0
-const MOVE_PUFF_ALPHA := 0.7
+const RIBBON_TICKS := 28
+const RIBBON_W := 6.0  ## half-width at the head, game px
+const RIBBON_FULL_SPEED := 2.5  ## px/tick at which the ribbon is fully opaque
+const DEFAULT_RIBBON := {"outer": "#bfe9ff", "core": "#ffffff", "style": "wind"}
 const DASH_FADE_TICKS := 10
 const DASH_MAX_LEN := 90.0  ## game px
 const GHOSTS := 3
@@ -21,9 +25,6 @@ const GHOST_SPACING_TICKS := 2
 
 var game: Game
 var arena: ArenaView
-var _puffs: Array[Dictionary] = []  ## {p, pos, born, flip}
-var _travel: Array[float] = [0.0, 0.0]
-var _last_pos: Array = [null, null]
 var _last_tick := -1
 var _hist: Array = [[], []]  ## per player: [{tick, pos}] newest last
 var _dash_seen_tick: Array[int] = [-1, -1]  ## last tick each rider was seen dashing
@@ -33,59 +34,108 @@ func _draw() -> void:
 	var s := game.state
 	var now := game.view_tick()
 	if now < _last_tick:  # rollback / restart
-		_puffs = _puffs.filter(func(d: Dictionary) -> bool: return d["born"] <= now)
 		for p in 2:
 			_hist[p] = (_hist[p] as Array).filter(func(h: Dictionary) -> bool: return h["tick"] <= now)
-			_last_pos[p] = null
 	_last_tick = now
 	for p in 2:
-		_track(p, s.riders[p], now)
-	_draw_puffs(now)
+		_track(p, now)
+	for p in 2:
+		if s.riders[p].lives > 0:
+			_draw_ribbon(p, now)
 	for p in 2:
 		_draw_dash(p, s.riders[p], now)
 
 
-func _track(p: int, r: RiderState, now: int) -> void:
+func _track(p: int, now: int) -> void:
 	var pos := game.render_pos(p)
 	var h: Array = _hist[p]
 	if h.is_empty() or h[-1]["tick"] != now:
 		h.append({"tick": now, "pos": pos})
 		while h.size() > 40:
 			h.pop_front()
-	if r.lives <= 0:
-		_last_pos[p] = null
+
+
+# ---------------------------------------------------------------- movement ribbon
+
+## Path points, head (the rider, this frame) first; stops at wrap teleports / respawns.
+func _path(p: int, now: int) -> PackedVector2Array:
+	var pts := PackedVector2Array([game.render_pos(p)])
+	var h: Array = _hist[p]
+	for i in range(h.size() - 1, -1, -1):
+		var e: Dictionary = h[i]
+		if e["tick"] >= now:
+			continue
+		if now - e["tick"] > RIBBON_TICKS:
+			break
+		if (e["pos"] as Vector2).distance_to(pts[pts.size() - 1]) > 40.0:
+			break
+		pts.append(e["pos"])
+	return pts
+
+
+func _draw_ribbon(p: int, now: int) -> void:
+	var pts := _path(p, now)
+	var n := pts.size()
+	if n < 3:
 		return
-	if _last_pos[p] != null:
-		var d: Vector2 = pos - _last_pos[p]
-		if d.length() < 64.0:  # ignore wrap teleports and respawns
-			_travel[p] += d.length()
-	_last_pos[p] = pos
-	if r.dash_ticks > 0:
-		_travel[p] = 0.0
+	# Fade with speed (average over the last few ticks), so a hovering rider has none.
+	var recent := pts[0].distance_to(pts[mini(4, n - 1)]) / float(mini(4, n - 1))
+	var vis := clampf(recent / RIBBON_FULL_SPEED, 0.0, 1.0)
+	if vis <= 0.02:
 		return
-	if _travel[p] >= MOVE_PUFF_EVERY_PX:
-		_travel[p] = fmod(_travel[p], MOVE_PUFF_EVERY_PX)
-		var dir := signi(r.vx) if r.vx != 0 else r.facing
-		_puffs.append({"p": p, "pos": pos - Vector2(dir * 9.0, 0), "born": now, "flip": dir < 0})
-		if _puffs.size() > 80:
-			_puffs.pop_front()
+	var it := Cosmetics.item(p, "trail")
+	var rb: Dictionary = it.get("ribbon", DEFAULT_RIBBON)
+	var outer := Color.from_string(rb.get("outer", "#ffffff"), Color.WHITE)
+	var core := Color.from_string(rb.get("core", "#ffffff"), Color.WHITE)
+	var style: String = rb.get("style", "wind")
+	# Side offsets per point (perpendicular to the path), tapering to nothing at the tail.
+	var normals := PackedVector2Array()
+	var widths := PackedFloat32Array()
+	for i in n:
+		var d := (pts[maxi(i - 1, 0)] - pts[mini(i + 1, n - 1)])
+		var nrm := Vector2(-d.y, d.x).normalized() if d.length() > 0.01 else Vector2.UP
+		normals.append(nrm)
+		var u := float(i) / (n - 1)
+		widths.append(RIBBON_W * pow(1.0 - u, 0.8))
+	_strip(pts, normals, widths, 1.0, outer, 0.6 * vis)
+	_strip(pts, normals, widths, 0.4, core, 0.95 * vis)
+	if style == "wind":
+		for side in [-1.0, 1.0]:
+			var line := PackedVector2Array()
+			for i in int(n * 0.75):
+				var wave := sin(i * 0.9 + now * 0.35 + side) * 1.2
+				line.append(pts[i] + normals[i] * side * (widths[i] + 2.5 + wave))
+			if line.size() > 1:
+				draw_polyline(line, Color(1, 1, 1, 0.55 * vis), 1.0)
+	elif style == "sparkle":
+		for k in 7:
+			var u := fposmod(FxView.hash01(p * 31 + k * 7) + now * 0.025, 1.0)
+			var fi := u * (n - 1)
+			var i := int(fi)
+			var at := pts[i].lerp(pts[mini(i + 1, n - 1)], fi - i)
+			at += normals[i] * (FxView.hash01(k * 13 + 5) - 0.5) * 2.0 * (widths[i] + 3.0)
+			var tw := 0.5 + 0.5 * sin(now * 0.4 + k * 2.1)
+			var r := (1.0 + 2.2 * tw) * (1.0 - u * 0.6)
+			var c := Color(core.lerp(Color.WHITE, 0.5), (0.5 + 0.5 * tw) * vis * (1.0 - u))
+			draw_line(at - Vector2(r, 0), at + Vector2(r, 0), c, 1.0)
+			draw_line(at - Vector2(0, r), at + Vector2(0, r), c, 1.0)
 
 
-func _draw_puffs(now: int) -> void:
-	var keep: Array[Dictionary] = []
-	for d in _puffs:
-		var it := Cosmetics.item(d["p"], "trail")
-		var age: int = now - d["born"]
-		if it.is_empty():
-			if age < 10:  # fallback: short fading streak
-				var dir := -1.0 if d["flip"] else 1.0
-				var a: Vector2 = d["pos"]
-				draw_line(a, a - Vector2(dir * (4 + age), 0), Color(1, 1, 1, 0.5 * (1.0 - age / 10.0)), 1.0)
-				keep.append(d)
-		elif Cosmetics.draw_fx(self, it, age, d["pos"], d["flip"], MOVE_PUFF_ALPHA):
-			keep.append(d)
-	_puffs = keep
+## A strip of quads along the path; `wk` scales the widths. Alpha fades toward the tail.
+func _strip(pts: PackedVector2Array, normals: PackedVector2Array, widths: PackedFloat32Array,
+		wk: float, col: Color, alpha: float) -> void:
+	var n := pts.size()
+	for i in n - 1:
+		var a0 := alpha * (1.0 - float(i) / (n - 1))
+		var a1 := alpha * (1.0 - float(i + 1) / (n - 1))
+		var o0 := normals[i] * widths[i] * wk
+		var o1 := normals[i + 1] * widths[i + 1] * wk
+		draw_primitive(PackedVector2Array([pts[i] + o0, pts[i + 1] + o1, pts[i + 1] - o1, pts[i] - o0]),
+			PackedColorArray([Color(col, a0), Color(col, a1), Color(col, a1), Color(col, a0)]),
+			PackedVector2Array())
 
+
+# ---------------------------------------------------------------- dash trail
 
 func _draw_dash(p: int, r: RiderState, now: int) -> void:
 	if r.ev_dash < 0 or r.lives <= 0:

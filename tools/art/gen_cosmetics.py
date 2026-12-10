@@ -446,6 +446,8 @@ class Gen:
             w, h = frames[0]["rect"][2], frames[0]["rect"][3]
             item = {"name": it["name"], "frames": frames, "pivot": [round(p["x"] * w), round(p["y"] * h)],
                     "recipe": it}
+            if "ribbon" in it:  # movement-trail ribbon colours/style (TrailView)
+                item["ribbon"] = it["ribbon"]
             (d / "item.json").write_text(json.dumps(item, indent=2) + "\n")
             print(f"  saved {slot}/{it['id']}: {len(frames)} frames {w}x{h}")
 

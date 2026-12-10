@@ -195,10 +195,10 @@ static func _collide(s: MatchState, t: SimTunables) -> void:
 	var sx := _contact_side(a, b, dx)  # +1: b is to the right of a
 	var diff := lance_tip_y(b, t) - lance_tip_y(a, t)  # > 0: b's lance is lower
 	# Back hit: both face the same way, so the one behind rides lance-first into the
-	# other's back. It wins whatever the heights. (Face-to-face or back-to-back: height.)
+	# other's back. It wins whatever the heights - but only if its lance tip is level
+	# with the victim's body (not passing over or under it). Otherwise: height.
 	var a_wins := diff > 0
-	var back := t.back_hits != 0 and a.facing == b.facing
-	if back:
+	if is_back_hit(a, b, sx, t):
 		a_wins = a.facing == sx  # a faces toward b: a is behind b
 	elif absi(diff) <= t.equal_height_threshold:
 		_bounce(s, t, a, b, sx, dx, dy)
@@ -220,6 +220,16 @@ static func _collide(s: MatchState, t: SimTunables) -> void:
 	winner.vx = -away * t.hit_winner_recoil_x
 	winner.dash_ticks = 0
 	_separate(t, a, b, sx, dx)
+
+
+## True if the contact is a back hit: same facing, and the rider behind has its lance
+## tip within the front rider's body height. `sx` = +1 when b is to the right of a.
+static func is_back_hit(a: RiderState, b: RiderState, sx: int, t: SimTunables) -> bool:
+	if t.back_hits == 0 or a.facing != b.facing:
+		return false
+	var behind := a if a.facing == sx else b
+	var front := b if a.facing == sx else a
+	return absi(lance_tip_y(behind, t) - front.y) <= t.rider_h / 2
 
 
 ## Which side b is on. Exact overlap falls back to relative motion, then facing.
