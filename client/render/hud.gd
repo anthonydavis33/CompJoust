@@ -40,6 +40,8 @@ func _draw() -> void:
 	if banner != "":
 		draw_string(font, Vector2(0, 70), banner, HORIZONTAL_ALIGNMENT_CENTER, 640, 18, bcol)
 
+	if game.mode == "online" and game.session != null:
+		_draw_net(font)
 	if game.mode == "replay":
 		draw_string(font, Vector2(0, 352), "REPLAY  x%d  (F6 speed)" % game.speed, HORIZONTAL_ALIGNMENT_CENTER, 640, 10, Color(1, 1, 1, 0.7))
 	if game.paused:
@@ -121,3 +123,22 @@ func _draw_confetti(bt: float, col: Color) -> void:
 			Vector2(1.0, absf(sin(bt * 0.15 + i))) )
 		draw_rect(Rect2(-1.5, -2.5, 3, 5), palette[i % palette.size()])
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+## Online status line: who you are, ping, delay, rollback stats, sync; desync warning.
+func _draw_net(font: Font) -> void:
+	var ss := game.session
+	var you := "P%d (you)" % (ss.local + 1)
+	var line := "%s   ping %d ms   delay %d   rollbacks %d (last %d, max %d)   adv %+d   stalls %d" % [
+		you, game.net.rtt_ms(), ss.input_delay, ss.rollbacks, ss.last_depth, ss.max_depth,
+		game.frame_advantage(), game.stalls]
+	if game.net.sim_out.enabled():
+		line += "   netsim " + game.net.sim_out.describe()
+	draw_string(font, Vector2(0, 352), line, HORIZONTAL_ALIGNMENT_CENTER, 640, 9, Color(1, 1, 1, 0.75))
+	# Mark which rider is you.
+	var p := game.render_pos(ss.local)
+	if not game.is_over():
+		draw_string(font, p + Vector2(-20, -22), "YOU", HORIZONTAL_ALIGNMENT_CENTER, 40, 9, COLORS[ss.local])
+	if not game.net_desync.is_empty():
+		draw_string(font, Vector2(0, 104), "DESYNC at tick %d - the server's result counts" % int(game.net_desync.get("tick", 0)),
+			HORIZONTAL_ALIGNMENT_CENTER, 640, 12, Color(1, 0.3, 0.3))

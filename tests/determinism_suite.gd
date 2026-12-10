@@ -30,6 +30,7 @@ func run_all(record := false) -> bool:
 	_check_joust_rules()
 	_check_repeatability()
 	_check_rollback()
+	_check_netplay()
 	if record:
 		_record_goldens()
 	_verify_goldens()
@@ -239,6 +240,86 @@ func _check_rollback() -> void:
 		_pass("rollback consistency: %d rollbacks over %d ticks" % [rollbacks, n])
 	else:
 		_fail("rollback diverged at tick %d" % bad_tick)
+
+
+## Two RollbackSessions and a ServerMatch through a fake network with latency, jitter,
+## 10% loss on input packets and different input delays. Both clients and the server
+## must finish on the same tick with the same hash, and every checkpoint must agree.
+func _check_netplay() -> void:
+	var t := SimTunables.new()
+	t.normal_ticks = 600
+	t.sudden_death_tick = 1500
+	t.hard_cap_tick = 2400
+	var seed := 4242
+	var server := ServerMatch.new(t, seed, 1)
+	var cl: Array[RollbackSession] = [RollbackSession.new(t, seed, 0, 2), RollbackSession.new(t, seed, 1, 1)]
+	var bots := [BotInputSource.new(7, 2), BotInputSource.new(9, 2)]
+	var acked := [0, 0]  # client inputs the server holds
+	var hashes_sent := [0, 0]
+	var x := 0x1234567
+	var wire: Array = []  # [deliver_frame, to (0/1 client, 2 server), from, payload Dictionary]
+	var frame := 0
+	var desync := 0
+	while frame < 8000:
+		frame += 1
+		# Deliver due messages.
+		var keep: Array = []
+		for m in wire:
+			if m[0] > frame:
+				keep.append(m)
+				continue
+			var d: Dictionary = m[3]
+			if m[1] == 2:
+				var p: int = m[2]
+				if d.has("hash"):
+					desync += server.receive_hash(p, d["tick"], d["hash"]).size()
+				else:
+					server.opp_acked[p] = maxi(server.opp_acked[p], d["have"])
+					server.receive_inputs(p, d["start"], d["inputs"])
+					desync += server.advance().size()
+					for q in 2:
+						var out := server.outgoing_for(q)
+						x = _xs(x)
+						if x % 10 != 0:
+							wire.append([frame + 2 + x % 5, q, 2, {"acked": server.logs[q].size(), "start": out[0], "inputs": out[1]}])
+			else:
+				acked[m[1]] = maxi(acked[m[1]], d["acked"])
+				cl[m[1]].receive_remote(d["start"], d["inputs"])
+		wire = keep
+		# Each client: advance one tick (client 1 runs a little slower), then send.
+		for c in 2:
+			var ss := cl[c]
+			ss.apply_rollback()
+			if ss.can_advance() and not (c == 1 and frame % 9 == 0):
+				ss.advance(bots[c].poll(ss.state, t, c))
+			var start: int = acked[c]
+			var mine := ss.local_inputs.slice(start, start + NetProtocol.MAX_INPUTS_PER_PACKET)
+			x = _xs(x)
+			if x % 10 != 0:  # 10% loss
+				wire.append([frame + 1 + x % 7, 2, c, {"have": ss.remote_inputs.size(), "start": start, "inputs": mine}])
+			while hashes_sent[c] < ss.confirmed_hashes.size():
+				var h: Array = ss.confirmed_hashes[hashes_sent[c]]
+				wire.append([frame + 3, 2, c, {"tick": h[0], "hash": h[1]}])
+				hashes_sent[c] += 1
+		if server.is_over() and cl[0].ended_confirmed() and cl[1].ended_confirmed():
+			break
+	var hs := [cl[0].state.checksum(), cl[1].state.checksum(), server.state.checksum()]
+	var ok: bool = server.is_over() and hs[0] == hs[2] and hs[1] == hs[2] and desync == 0 \
+		and cl[0].state.tick == server.state.tick and cl[1].state.tick == server.state.tick
+	var detail := "%d ticks, %s, rollbacks %d/%d (max depth %d/%d), %d checkpoints" % [server.state.tick,
+		Replay.result_text(server.state.result), cl[0].rollbacks, cl[1].rollbacks, cl[0].max_depth, cl[1].max_depth,
+		hashes_sent[0] + hashes_sent[1]]
+	if ok and cl[0].rollbacks > 0 and cl[1].rollbacks > 0:
+		_pass("netplay: 2 rollback clients + server over a lossy link agree: " + detail)
+	else:
+		_fail("netplay disagreement: hashes %s, desyncs %d, %s" % [str(hs), desync, detail])
+
+
+static func _xs(v: int) -> int:
+	v ^= (v << 13) & 0xFFFFFFFF
+	v ^= v >> 17
+	v ^= (v << 5) & 0xFFFFFFFF
+	return v & 0x7FFFFFFF
 
 
 func _record_goldens() -> void:

@@ -9,6 +9,13 @@ var bot_level := 1
 
 var _screen: Node = null
 var _ui: CanvasLayer
+var net: NetClient  ## one connection for the app, kept across screens
+var net_cfg := {"host": "127.0.0.1", "port": NetProtocol.DEFAULT_PORT, "delay": 2,
+	"latency": 0, "jitter": 0, "loss": 0}
+var _net_bot := false  ## dev: a bot plays our side online
+var _net_auto := false  ## dev: quit after the match (tools/net_test)
+
+const NET_CFG_PATH := "user://net.cfg"
 
 
 func _ready() -> void:
@@ -25,6 +32,20 @@ func _ready() -> void:
 		tunables.normal_ticks = 600
 		tunables.sudden_death_tick = 1500
 		tunables.hard_cap_tick = 2400
+	# Dedicated server: godot --headless --path . -- --server [--port=7777] [--short]
+	if OS.get_cmdline_user_args().has("--server"):
+		_start_server()
+		return
+	net = NetClient.new()
+	add_child(net)
+	net.match_started.connect(_on_match_started)
+	_load_net_cfg()
+	# Dev: auto-join a server, e.g. -- --online=127.0.0.1 --bot --netsim=50,10,5 --delay=2
+	# (tools/net_test runs two of these against a local server and compares the hashes).
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--online="):
+			_auto_online(arg.get_slice("=", 1))
+			return
 	# Autotest: run the determinism suite at launch, print every line prefixed "CJTEST "
 	# (visible in `adb logcat -s godot`), write user://determinism_report.txt, then quit.
 	# Desktop: `-- --autotest`. Android (launch args aren't forwarded): create the trigger
@@ -108,15 +129,19 @@ func _button(parent: Control, text: String, cb: Callable) -> Button:
 
 func show_main_menu() -> void:
 	var box := _make_screen("COMPJOUST  (prototype)")
+	_button(box, "Play Online", show_online)
 	_button(box, "Play vs Bot", func() -> void: start_game("bot"))
 	_button(box, "Local 2P (keyboard)", func() -> void: start_game("local2p"))
-	_button(box, "Watch Bot vs Bot", func() -> void: start_game("botbot"))
+	var row := HBoxContainer.new()
+	box.add_child(row)
+	var watch := _button(row, "Watch Bot vs Bot", func() -> void: start_game("botbot"))
+	watch.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var lvl := OptionButton.new()
 	for n in ["Bot: easy", "Bot: normal", "Bot: hard"]:
 		lvl.add_item(n)
 	lvl.selected = bot_level
 	lvl.item_selected.connect(func(i: int) -> void: bot_level = i)
-	box.add_child(lvl)
+	row.add_child(lvl)
 	_button(box, "Cosmetics", show_cosmetics)
 	_button(box, "Replays", show_replays)
 	_button(box, "Determinism tests", show_tests)
@@ -142,6 +167,158 @@ func start_game(mode: String, playback: Replay = null) -> void:
 	g.exit_requested.connect(show_main_menu)
 	add_child(g)
 	_screen = g
+
+
+# ---------------------------------------------------------------- online
+
+func show_online(status := "") -> void:
+	if net != null:
+		net.leave()
+	var box := _make_screen("Play Online")
+	box.custom_minimum_size = Vector2(420, 0)
+	var grid := GridContainer.new()
+	grid.columns = 2
+	box.add_child(grid)
+	var host := LineEdit.new()
+	host.text = "%s:%d" % [net_cfg["host"], net_cfg["port"]] if int(net_cfg["port"]) != NetProtocol.DEFAULT_PORT else str(net_cfg["host"])
+	host.placeholder_text = "server IP, e.g. 203.0.113.7 or 192.168.1.20"
+	host.custom_minimum_size = Vector2(260, 0)
+	_grid_row(grid, "Server", host)
+	var delay := _choice([0, 1, 2, 3, 4], int(net_cfg["delay"]), "%d ticks")
+	_grid_row(grid, "Input delay", delay)
+	var lat := _choice([0, 25, 50, 100, 150, 250], int(net_cfg["latency"]), "+%d ms")
+	_grid_row(grid, "Sim latency (each way)", lat)
+	var jit := _choice([0, 5, 15, 30, 60], int(net_cfg["jitter"]), "±%d ms")
+	_grid_row(grid, "Sim jitter", jit)
+	var loss := _choice([0, 1, 3, 5, 10, 20], int(net_cfg["loss"]), "%d%% loss")
+	_grid_row(grid, "Sim packet loss", loss)
+	var status_lbl := Label.new()
+	status_lbl.text = status if status != "" else "Both players join the same server; the first two are matched."
+	status_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	status_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	status_lbl.custom_minimum_size = Vector2(400, 0)
+	status_lbl.add_theme_font_size_override("font_size", 11)
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	box.add_child(row)
+	var join := _button(row, "Join match", func() -> void: pass)
+	join.custom_minimum_size = Vector2(160, 30)
+	var back := _button(row, "Back", func() -> void:
+		net.leave()
+		show_main_menu())
+	back.custom_minimum_size = Vector2(100, 30)
+	box.add_child(status_lbl)
+	var on_status := func(t: String) -> void: status_lbl.text = t
+	var on_lost := func(why: String) -> void:
+		status_lbl.text = "Not connected: " + why
+		join.disabled = false
+	net.status_changed.connect(on_status)
+	net.connection_lost.connect(on_lost)
+	box.tree_exiting.connect(func() -> void:
+		net.status_changed.disconnect(on_status)
+		net.connection_lost.disconnect(on_lost))
+	join.pressed.connect(func() -> void:
+		var hp := _split_host(host.text.strip_edges())
+		net_cfg["host"] = hp[0]
+		net_cfg["port"] = hp[1]
+		net_cfg["delay"] = [0, 1, 2, 3, 4][delay.selected]
+		net_cfg["latency"] = [0, 25, 50, 100, 150, 250][lat.selected]
+		net_cfg["jitter"] = [0, 5, 15, 30, 60][jit.selected]
+		net_cfg["loss"] = [0, 1, 3, 5, 10, 20][loss.selected]
+		_save_net_cfg()
+		join.disabled = true
+		_join())
+
+
+func _grid_row(grid: GridContainer, label: String, ctl: Control) -> void:
+	var l := Label.new()
+	l.text = label
+	l.add_theme_font_size_override("font_size", 11)
+	grid.add_child(l)
+	grid.add_child(ctl)
+
+
+func _choice(values: Array, current: int, fmt: String) -> OptionButton:
+	var ob := OptionButton.new()
+	for v in values:
+		ob.add_item(fmt % v)
+	ob.selected = maxi(0, values.find(current))
+	return ob
+
+
+static func _split_host(text: String) -> Array:
+	if text.count(":") == 1:
+		return [text.get_slice(":", 0), int(text.get_slice(":", 1))]
+	return [text if text != "" else "127.0.0.1", NetProtocol.DEFAULT_PORT]
+
+
+func _join() -> void:
+	net.set_conditions(int(net_cfg["latency"]), int(net_cfg["jitter"]), float(net_cfg["loss"]))
+	Cosmetics.ensure_loaded()
+	net.join(net_cfg["host"], int(net_cfg["port"]), {
+		"protocol": NetProtocol.PROTOCOL, "sim_version": SimConst.SIM_VERSION,
+		"name": OS.get_name(), "loadout": Cosmetics.resolved_loadout(0),
+		"arena": Cosmetics.arena.duplicate(),
+	})
+
+
+func _on_match_started(info: Dictionary) -> void:
+	_clear()
+	var g := Game.new()
+	g.setup_online(net, info, int(net_cfg["delay"]), _net_bot)
+	g.auto_quit = _net_auto
+	g.exit_requested.connect(func() -> void: show_online())
+	add_child(g)
+	_screen = g
+	if OS.get_cmdline_user_args().has("--overlay"):
+		g.overlay.visible = true
+
+
+func _auto_online(target: String) -> void:
+	var hp := _split_host(target)
+	net_cfg["host"] = hp[0]
+	net_cfg["port"] = hp[1]
+	_net_bot = OS.get_cmdline_user_args().has("--bot")
+	_net_auto = true
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--delay="):
+			net_cfg["delay"] = int(arg.get_slice("=", 1))
+		elif arg.begins_with("--netsim="):
+			var parts := arg.get_slice("=", 1).split(",")
+			net_cfg["latency"] = int(parts[0])
+			net_cfg["jitter"] = int(parts[1]) if parts.size() > 1 else 0
+			net_cfg["loss"] = int(parts[2]) if parts.size() > 2 else 0
+	net.connection_lost.connect(func(why: String) -> void:
+		print("NETRESULT error=", why)
+		get_tree().quit(2))
+	net.status_changed.connect(func(t: String) -> void: print("NET ", t))
+	show_online("Auto-joining %s ..." % target)
+	_join()
+
+
+func _start_server() -> void:
+	var port := NetProtocol.DEFAULT_PORT
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--port="):
+			port = int(arg.get_slice("=", 1))
+	var srv := MatchServer.new()
+	add_child(srv)
+	if not srv.start(port, tunables):
+		get_tree().quit(1)
+
+
+func _load_net_cfg() -> void:
+	var cf := ConfigFile.new()
+	if cf.load(NET_CFG_PATH) == OK:
+		for k in net_cfg:
+			net_cfg[k] = cf.get_value("net", k, net_cfg[k])
+
+
+func _save_net_cfg() -> void:
+	var cf := ConfigFile.new()
+	for k in net_cfg:
+		cf.set_value("net", k, net_cfg[k])
+	cf.save(NET_CFG_PATH)
 
 
 func show_cosmetics() -> void:

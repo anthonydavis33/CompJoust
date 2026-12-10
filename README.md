@@ -24,7 +24,118 @@ Competitive 1v1 mobile joust. Godot 4.7.2, GDScript, deterministic integer sim. 
    | F6 | Replay speed |
    | Esc | Menu |
 
+   Online matches disable F2–F6 (live tunables, pause, step, restart and replay speed).
+
    On a phone, tap **DBG**.
+
+## Online play
+
+Two players join the same server. The first two to join are matched. Everything is configured on the **Play Online** screen: the server address, your input delay, and the network simulator for testing bad connections.
+
+### 1. Try it on this PC
+
+Start a server in one terminal (leave it running):
+
+```powershell
+& "$env:USERPROFILE\Documents\Godot_v4.7.2-stable_win64.exe\Godot_v4.7.2-stable_win64_console.exe" --headless --path . -- --server
+```
+
+Then start two game windows. In each one, choose **Play Online**, enter server `127.0.0.1` and click **Join match**.
+
+Or run the automated check: a server plus two bot clients, in sync under simulated lag and loss.
+
+```powershell
+.\tools\net_test.ps1
+```
+
+### 2. Two phones on your Wi-Fi, server on this PC
+
+1. Find the PC's address: run `ipconfig` and look for **IPv4 Address** under your Wi-Fi or Ethernet adapter, for example `192.168.1.20`.
+2. Allow the game port through Windows Firewall, once. Run this in an **Administrator** PowerShell:
+   ```powershell
+   New-NetFirewallRule -DisplayName "CompJoust server" -Direction Inbound -Protocol UDP -LocalPort 7777 -Action Allow -Profile Private
+   ```
+   Your Wi-Fi network must be set to **Private** in Windows network settings. If Windows pops up an "allow access" dialog the first time the server starts, allow it on private networks.
+3. Start the server as in step 1.
+4. On each phone: **Play Online**, enter the PC's address (for example `192.168.1.20`), then **Join match**.
+
+### 3. A cheap Linux VPS (to play over the internet)
+
+Any small Linux server works: 1 vCPU and 1–2 GB RAM is plenty for many matches, for example Hetzner CX22, DigitalOcean's $6 droplet or Vultr's cheapest plan. These steps assume **Ubuntu 24.04**. Every command after step 2 runs on the server, over SSH.
+
+1. **Create the server.** In the provider's dashboard, create an Ubuntu 24.04 VPS, add your SSH key if offered, and note its public IPv4 address (below: `203.0.113.7`).
+2. **Log in.** Windows has SSH built in:
+   ```powershell
+   ssh root@203.0.113.7
+   ```
+3. **Install the basics and make a user** for the server to run as (not root):
+   ```bash
+   apt update && apt install -y git unzip
+   adduser --disabled-password --gecos "" compjoust
+   ```
+4. **Install Godot 4.7.2 for Linux.** The same version as the game: the server and clients must run the identical sim.
+   ```bash
+   cd /opt
+   wget https://github.com/godotengine/godot/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip
+   unzip Godot_v4.7.2-stable_linux.x86_64.zip
+   ln -s /opt/Godot_v4.7.2-stable_linux.x86_64 /usr/local/bin/godot
+   godot --version
+   ```
+   If the download link 404s, copy the "Linux x86_64" link from https://godotengine.org/download/archive/.
+5. **Get the game code and import it once** (the import takes a minute):
+   ```bash
+   sudo -u compjoust git clone https://github.com/anthonydavis33/CompJoust.git /home/compjoust/CompJoust
+   cd /home/compjoust/CompJoust
+   sudo -u compjoust godot --headless --path . --import
+   ```
+6. **Test-run the server.** It should print `CompJoust server listening on UDP 7777`. Stop it with Ctrl+C.
+   ```bash
+   sudo -u compjoust godot --headless --path . -- --server
+   ```
+7. **Open the firewall** for SSH and the game port:
+   ```bash
+   ufw allow OpenSSH
+   ufw allow 7777/udp
+   ufw enable
+   ```
+   Some providers also have a firewall in their dashboard (Hetzner "Firewalls", DigitalOcean "Cloud Firewalls"). If you use one, allow **UDP 7777** inbound there too.
+8. **Run it as a service,** so it starts on boot and restarts if it crashes:
+   ```bash
+   cat > /etc/systemd/system/compjoust.service <<'UNIT'
+   [Unit]
+   Description=CompJoust match server
+   After=network-online.target
+
+   [Service]
+   User=compjoust
+   WorkingDirectory=/home/compjoust/CompJoust
+   ExecStart=/usr/local/bin/godot --headless --path /home/compjoust/CompJoust -- --server --port=7777
+   Restart=always
+   RestartSec=2
+
+   [Install]
+   WantedBy=multi-user.target
+   UNIT
+   systemctl daemon-reload
+   systemctl enable --now compjoust
+   systemctl status compjoust
+   ```
+9. **Watch the log:** `journalctl -u compjoust -f` shows connects, match starts, results and any desyncs (Ctrl+C to stop watching).
+10. **Play.** On each phone: **Play Online**, enter `203.0.113.7`, then **Join match**.
+
+**Updating the server** after pushing new code. The server and the phones must run the same build, or the server rejects the phones with "version mismatch".
+
+```bash
+cd /home/compjoust/CompJoust
+sudo -u compjoust git pull
+sudo -u compjoust godot --headless --path . --import
+systemctl restart compjoust
+```
+
+**Troubleshooting:**
+- **"No answer from the server":** UDP 7777 is blocked (ufw, the provider's firewall or Windows Firewall), the address is wrong, or the server isn't running (`systemctl status compjoust`).
+- **"Version mismatch":** rebuild and install the phone app, or update the server, so both are on the same commit.
+- **The HUD line at the bottom** shows ping, input delay, rollbacks and frame advantage. A red **DESYNC** message means the two sims disagreed. Send me the server log and the `*_online.cjr` replays from both phones.
 
 ## Determinism tests
 

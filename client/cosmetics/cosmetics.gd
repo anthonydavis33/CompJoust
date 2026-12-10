@@ -70,6 +70,16 @@ static func _default_index(player: int, list: Array) -> int:
 	return 1 if player == 1 and list.size() > 1 else 0
 
 
+## Every rider slot resolved to an item id (defaults filled in): what player p looks like.
+static func resolved_loadout(player: int) -> Dictionary:
+	var d := {}
+	for slot in RIDER_SLOTS:
+		var it := item(player, slot)
+		if not it.is_empty():
+			d[slot] = it["id"]
+	return d
+
+
 static func select(player: int, slot: String, id: String) -> void:
 	if player < 0:
 		arena[slot] = id

@@ -1,0 +1,197 @@
+class_name MatchServer
+extends Node
+## Headless relay + authority. Pairs clients in join order, relays inputs between them,
+## runs every match's sim on real inputs only (ServerMatch) and reports the result.
+##
+##   godot --headless --path . -- --server [--port=7777] [--short]
+##
+## Logs one line per event to stdout (and so to journald when run as a service).
+
+const TIMEOUT_MS := 10000  ## no packets from a player in a match for this long = forfeit
+const MAX_PEERS := 64
+
+var port := NetProtocol.DEFAULT_PORT
+var tunables: SimTunables
+var _host: ENetConnection
+var _waiting: ENetPacketPeer = null
+var _info := {}  ## peer -> {hello, match, player, last_ms}
+var _next_id := 1
+
+
+func start(p_port: int, t: SimTunables) -> bool:
+	port = p_port
+	tunables = t
+	_host = ENetConnection.new()
+	var err := _host.create_host_bound("*", port, MAX_PEERS, NetProtocol.CHANNELS)
+	if err != OK:
+		_log("cannot bind UDP port %d (error %d)" % [port, err])
+		return false
+	_log("CompJoust server listening on UDP %d (protocol %d, sim v%d, tunables %08x)" % [
+		port, NetProtocol.PROTOCOL, SimConst.SIM_VERSION, t.checksum()])
+	return true
+
+
+func _process(_delta: float) -> void:
+	if _host == null:
+		return
+	while true:
+		var ev := _host.service(0)
+		var type: int = ev[0]
+		if type == ENetConnection.EVENT_NONE or type == ENetConnection.EVENT_ERROR:
+			break
+		var peer: ENetPacketPeer = ev[1]
+		match type:
+			ENetConnection.EVENT_CONNECT:
+				_info[peer] = {"hello": {}, "match": null, "player": -1, "last_ms": Time.get_ticks_msec(),
+					"addr": "%s:%d" % [peer.get_remote_address(), peer.get_remote_port()]}
+				_log("connect %s" % _addr(peer))
+			ENetConnection.EVENT_DISCONNECT:
+				_on_disconnect(peer)
+			ENetConnection.EVENT_RECEIVE:
+				var pkt := peer.get_packet()
+				if _info.has(peer):
+					_info[peer]["last_ms"] = Time.get_ticks_msec()
+					_on_packet(peer, pkt, ev[3])
+	_check_timeouts()
+
+
+func _on_packet(peer: ENetPacketPeer, pkt: PackedByteArray, channel: int) -> void:
+	if channel == NetProtocol.CH_INPUT:
+		_on_input(peer, pkt)
+		return
+	var c := NetProtocol.parse_control(pkt)
+	if c[1] == null:
+		return
+	match c[0]:
+		NetProtocol.HELLO:
+			_on_hello(peer, c[1])
+		NetProtocol.HASH:
+			var inf: Dictionary = _info[peer]
+			var m: ServerMatch = inf["match"]
+			if m != null:
+				_report_desyncs(m, m.receive_hash(inf["player"], int(c[1].get("tick", 0)), int(c[1].get("hash", 0))))
+
+
+func _on_hello(peer: ENetPacketPeer, hello: Dictionary) -> void:
+	if int(hello.get("protocol", -1)) != NetProtocol.PROTOCOL or int(hello.get("sim_version", -1)) != SimConst.SIM_VERSION:
+		_send(peer, NetProtocol.control(NetProtocol.REJECT, {"reason":
+			"version mismatch: server protocol %d / sim v%d" % [NetProtocol.PROTOCOL, SimConst.SIM_VERSION]}))
+		peer.peer_disconnect_later()
+		return
+	_info[peer]["hello"] = hello
+	if _waiting == null or not _info.has(_waiting):
+		_waiting = peer
+		_send(peer, NetProtocol.control(NetProtocol.WAITING))
+		_log("%s waiting for an opponent" % _addr(peer))
+		return
+	var a := _waiting
+	_waiting = null
+	_start_match(a, peer)
+
+
+func _start_match(a: ENetPacketPeer, b: ENetPacketPeer) -> void:
+	var seed := randi() & 0x7FFFFFFF
+	var m := ServerMatch.new(tunables, seed, _next_id)
+	_next_id += 1
+	var peers := [a, b]
+	var hellos: Array = [_info[a]["hello"], _info[b]["hello"]]
+	for p in 2:
+		_info[peers[p]]["match"] = m
+		_info[peers[p]]["player"] = p
+		_send(peers[p], NetProtocol.control(NetProtocol.START, {
+			"player": p, "seed": seed, "tunables": tunables.to_sim_dict(), "match_id": m.match_id,
+			"opponent_loadout": hellos[1 - p].get("loadout", {}), "arena": hellos[0].get("arena", {}),
+		}))
+	_log("match %d start: %s (P1) vs %s (P2), seed %d" % [m.match_id, _addr(a), _addr(b), seed])
+
+
+func _on_input(peer: ENetPacketPeer, pkt: PackedByteArray) -> void:
+	var d := NetProtocol.parse_input_packet(pkt)
+	var inf: Dictionary = _info[peer]
+	var m: ServerMatch = inf["match"]
+	if d.is_empty() or d["type"] != NetProtocol.INPUT or m == null or m.is_over():
+		return
+	var p: int = inf["player"]
+	m.reported_tick[p] = d["a"]
+	m.opp_acked[p] = maxi(m.opp_acked[p], d["b"])
+	m.receive_inputs(p, d["start"], d["inputs"])
+	_report_desyncs(m, m.advance())
+	# Relay: everything each side hasn't acknowledged yet.
+	for q in 2:
+		var qp := _peer_of(m, q)
+		if qp == null:
+			continue
+		var out := m.outgoing_for(q)
+		_send(qp, NetProtocol.input_packet(NetProtocol.REMOTE, m.logs[q].size(), m.reported_tick[1 - q],
+			out[0], out[1]), NetProtocol.CH_INPUT, 0)
+	if m.state.result != MatchState.RESULT_NONE:
+		_finish(m)
+
+
+func _report_desyncs(m: ServerMatch, found: Array) -> void:
+	for d in found:
+		_log("match %d DESYNC: P%d tick %d server %08x client %08x" % [m.match_id, d["player"] + 1, d["tick"], d["expected"], d["got"]])
+		for q in 2:
+			var qp := _peer_of(m, q)
+			if qp != null:
+				_send(qp, NetProtocol.control(NetProtocol.DESYNC, d))
+
+
+func _finish(m: ServerMatch) -> void:
+	var res := m.result_dict()
+	for q in 2:
+		var qp := _peer_of(m, q)
+		if qp != null:
+			_send(qp, NetProtocol.control(NetProtocol.RESULT, res))
+			_info[qp]["match"] = null
+	_log("match %d end: %s at tick %d hash %08x%s, desyncs %d" % [m.match_id, Replay.result_text(res["result"]),
+		res["tick"], res["hash"], " (forfeit)" if res["reason"] == "forfeit" else "", m.desyncs.size()])
+
+
+func _on_disconnect(peer: ENetPacketPeer) -> void:
+	if not _info.has(peer):
+		return
+	var inf: Dictionary = _info[peer]
+	_log("disconnect %s" % inf["addr"])
+	if _waiting == peer:
+		_waiting = null
+	var m: ServerMatch = inf["match"]
+	_info.erase(peer)
+	if m != null and not m.is_over():
+		m.forfeit = inf["player"]
+		var other := _peer_of(m, 1 - inf["player"])
+		if other != null:
+			_send(other, NetProtocol.control(NetProtocol.OPPONENT_LEFT))
+		_finish(m)
+
+
+func _check_timeouts() -> void:
+	var now := Time.get_ticks_msec()
+	for peer in _info.keys():
+		var inf: Dictionary = _info[peer]
+		if inf["match"] != null and now - int(inf["last_ms"]) > TIMEOUT_MS:
+			_log("timeout %s" % _addr(peer))
+			peer.peer_disconnect()
+			_on_disconnect(peer)
+
+
+func _peer_of(m: ServerMatch, p: int) -> ENetPacketPeer:
+	for peer in _info:
+		if _info[peer]["match"] == m and _info[peer]["player"] == p:
+			return peer
+	return null
+
+
+func _send(peer: ENetPacketPeer, pkt: PackedByteArray, ch := NetProtocol.CH_CONTROL,
+		flags := ENetPacketPeer.FLAG_RELIABLE) -> void:
+	peer.send(ch, pkt, flags)
+
+
+func _addr(peer: ENetPacketPeer) -> String:
+	if _info.has(peer):
+		return _info[peer]["addr"]
+	return "%s:%d" % [peer.get_remote_address(), peer.get_remote_port()]
+
+
+func _log(line: String) -> void:
+	print("[%s] %s" % [Time.get_datetime_string_from_system(), line])

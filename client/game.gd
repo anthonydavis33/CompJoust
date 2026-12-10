@@ -4,7 +4,8 @@ extends Node2D
 ## the render rate; views only READ state (interpolated between the last two ticks).
 ##
 ## Modes: "bot" (touch/keyboard vs bot), "local2p" (two players on one keyboard),
-##        "botbot" (watch), "replay" (play back a .cjr file and verify its hash).
+##        "botbot" (watch), "replay" (play back a .cjr file and verify its hash),
+##        "online" (vs a remote player through the match server, with rollback).
 ##
 ## Debug keys: F1 overlay, F2 tunables menu, F3 pause, F4 single-step, F5 restart,
 ##             F6 replay speed (replay mode), Esc menu.
@@ -48,6 +49,71 @@ var _end_label: Label
 var _last_warn_sec := -1
 var _fxlog := OS.get_cmdline_user_args().has("--fxlog")  ## dev: print hit/dash events
 
+# Online
+var net: NetClient = null
+var net_info := {}  ## the server's START message
+var session: RollbackSession = null
+var input_delay := 2
+var local_bot := false  ## dev: a bot plays our side (automated network tests)
+var auto_quit := false  ## dev: print a summary and quit when the match is settled
+var net_result := {}  ## the server's RESULT message, once it arrives
+var net_desync := {}
+var net_note := ""  ## "opponent left" / "connection lost: ..."
+var stalls := 0  ## ticks we couldn't advance (prediction window full)
+var sync_skips := 0  ## frames slowed down to let the opponent catch up
+var _cosmetics_backup: Array = []
+var _replay_note := ""
+var _frame := 0
+
+
+## Online match from the server's START message. Must be called before the node enters the tree.
+func setup_online(p_net: NetClient, info: Dictionary, p_delay: int, p_bot: bool, p_bot_level := 2) -> void:
+	mode = "online"
+	net = p_net
+	net_info = info
+	input_delay = p_delay
+	local_bot = p_bot
+	bot_level = p_bot_level
+	tunables = SimTunables.new()
+	tunables.apply_dict(info.get("tunables", {}))
+	net.result_received.connect(_on_net_result)
+	net.desync_reported.connect(func(d: Dictionary) -> void:
+		if net_desync.is_empty():
+			net_desync = d
+		push_warning("DESYNC reported by server: %s" % str(d)))
+	net.opponent_left.connect(func() -> void: _net_abort("Opponent left - you win by forfeit"))
+	net.connection_lost.connect(func(why: String) -> void: _net_abort("Connection lost: " + why))
+	# Show each player's own cosmetics: ours from our P1 loadout, theirs from the server.
+	_cosmetics_backup = [Cosmetics.loadouts.duplicate(true), Cosmetics.arena.duplicate()]
+	var me := Cosmetics.resolved_loadout(0)
+	var them: Dictionary = (info.get("opponent_loadout", {}) as Dictionary).duplicate()
+	var lp: int = info.get("player", 0)
+	# Mirror match (same mount and rider): show the opponent in the alternate default
+	# skins on this screen, so you can always tell yourself apart. Visual only.
+	if them.get("mount") == me.get("mount") and them.get("rider") == me.get("rider"):
+		for slot in ["mount", "rider", "chest", "helmet"]:
+			var list := Cosmetics.items(slot)
+			for it in list:
+				if it["id"] != me.get(slot):
+					them[slot] = it["id"]
+					break
+	Cosmetics.loadouts[0] = me if lp == 0 else them
+	Cosmetics.loadouts[1] = them if lp == 0 else me
+	var ar: Dictionary = info.get("arena", {})
+	if not ar.is_empty():
+		Cosmetics.arena = ar.duplicate()
+
+
+func local_player() -> int:
+	return session.local if session != null else 0
+
+
+func _exit_tree() -> void:
+	if not _cosmetics_backup.is_empty():
+		Cosmetics.loadouts = _cosmetics_backup[0]
+		Cosmetics.arena = _cosmetics_backup[1]
+		_cosmetics_backup = []
+
 
 func setup(p_mode: String, p_tunables: SimTunables, p_playback: Replay = null, p_bot_level: int = 1) -> void:
 	mode = p_mode
@@ -83,6 +149,7 @@ func _ready() -> void:
 	_dbg_button.size = Vector2(40, 16)
 	_dbg_button.modulate = Color(1, 1, 1, 0.5)
 	_dbg_button.pressed.connect(toggle_debug_menu)
+	_dbg_button.visible = mode != "online"  # live tunables would desync an online match
 	_ui.add_child(_dbg_button)
 	debug_menu = DebugMenu.new()
 	debug_menu.game = self
@@ -97,10 +164,18 @@ func start_match() -> void:
 	if playback != null:
 		tunables = playback.make_tunables()
 		match_seed = playback.match_seed
+	elif mode == "online":
+		match_seed = int(net_info.get("seed", 0))
 	else:
 		match_seed = randi() & 0x7FFFFFFF
-	state = SimStep.new_match(tunables, match_seed)
-	prev_state = state.copy()
+	if mode == "online":
+		session = RollbackSession.new(tunables, match_seed, int(net_info.get("player", 0)), input_delay)
+		net.session = session
+		state = session.state
+		prev_state = session.prev
+	else:
+		state = SimStep.new_match(tunables, match_seed)
+		prev_state = state.copy()
 	replay = Replay.new()
 	replay.begin(tunables, match_seed, mode)
 	sources = _make_sources()
@@ -122,12 +197,19 @@ func _make_sources() -> Array[InputSource]:
 			return [BotInputSource.new(randi(), bot_level), BotInputSource.new(randi(), bot_level)]
 		"replay":
 			return [ReplayInputSource.new(playback), ReplayInputSource.new(playback)]
+		"online":  # only our own side; the opponent's inputs come from the network
+			if local_bot:
+				return [BotInputSource.new(randi(), bot_level)]
+			return [HumanInputSource.new(0, true, self)]
 	return [HumanInputSource.new(0, true, self), BotInputSource.new(randi(), bot_level)]
 
 
 # ---------------------------------------------------------------- loop
 
 func _process(delta: float) -> void:
+	_frame += 1
+	if mode == "online" and not _ended and _time_sync_skip():
+		delta = 0.0  # we're ahead of the opponent: hold this frame so they catch up
 	if not paused:
 		_acc += delta * speed
 		var steps := 0
@@ -141,6 +223,11 @@ func _process(delta: float) -> void:
 			steps += 1
 		if steps >= cap:
 			_acc = 0.0  # fell too far behind (debugger pause, hitch): drop time instead of spiralling
+	if mode == "online" and net != null:
+		session.apply_rollback()  # late remote inputs: fix the present before drawing it
+		net.send_inputs()  # every frame, even when stalled or ended (redundant, unreliable)
+		if not _ended and session.ended_confirmed():
+			_on_end()
 	alpha = clampf(_acc / TICK_DT, 0.0, 1.0) if (interpolate and not paused and not _ended) else 1.0
 	arena.refresh()
 	overlay.queue_redraw()
@@ -148,6 +235,9 @@ func _process(delta: float) -> void:
 
 
 func _tick() -> void:
+	if mode == "online":
+		_net_tick()
+		return
 	if state.result != MatchState.RESULT_NONE:
 		return
 	if mode == "replay" and state.tick >= playback.inputs.size():
@@ -161,6 +251,82 @@ func _tick() -> void:
 	_play_events()
 	if state.result != MatchState.RESULT_NONE:
 		_on_end()
+
+
+func _net_tick() -> void:
+	session.apply_rollback()
+	if not session.can_advance():
+		stalls += 1
+		return
+	session.advance(sources[0].poll(state, tunables, session.local))
+	_play_events()
+
+
+## Frame advantage over the opponent, in ticks: how far our sim runs ahead of theirs
+## (their last reported tick plus the time that report spent travelling, about one RTT).
+func frame_advantage() -> int:
+	if net == null or session == null:
+		return 0
+	return state.tick - (net.opp_tick + int(net.rtt_ms() * 60 / 1000))
+
+
+func _time_sync_skip() -> bool:
+	if net.opp_tick == 0 or frame_advantage() < 2 or _frame % 4 != 0:
+		return false
+	sync_skips += 1
+	return true
+
+
+func _on_net_result(res: Dictionary) -> void:
+	net_result = res
+	if _ended:
+		_refresh_end_label()
+	if res.get("reason", "") == "forfeit":
+		_net_abort("Opponent left - you win by forfeit")
+
+
+func _net_abort(why: String) -> void:
+	if _ended:
+		return
+	net_note = why
+	_ended = true
+	post_ticks = POST_END_TICKS  # no victory sequence: the sim never reached a result
+	_refresh_end_label()
+	_end_panel.visible = true
+	if auto_quit:
+		_auto_quit_report()
+
+
+func _refresh_end_label() -> void:
+	var lines := PackedStringArray()
+	if net_note != "":
+		lines.append(net_note)
+	else:
+		lines.append(Replay.result_text(state.result).to_upper())
+		if net_result.is_empty():
+			lines.append("Waiting for the server to confirm ...")
+		elif int(net_result.get("hash", -1)) == state.checksum() and int(net_result.get("tick", -1)) == state.tick:
+			lines.append("Result confirmed by the server")
+		else:
+			lines.append("SERVER RESULT DIFFERS: %s at tick %d" % [Replay.result_text(int(net_result.get("result", 0))), int(net_result.get("tick", 0))])
+		lines.append(_replay_note)
+	if not net_desync.is_empty():
+		lines.append("Desync detected at tick %d" % int(net_desync.get("tick", 0)))
+	_end_label.text = "\n".join(lines)
+	if auto_quit and not net_result.is_empty():
+		_auto_quit_report()
+
+
+## Dev: one machine-readable line for tools/net_test, then quit.
+func _auto_quit_report() -> void:
+	print("NETRESULT player=%d result=%s tick=%d hash=%s server_tick=%d server_hash=%s match=%s rollbacks=%d max_depth=%d resim=%d stalls=%d sync_skips=%d desync=%s note=%s" % [
+		local_player() + 1, Replay.result_text(state.result), state.tick, SimHash.to_hex(state.checksum()),
+		int(net_result.get("tick", -1)), SimHash.to_hex(int(net_result.get("hash", 0))),
+		"yes" if int(net_result.get("hash", -1)) == state.checksum() else "NO",
+		session.rollbacks, session.max_depth, session.resimulated, stalls, sync_skips,
+		"none" if net_desync.is_empty() else str(net_desync), net_note if net_note != "" else "-"])
+	auto_quit = false
+	get_tree().create_timer(0.5).timeout.connect(func() -> void: get_tree().quit())
 
 
 ## Tick used by views for animation and effect ages: the sim tick, plus the epilogue.
@@ -241,6 +407,11 @@ func _on_end() -> void:
 	_ended = true
 	if _fxlog:
 		print("FX tick=%d end %s" % [state.tick, Replay.result_text(state.result)])
+	if mode == "online":
+		replay = session.build_replay("online")
+		_replay_note = _save_replay()
+		_refresh_end_label()
+		return
 	replay.finish(state)
 	var lines := PackedStringArray()
 	lines.append(Replay.result_text(state.result).to_upper())
@@ -267,6 +438,11 @@ func _save_replay() -> String:
 
 
 func quit_to_menu() -> void:
+	if mode == "online":
+		if net != null:
+			net.leave()
+		exit_requested.emit()
+		return
 	# Keep a partial replay of abandoned matches: handy for reproducing bugs.
 	if not _ended and mode != "replay" and state.tick > 60:
 		replay.finish(state)
@@ -293,6 +469,7 @@ func _build_end_panel() -> void:
 	var again := Button.new()
 	again.text = "Watch again" if mode == "replay" else "Rematch"
 	again.pressed.connect(start_match)
+	again.visible = mode != "online"  # online: back to the online screen to queue again
 	row.add_child(again)
 	var menu := Button.new()
 	menu.text = "Menu"
@@ -320,6 +497,9 @@ func toggle_debug_menu() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo and mode == "online" \
+			and event.physical_keycode in [KEY_F2, KEY_F3, KEY_F4, KEY_F5, KEY_F6]:
+		return  # no pausing, stepping, restarting or live tunables in an online match
 	if event is InputEventKey and event.pressed and not event.echo:
 		var handled := true
 		match event.physical_keycode:

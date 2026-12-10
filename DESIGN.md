@@ -5,7 +5,7 @@ Living record of every decision and tunable. Update it in the same commit as the
 ## Status
 
 - **Phase 1 (deterministic sim + local play):** done. The determinism suite passes on Windows and on a Samsung S24 Ultra (SM-S928U, Snapdragon 8 Gen 3, Android build), with identical golden hashes on both.
-- **Phase 2 (online prototype):** not started.
+- **Phase 2 (online prototype):** built. Headless ENet relay/authority server, client rollback, network simulator, join-by-IP. Verified on one PC (`tools/net_test.ps1`: server + two bot clients under simulated lag/loss finish on the server's exact hash). Not yet playtested phone-to-phone.
 
 ## Non-negotiables (from the brief)
 
@@ -22,7 +22,7 @@ Living record of every decision and tunable. Update it in the same commit as the
 | Shared | `shared/` | Replay format and runner. Used by client, tests and (later) the server. |
 | Client | `client/` | Fixed 60 Hz tick from `_process`, render interpolation, input, bot, debug, audio. Reads sim state, never writes it. |
 | Tests | `tests/` | `DeterminismSuite` (shared by CLI and in-app screen), golden replays. |
-| Net | `net/` | Phase 2. |
+| Net | `net/` | Online play: protocol, `RollbackSession` and `ServerMatch` (pure logic, unit-tested), `NetClient`, `NetSim`, `MatchServer` (ENet). |
 
 - **Engine:** Godot 4.7.2 stable, GDScript, GL Compatibility renderer (widest Android support).
 - **Entry point:** `SimStep.step(state, tunables, input_p1, input_p2)` mutates `state` in place. Snapshot with `MatchState.to_array()` (48 × int64) or `copy()`.
@@ -286,6 +286,50 @@ Every slot without art falls back to a procedural effect.
 
 **Avoiding Joust's look.** The starter mounts are a winged warhorse and a griffin. A knight on an ostrich is the signature look of *Joust*, and the brief asks for an original look.
 
+## Online (Phase 2)
+
+**Model.** Rollback with a server-authoritative relay, as the brief decided.
+- Clients send only their inputs. Each client simulates immediately, predicting the opponent's input, and rolls back and re-simulates when the real input arrives.
+- The headless server runs the same sim on real inputs only. Its result is the authority on hits and the winner.
+
+**Pieces** (`net/`):
+
+| Class | Job |
+|---|---|
+| `NetProtocol` | Wire format. Channel 0 is reliable control messages (`[type] + var_to_bytes(dict)`). Channel 1 is unreliable input packets. |
+| `RollbackSession` | Client rollback, pure logic: input delay, prediction, snapshots, re-simulation, confirmed-state hash checkpoints, building the match replay. |
+| `ServerMatch` | One match on the server, pure logic: both input logs, the authoritative sim, desync detection from client checkpoints. |
+| `MatchServer` | ENet host: pairs clients in join order, relays inputs, reports results, forfeits on disconnect or a 10 s silence. |
+| `NetClient` | ENet client: connect, HELLO, decode messages, send inputs, network simulator on both directions. |
+| `NetSim` | Adds latency, jitter and loss. Reliable packets are never dropped and stay in order. |
+
+**Decisions:**
+- **Prediction is NONE, not "repeat last input".** This deviates from the brief's default. Inputs here are one-tick impulses (a flap is a single tick), so repeating the last input would predict a flap on every tick.
+- **Input delay** defaults to 2 ticks and is chosen per client (0–4) on the online screen. On a clean LAN, 2 ticks means almost no rollbacks.
+- **Max prediction is 12 ticks (200 ms).** Beyond that the client stalls instead of predicting further, so rollbacks are never deeper than 12 ticks: about 0.2 ms of re-simulation on the phone.
+- **Redundant inputs.** Every input packet carries all of the sender's inputs the other side hasn't acknowledged (up to 64), so a lost packet costs nothing; the next one carries the same inputs. Acknowledgements ride on the packets going the other way.
+- **Time sync.** Each client reports its tick, and the server forwards it to the opponent. A client more than 1 tick ahead (opponent's tick plus one round trip) holds every 4th frame until the other catches up. This keeps the rollback load even between the two players.
+- **Desync detection.** Every 60 ticks each client sends the hash of its confirmed state (all inputs real) to the server, which compares it with its own sim. A mismatch is logged on the server and shown to both players. The server's result counts either way.
+- **Match end.** A client only ends the match when the result is reached on confirmed inputs, never on a prediction. The end panel then waits for the server's RESULT and shows whether it matches.
+- **Forfeit.** A disconnect, or 10 s with no packets during a match, loses the match for that player.
+- **Versions.** HELLO carries the protocol and `SIM_VERSION`. The server rejects a mismatch, so a phone with an old build can't desync silently.
+- **Tunables.** The server sends its `SIM_KEYS` in START, and both clients play with those. Live tunables (F2/DBG), pause, step and restart are disabled online.
+- **Cosmetics.** Each client sends its resolved P1 loadout, and the opponent sees it. The arena is P1's (the first player to join).
+  - If both riders would look identical (same mount and rider), your screen shows the opponent in the alternate default skins. This is visual only, and each screen decides for itself.
+- **Replays.** Online matches are saved like local ones (`*_online.cjr`), rebuilt from the confirmed input logs, so they verify like any other replay.
+- **Effects under rollback.** They are driven by `ev_*` ticks in the state, so a corrected prediction redraws correctly. Sounds play once per simulated tick and aren't replayed by re-simulation.
+
+**Testing:**
+- **Unit test.** `DeterminismSuite` "netplay" runs two `RollbackSession`s and a `ServerMatch` through a fake network with 1–7 frames of delay, 10% loss and different input delays. Both clients and the server must finish on the same tick and hash, and every checkpoint must agree. It runs on the phone too.
+- **End to end.** `tools/net_test.ps1 [-NetSim "lat,jit,loss"] [-Delay n]` runs a real server and two headless bot clients over ENet on localhost, with the network simulator on both clients. Results so far:
+
+| Simulated network (per client, each way) | Delay | Result |
+|---|---|---|
+| none | 2 | in sync, 0 rollbacks |
+| 50 ms, ±15 ms jitter, 5% loss | 2 | in sync, ~80–200 rollbacks, max depth 6–7 |
+| 120 ms, ±40 ms jitter, 15% loss (~500 ms round trip) | 1 | in sync, max depth 12, ~150 stall ticks (past the prediction window) |
+| client killed mid-match | 2 | other client gets "Opponent left - you win by forfeit" |
+
 ## Dev shortcuts
 
 ```
@@ -298,6 +342,8 @@ Other dev flags:
 
 - `-- --cosmetics` opens the cosmetics screen directly.
 - `-- --autotest` runs the determinism suite and quits.
+- `-- --server [--port=7777] [--short]` runs the match server (use with `--headless`).
+- `-- --online=HOST[:PORT] [--bot] [--netsim=lat,jit,loss] [--delay=N] [--overlay]` joins a server straight away. With `--bot` a bot plays your side, and the client prints a `NETRESULT` line and quits when the match is settled.
 - `-- --fxlog` prints a line per hit and dash (tick, player, lives, position), and the match-end tick (the victory sequence starts the frame after). Use it to find frames when checking effects with `--write-movie`.
 
 ## Open tuning questions
@@ -308,3 +354,4 @@ Other dev flags:
 - Whether invulnerability should block dealing hits, and whether it should protect from lava and the hand.
 - Idle riders on the centre ledge survive until sudden death (seen in the `idle` golden). Is that OK?
 - Whether the lance should be part of the hitbox.
+- Online: the input delay default (2) and the prediction window (12) need phone-to-phone playtesting over Wi-Fi and mobile data.
