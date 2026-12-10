@@ -4,7 +4,7 @@ Living record of every decision and tunable. Update it in the same commit as the
 
 ## Status
 
-- **Phase 1 (deterministic sim + local play):** built. The Android-on-device step is still pending (needs JDK/SDK setup).
+- **Phase 1 (deterministic sim + local play):** done. The determinism suite passes on Windows and on a Samsung S24 Ultra (SM-S928U, Snapdragon 8 Gen 3, Android build), with identical golden hashes on both.
 - **Phase 2 (online prototype):** not started.
 
 ## Non-negotiables (from the brief)
@@ -152,7 +152,20 @@ i64 final_tick | i64 final_hash | u32 result
 
 **Any change to rules or `SimConst` changes hashes.** Bump `SIM_VERSION` and re-record with `-Record`. Then confirm on Android that the new goldens pass there too.
 
-Baseline on a desktop (Windows, Godot 4.7.2): step ≈ 10.6 µs/tick, snapshot+restore ≈ 2.6 µs, checksum ≈ 3.5 µs.
+Baselines (Godot 4.7.2):
+
+| Platform | step / tick | snapshot+restore | checksum |
+|---|---|---|---|
+| Windows desktop | ≈ 10.6–14.8 µs | ≈ 2.6 µs | ≈ 3.5–4.5 µs |
+| S24 Ultra, debug APK | ≈ 13.5 µs | ≈ 3.2 µs | ≈ 4.8 µs |
+
+At these costs, an 8-tick rollback re-sim takes about 0.15 ms on the phone, against a 16.7 ms frame.
+
+On Android:
+- The purity lint is skipped, because exported builds don't ship `.gd` sources.
+- `tools/android_test.ps1` runs the suite through a `user://autotest` trigger file, because launch arguments aren't forwarded.
+- Every suite run writes `user://determinism_report.txt`.
+- The project enables `import_etc2_astc`, which Android export requires.
 
 ## Bot
 

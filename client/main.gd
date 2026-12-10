@@ -1,6 +1,9 @@
 extends Node
 ## App entry: menus and screen switching. UI is built in code to keep scenes trivial.
 
+const AUTOTEST_TRIGGER := "user://autotest"
+const TEST_REPORT_PATH := "user://determinism_report.txt"
+
 var tunables: SimTunables
 var bot_level := 1
 
@@ -22,6 +25,21 @@ func _ready() -> void:
 		tunables.normal_ticks = 600
 		tunables.sudden_death_tick = 1500
 		tunables.hard_cap_tick = 2400
+	# Autotest: run the determinism suite at launch, print every line prefixed "CJTEST "
+	# (visible in `adb logcat -s godot`), write user://determinism_report.txt, then quit.
+	# Desktop: `-- --autotest`. Android (launch args aren't forwarded): create the trigger
+	# file user://autotest - see tools/android_test.ps1.
+	var trigger := FileAccess.file_exists(AUTOTEST_TRIGGER)
+	if trigger or OS.get_cmdline_user_args().has("--autotest"):
+		if trigger:
+			DirAccess.remove_absolute(AUTOTEST_TRIGGER)
+		var suite := DeterminismSuite.new()
+		var ok := suite.run_all(false)
+		save_test_report(suite.report)
+		for line in suite.report:
+			print("CJTEST ", line)
+		get_tree().quit(0 if ok else 1)
+		return
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--autostart="):
 			start_game(arg.get_slice("=", 1))
@@ -192,5 +210,12 @@ func show_tests() -> void:
 		var suite := DeterminismSuite.new()
 		suite.run_all(false)
 		out.text = "\n".join(suite.report)
+		save_test_report(suite.report)
 		print(out.text))
 	_button(row, "Back", show_main_menu)
+
+
+func save_test_report(lines: PackedStringArray) -> void:
+	var f := FileAccess.open(TEST_REPORT_PATH, FileAccess.WRITE)
+	if f:
+		f.store_string("\n".join(lines) + "\n")
