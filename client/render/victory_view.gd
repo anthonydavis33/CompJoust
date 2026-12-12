@@ -148,8 +148,13 @@ func _draw_shatter(t: float) -> void:
 				var ang := TAU * j / 14.0 + 0.2
 				var d := Vector2(cos(ang), sin(ang))
 				draw_line(origin + d * (6.0 + age * 3.0), origin + d * (16.0 + age * 5.0), Color(1, 0.9, 0.6, fk), 2.0)
-		# The loser's own death cosmetic, at the shatter point.
-		Cosmetics.draw_fx(self, Cosmetics.item(p, "death"), int(age), origin)
+		# The loser's own death cosmetic, at the shatter point. A black hole replaces the
+		# falling chunks: it swallows them.
+		var death := Cosmetics.item(p, "death")
+		if death.get("procedural", "") == "black_hole":
+			PremiumFx.draw_black_hole(self, _parts[p], origin, age, p * 17)
+			continue
+		Cosmetics.draw_fx(self, death, int(age), origin)
 		if age < SHATTER_TICKS:
 			_draw_chunks(p, origin, age)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)

@@ -192,7 +192,17 @@ On Android:
 Everything visible about a rider or the arena is a swappable cosmetic. Cosmetics are client-only: they never reach the sim, replays or hashes.
 
 **Slots.**
-- **Per player:** mount, rider, chest armor, helmet, lance, plus movement trail, dash trail, bounce, hit and death effects.
+- **Per player:** mount, **wings**, rider, chest armor, helmet, lance, plus movement trail, dash trail, bounce, hit and death effects.
+- **Wings are their own slot** (user idea, 2026-12-12): any wing set on any mount (feathers, bat, butterfly...).
+
+**Starter and premium items** (user direction, 2026-12-12). The first items are fine as starter gear but not "something a player would want to buy". Premium items are marked `"premium": true` (gold ★ on the Profile screen) and should be clearly special, often with motion:
+- Mount: Baby Dragon.
+- Wings: Bat Wings, Butterfly Wings.
+- Rider: Void Walker. The dark parts of the body show a starfield fixed in world space (shader `void`), so stars slide through him as he moves, with a white mask.
+- Armor and helmets: Neon Circuit / Neon Visor (cyberpunk, pulsing neon, shader `neon`), Bone Cage / Skull Helm, Smoke Shroud / Smoke Hood (wobbling smoke, shader `smoke`).
+- Death: Black Hole. The rider shatters into chunks of its own sprites, and a black hole opens, swirls them in and collapses with a flash (procedural, `PremiumFx`).
+- Dash: Sound Barrier. A blue streak with a white core, a shock ring where the dash started, Mach rings along the path and a vapor cone at the nose. `hides_trail` turns the movement trail off while it plays (user: needed for it to look good).
+- Moving shaders are `CosmeticShaders`; procedural effects are `PremiumFx`, shared by the game and the Profile preview.
 - **Arena:** background, ground, platforms. Arena slots are a single shared selection, not per player. For online play this will need a rule; host's choice is the default idea.
 
 **Loadouts** are saved to `user://loadout.cfg` from main menu → **Profile**. By default P2 gets the second variant of every slot, so the two players look different out of the box.
@@ -212,13 +222,15 @@ Everything visible about a rider or the arena is a swappable cosmetic. Cosmetics
 
 ### Layering and fairness
 
-- **Draw order:** mount body → rider → chest (lives ≥ 3) → helmet (lives ≥ 2) → lance → **hand on the lance** (rider `hand.png`, then the chest's `chest_hand.png`) → **mount wings** → pennant. Armor and helmet remain the life display.
-- **Wings in front** (user decision): mounts are generated with wings folded low along the flank, then edited "remove the wings"; `body.png` is the result and the difference is the wings layer. Wings drawn in front of the rider and lance read better than wings behind. Every wing frame draws in front, raised wings included (user: covering the rider during a wing beat is fine). Folded (standing) wings must sit low, below the rider's torso.
-- **Wing frames:** `wings_stand` when grounded, `wings_flap` for 8 ticks after a flap, `wings_glide` otherwise. The body is one frame; air poses are edits that only move the wings.
+- **Draw order:** **far wing** → mount (standing body or gallop frame) → rider → chest (lives ≥ 3) → helmet (lives ≥ 2) → lance → **hand on the lance** (rider `hand.png`, then the chest's `chest_hand.png`) → **near wing** → pennant. Armor and helmet remain the life display.
+- **One wing in front, one behind** (user: "two in front is silly"). A wing set is one near-side wing in four poses: `fold`, `up`, `mid` (glide) and `down`. Each pose is made as an edit of the canonical mount, so its root sits on the mount's back. `RiderView` draws the sprite twice: as the near wing in front of the rider and lance, and darkened (`FAR_WING_SHADE`), 3 px back and 4 px up (`FAR_WING_OFFSET`), behind the mount as the far wing. Raised wings may cover the rider (user: fine). On other mounts the wings follow `saddle_offset`.
+- **Wing poses:** `fold` on the ground; a wing beat for 8 ticks after a flap (up, up, mid, down, down, mid...); `mid` otherwise.
+- **Mount animation** (user: still legs looked funny). Mounts are wingless: `body.png` stands, and `run_0..7.png` is a looping gallop made with PixelLab `animate-with-text-v3`. The pipeline animates the standing body into a gallop, then asks for one stride that starts and ends on a mid-gallop frame, so it loops. The gallop plays when moving on the ground (4 ticks per frame), in the air (5, a flying-horse gallop) and dashing (2). Each frame stores a `bob` (art px). Wings and the rider follow it, the rider at most 2 art px (`RIDER_BOB_MAX`) so the hand stays on the lance, which never leaves the sim's lance tip.
   - Every frame is a side profile. Facing switches by an instant left/right flip, with no turn or rotation frames (user decision).
 - **Rider pose** (user decision): an aggressive jousting stance, leaning forward with a **straight back** (not rounded), head up, the near hand gripping the lance at the waist with the lance tucked under the arm.
   - The base rider is generated as an edit of the mount with a guide lance drawn exactly where `RiderView` pins every lance, so the hand lands on the real lance line. The hand pixels on the shaft are split into `hand.png` and drawn over whichever lance skin is equipped; chests do the same with `chest_hand.png` (gauntlets).
-  - The image editor won't lean a rider without hunching him, and prompting "like a board" drew a board. The lean is a pixel shear instead: rows above the lance line shift forward 1 px per 3 rows (`base_rider_lean` in recipes.json), which keeps the back straight by construction. Seed 104 was chosen from 12 candidates.
+  - The image editor rounds the back when asked to lean. A pixel shear kept the back straight but squished the art, especially helmets (user), so it's gone (`base_rider_lean` 0). The pose comes from the prompt alone ("upper body pitched forward over the horse's neck, spine straight, head up"); seed 201 was picked from 24 candidates.
+  - Restyles and armor are edits of the base composite. Armor pieces are solid shapes (holes inside the rider filled), and restyled riders are trimmed to the shared body wherever armor goes, so no shirt shows through or around armor.
   - Riders, armor and helmets must not change the mount; prompts that say "charging" make the horse gallop.
 - **One shared rider body** (user decision): the base rider is the only pose. Other riders are restyles of it (hair, clothes, skin), accepted only if their silhouette overlaps the base body by ≥ 80%, so every chest and helmet fits every rider. The old Squire had a different body with the arm held straight out; that pose is not allowed.
 - **Hitbox:** comes only from `SimTunables`; sprites are never used for collision.
@@ -376,6 +388,7 @@ Other dev flags:
 - `-- --nointro` skips the "VS" intro.
 - `-- --profile` opens the Profile screen. `--name=X` (with `--online`) plays under name X for that run only.
 - `-- --online=auto|HOST[:PORT] [--bot] [--netsim=lat,jit,loss] [--delay=N] [--overlay]` joins a server straight away. With `--bot` a bot plays your side, and the client prints a `NETRESULT` line and quits when the match is settled.
+- `-- --p1=slot:id,slot:id --p2=...` overrides the loadouts for that run only (never saved), e.g. `--p1=mount:baby_dragon,wings:bat,death:black_hole,dash:sonic`. Used to record premium items.
 - `-- --fxlog` prints a line per hit and dash (tick, player, lives, position), and the match-end tick (the victory sequence starts the frame after). Use it to find frames when checking effects with `--write-movie`.
 
 ## Open tuning questions

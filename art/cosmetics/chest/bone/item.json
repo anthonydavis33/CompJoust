@@ -1,0 +1,10 @@
+{
+  "name": "Bone Cage",
+  "recipe": {
+    "id": "bone",
+    "name": "Bone Cage",
+    "premium": true,
+    "seed": 46,
+    "desc": "give the rider armor made of ivory bones covering the torso and arms: a ribcage breastplate, a spine down the back and bone shoulder guards, keep the rider's pose, arm and hand on the lance exactly the same, keep the lance and mount exactly the same"
+  }
+}

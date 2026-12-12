@@ -1,0 +1,10 @@
+{
+  "name": "Bat Wings",
+  "recipe": {
+    "id": "bat",
+    "name": "Bat Wings",
+    "premium": true,
+    "seed": 403,
+    "add": "add one dark purple leathery bat wing on the near side of the horse's back, attached just behind the saddle, folded tightly closed like an umbrella and hanging down along its side below the saddle. Keep the horse exactly the same and in place, same side view facing right."
+  }
+}

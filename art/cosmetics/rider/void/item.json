@@ -1,0 +1,15 @@
+{
+  "name": "Void Walker",
+  "head_offset": [
+    0,
+    0
+  ],
+  "recipe": {
+    "id": "void",
+    "name": "Void Walker",
+    "premium": true,
+    "seed": 51,
+    "shader": "void",
+    "desc": "change the rider into a cosmic void being: his whole body and clothes are pure flat black like empty space, a smooth white featureless mask covers his face, keep the rider's exact pose, body shape, arm and hand gripping the lance, and size, keep the lance and the mount exactly the same"
+  }
+}

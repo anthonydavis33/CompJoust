@@ -8,8 +8,16 @@
      0,
      0
     ],
-    "wings_behind": [
-     "flap"
+    "run_frames": 8,
+    "bob": [
+     -1,
+     -2,
+     -2,
+     -1,
+     -1,
+     -2,
+     -2,
+     -1
     ],
     "id": "warhorse",
     "dir": "res://art/cosmetics/mount/warhorse/"
@@ -17,11 +25,67 @@
    {
     "name": "Griffin",
     "saddle_offset": [
-     0,
-     5
+     1,
+     4
+    ],
+    "run_frames": 8,
+    "bob": [
+     -2,
+     -1,
+     -1,
+     -2,
+     -2,
+     -1,
+     -1,
+     -2
     ],
     "id": "griffin",
     "dir": "res://art/cosmetics/mount/griffin/"
+   },
+   {
+    "name": "Baby Dragon",
+    "saddle_offset": [
+     1,
+     8
+    ],
+    "run_frames": 8,
+    "bob": [
+     -3,
+     -4,
+     -4,
+     -3,
+     -1,
+     0,
+     -4,
+     -3
+    ],
+    "premium": true,
+    "id": "baby_dragon",
+    "dir": "res://art/cosmetics/mount/baby_dragon/"
+   }
+  ],
+  "wings": [
+   {
+    "name": "White Feathers",
+    "id": "feathered",
+    "dir": "res://art/cosmetics/wings/feathered/"
+   },
+   {
+    "name": "Golden Feathers",
+    "id": "golden",
+    "dir": "res://art/cosmetics/wings/golden/"
+   },
+   {
+    "name": "Bat Wings",
+    "premium": true,
+    "id": "bat",
+    "dir": "res://art/cosmetics/wings/bat/"
+   },
+   {
+    "name": "Butterfly Wings",
+    "premium": true,
+    "id": "butterfly",
+    "dir": "res://art/cosmetics/wings/butterfly/"
    }
   ],
   "rider": [
@@ -42,6 +106,17 @@
     ],
     "id": "squire",
     "dir": "res://art/cosmetics/rider/squire/"
+   },
+   {
+    "name": "Void Walker",
+    "head_offset": [
+     0,
+     0
+    ],
+    "premium": true,
+    "shader": "void",
+    "id": "void",
+    "dir": "res://art/cosmetics/rider/void/"
    }
   ],
   "chest": [
@@ -54,6 +129,26 @@
     "name": "Gilded Scale",
     "id": "gold_scale",
     "dir": "res://art/cosmetics/chest/gold_scale/"
+   },
+   {
+    "name": "Neon Circuit",
+    "premium": true,
+    "shader": "neon",
+    "id": "neon",
+    "dir": "res://art/cosmetics/chest/neon/"
+   },
+   {
+    "name": "Bone Cage",
+    "premium": true,
+    "id": "bone",
+    "dir": "res://art/cosmetics/chest/bone/"
+   },
+   {
+    "name": "Smoke Shroud",
+    "premium": true,
+    "shader": "smoke",
+    "id": "smoke",
+    "dir": "res://art/cosmetics/chest/smoke/"
    }
   ],
   "helmet": [
@@ -66,6 +161,26 @@
     "name": "Plumed Helm",
     "id": "plumed",
     "dir": "res://art/cosmetics/helmet/plumed/"
+   },
+   {
+    "name": "Neon Visor",
+    "premium": true,
+    "shader": "neon",
+    "id": "neon_visor",
+    "dir": "res://art/cosmetics/helmet/neon_visor/"
+   },
+   {
+    "name": "Skull Helm",
+    "premium": true,
+    "id": "skull",
+    "dir": "res://art/cosmetics/helmet/skull/"
+   },
+   {
+    "name": "Smoke Hood",
+    "premium": true,
+    "shader": "smoke",
+    "id": "smoke_hood",
+    "dir": "res://art/cosmetics/helmet/smoke_hood/"
    }
   ],
   "lance": [
@@ -242,6 +357,15 @@
     "tint": "#b48cff",
     "id": "shadow",
     "dir": "res://art/cosmetics/dash/shadow/"
+   },
+   {
+    "name": "Sound Barrier",
+    "premium": true,
+    "procedural": "sonic",
+    "hides_trail": true,
+    "tint": "#7fd8ff",
+    "id": "sonic",
+    "dir": "res://art/cosmetics/dash/sonic/"
    }
   ],
   "bounce": [
@@ -746,6 +870,13 @@
     ],
     "id": "soul",
     "dir": "res://art/cosmetics/death/soul/"
+   },
+   {
+    "name": "Black Hole",
+    "premium": true,
+    "procedural": "black_hole",
+    "id": "black_hole",
+    "dir": "res://art/cosmetics/death/black_hole/"
    }
   ],
   "background": [

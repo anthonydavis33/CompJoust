@@ -1,9 +1,11 @@
 class_name RiderView
 extends Node2D
 ## Draws one rider centred on its hitbox centre from the player's cosmetic loadout:
-## mount body -> rider -> chest armor (lives >= 3) -> helmet (lives >= 2) -> lance -> the hand
-## gripping the lance (rider, then gauntlet) -> mount wings (in front of rider and lance, raised
-## wings included) -> pennant. An opponent that looks like you gets a red outline (`outline`).
+## far wing (the wing set's sprite, darkened, a little up and back) -> mount (standing body or a
+## gallop frame) -> rider -> chest armor (lives >= 3) -> helmet (lives >= 2) -> lance -> the hand
+## gripping the lance (rider, then gauntlet) -> near wing -> pennant. The rider, armor and wings
+## ride the gallop's per-frame bob (the rider at most RIDER_BOB_MAX art px, so the hand stays
+## on the lance, which never moves off the sim's lance tip). An opponent that looks like you gets a red outline (`outline`).
 ## Falls back to placeholder shapes when no art is installed.
 ##
 ## Fairness/readability rules (DESIGN.md "Cosmetics"):
@@ -18,6 +20,15 @@ const LANCE_EDGE := Color(0, 0, 0)
 ## tools/art/gen_cosmetics.py LANCE_REACH must match (the rider's hand is drawn for it).
 const LANCE_REACH := 9.0
 const OUTLINE_COLOR := Color(0.95, 0.12, 0.12)
+## Must match tools/art/gen_cosmetics.py (contact-sheet mirror of this layering).
+const FAR_WING_OFFSET := Vector2(-3, -4)  ## art px
+const FAR_WING_SHADE := Color(0.55, 0.55, 0.62)
+const RIDER_BOB_MAX := 2  ## art px
+const FLAP_POSES := ["up", "up", "mid", "down", "down", "mid", "mid", "mid"]  ## per tick after a flap
+## Gallop speed: ticks per frame.
+const RUN_TICKS_GROUND := 4
+const RUN_TICKS_AIR := 5
+const RUN_TICKS_DASH := 2
 const OUTLINE_SHADER := """
 shader_type canvas_item;
 uniform vec4 col : source_color;
@@ -53,7 +64,7 @@ func _ready() -> void:
 	_outline.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	_outline.draw.connect(_draw_outline)
 	add_child(_outline)
-	for n in ["mount", "rider", "chest", "helmet", "lance", "rider_hand", "chest_hand", "wings"]:  # draw order
+	for n in ["far_wing", "mount", "rider", "chest", "helmet", "lance", "rider_hand", "chest_hand", "wings"]:  # draw order
 		var s := Sprite2D.new()
 		s.visible = false
 		s.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
@@ -110,14 +121,27 @@ static func visual_state(r: RiderState, tick: int) -> String:
 	return "rise" if r.vy < 0 else "fall"
 
 
-## Wings frame for a visual state (the mount body is one frame: body.png).
-static func wings_frame(st: String) -> String:
-	match st:
-		"ground":
-			return "wings_stand.png"
-		"flap":
-			return "wings_flap.png"
-	return "wings_glide.png"
+## Wing pose (wing-set file name) for a rider: folded on the ground, a wing beat (up, down)
+## for 8 ticks after a flap, spread in a glide otherwise.
+static func wing_pose(r: RiderState, tick: int, st: String) -> String:
+	if st == "ground" or st == "dead":
+		return "fold.png"
+	var age := tick - 1 - r.ev_flap
+	if r.ev_flap >= 0 and age >= 0 and age < FLAP_POSES.size():
+		return FLAP_POSES[age] + ".png"
+	return "mid.png"
+
+
+## Mount frame: [file, bob art px]. Standing still: the body; moving on the ground, in the
+## air or dashing: the gallop loop (legs keep moving in the air, like a flying horse).
+static func mount_frame(mount: Dictionary, r: RiderState, tick: int, st: String) -> Array:
+	var n: int = mount.get("run_frames", 0)
+	if n <= 0 or st == "dead" or (st == "ground" and r.vx == 0):
+		return ["body.png", 0]
+	var per := RUN_TICKS_DASH if st == "dash" else (RUN_TICKS_GROUND if st == "ground" else RUN_TICKS_AIR)
+	var i := (tick / per) % n
+	var bob: Array = mount.get("bob", [])
+	return ["run_%d.png" % i, int(bob[i]) if i < bob.size() else 0]
 
 
 func _update_layers(r: RiderState, st: String) -> void:
@@ -128,14 +152,30 @@ func _update_layers(r: RiderState, st: String) -> void:
 	var rider := Cosmetics.item(lp, "rider")
 	var saddle := _vec(mount.get("saddle_offset", [0, 0]))
 	var head := saddle + _vec(rider.get("head_offset", [0, 0]))
-	_set_layer("mount", Cosmetics.tex(mount, "body.png"), Vector2.ZERO, flip, true)
-	_set_layer("wings", Cosmetics.tex(mount, wings_frame(st)), Vector2.ZERO, flip, true)
-	_set_layer("rider", Cosmetics.tex(rider, "rider.png"), saddle, flip, true)
-	_set_layer("rider_hand", Cosmetics.tex(rider, "hand.png"), saddle, flip, true)
+	var mf := mount_frame(mount, r, _tick, st)
+	var bob := Vector2(0, mf[1])
+	var rbob := Vector2(0, clampi(mf[1], -RIDER_BOB_MAX, RIDER_BOB_MAX))
+	_set_layer("mount", Cosmetics.tex(mount, mf[0]), Vector2.ZERO, flip, true)
+	# Wings: one sprite, drawn as the near wing in front and the far wing behind the mount.
+	var wings := Cosmetics.item(lp, "wings")
+	var wtex := Cosmetics.tex(wings, wing_pose(r, _tick, st))
+	_set_layer("wings", wtex, saddle + bob, flip, true)
+	_set_layer("far_wing", wtex, saddle + bob + FAR_WING_OFFSET, flip, true)
+	(_layers["far_wing"] as Sprite2D).self_modulate = FAR_WING_SHADE
+	_set_layer("rider", Cosmetics.tex(rider, "rider.png"), saddle + rbob, flip, true)
+	_set_layer("rider_hand", Cosmetics.tex(rider, "hand.png"), saddle + rbob, flip, true)
+	var rmat := CosmeticShaders.material(rider.get("shader", ""))
+	_layers["rider"].material = rmat
+	_layers["rider_hand"].material = rmat
 	var chest := Cosmetics.item(lp, "chest")
-	_set_layer("chest", Cosmetics.tex(chest, "chest.png"), head, flip, r.lives >= 3)
-	_set_layer("chest_hand", Cosmetics.tex(chest, "chest_hand.png"), head, flip, r.lives >= 3)
-	_set_layer("helmet", Cosmetics.tex(Cosmetics.item(lp, "helmet"), "helmet.png"), head, flip, r.lives >= 2)
+	_set_layer("chest", Cosmetics.tex(chest, "chest.png"), head + rbob, flip, r.lives >= 3)
+	_set_layer("chest_hand", Cosmetics.tex(chest, "chest_hand.png"), head + rbob, flip, r.lives >= 3)
+	var cmat := CosmeticShaders.material(chest.get("shader", ""))
+	_layers["chest"].material = cmat
+	_layers["chest_hand"].material = cmat
+	var helmet := Cosmetics.item(lp, "helmet")
+	_set_layer("helmet", Cosmetics.tex(helmet, "helmet.png"), head + rbob, flip, r.lives >= 2)
+	_layers["helmet"].material = CosmeticShaders.material(helmet.get("shader", ""))
 	# Lance: sprite's tip pixel lands exactly on the sim lance tip.
 	var lance := Cosmetics.item(lp, "lance")
 	var ltex := Cosmetics.tex(lance, "lance.png")
@@ -167,7 +207,7 @@ func layer_parts() -> Array:
 	var out: Array = []
 	if not _has_art:
 		return out
-	for n in ["mount", "rider", "chest", "helmet", "lance", "rider_hand", "chest_hand", "wings"]:
+	for n in ["far_wing", "mount", "rider", "chest", "helmet", "lance", "rider_hand", "chest_hand", "wings"]:
 		var s: Sprite2D = _layers[n]
 		if not s.visible or s.texture == null:
 			continue
@@ -180,7 +220,7 @@ func layer_parts() -> Array:
 func draw_ghost(ci: CanvasItem, at: Vector2, col: Color) -> void:
 	if not _has_art:
 		return
-	for n in ["mount", "rider", "chest", "helmet", "rider_hand", "chest_hand", "wings"]:
+	for n in ["far_wing", "mount", "rider", "chest", "helmet", "rider_hand", "chest_hand", "wings"]:
 		var s: Sprite2D = _layers[n]
 		if not s.visible or s.texture == null:
 			continue

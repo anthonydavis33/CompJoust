@@ -1,0 +1,11 @@
+{
+  "name": "Neon Visor",
+  "recipe": {
+    "id": "neon_visor",
+    "name": "Neon Visor",
+    "premium": true,
+    "seed": 55,
+    "shader": "neon",
+    "desc": "give the rider a sleek black cyberpunk helmet with a glowing cyan visor slit and magenta neon lines, keep the rider's pose and the lance and mount exactly the same"
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "name": "Baby Dragon",
+  "saddle_offset": [
+    1,
+    8
+  ],
+  "recipe": {
+    "id": "baby_dragon",
+    "name": "Baby Dragon",
+    "premium": true,
+    "seed": 322,
+    "desc": "baby dragon mount in side view facing right, walking on all four legs with a long body like a horse, emerald green scales, pale yellow belly, two small curved horns, short snout, a long spiked tail behind, an empty brown leather saddle on its back, no wings"
+  },
+  "run_frames": 8,
+  "bob": [
+    -3,
+    -4,
+    -4,
+    -3,
+    -1,
+    0,
+    -4,
+    -3
+  ]
+}

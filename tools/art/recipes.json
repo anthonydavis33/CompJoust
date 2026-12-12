@@ -1,26 +1,29 @@
 {
   "_doc": "Cosmetic generation recipes for tools/art/gen_cosmetics.py. Edit a prompt/seed, delete the item's output folder (or pass --force --only slot/id) and re-run. Rider-layer slots (mount, rider, chest, helmet, lance) use a 128x128 art canvas at exactly 2 art px per game px; the 32 px hitbox is the centre 64x64 (art px 32..96). Mounts are generated with wings, then split into a wingless body and wing frames; the wings draw in front of the rider and lance. The base rider is generated gripping a guide lance at the exact spot the game pins every lance; the hand on the shaft is kept as a separate layer drawn over the lance. Arena slots are 1 art px per game px. Avoid naming things you don't want (\"no horn\" draws a horn).",
   "style": "pixel art game sprite, side view, facing right, clean single color black outline, readable silhouette",
-  "base_rider_desc": "add a rider on the standing horse: man with short brown hair, white cloth tunic, brown trousers and boots, no armor. His back is perfectly straight and rigid, his whole torso leaning forward about 20 degrees from the hips, head up and looking ahead, chest out. His near hand grips the lance at his waist, lance tucked under the arm. The horse does not move: keep the horse, its legs and the lance exactly the same and in place",
-  "base_rider_seed": 104,
-  "base_rider_lean": 3,
+  "base_rider_desc": "add a jousting rider on the standing horse: man with short brown hair, white cloth tunic, brown trousers and boots, no armor. His upper body is pitched forward over the horse's neck, spine straight, head up and eyes forward like a charging knight. His near hand grips the lance at his waist, lance tucked under the arm. The horse does not move: keep the horse, its legs and the lance exactly the same and in place",
+  "base_rider_seed": 201,
+  "base_rider_lean": 0,
   "mount": [
     {
       "id": "warhorse",
       "name": "Winged Warhorse",
       "canonical": true,
       "seed": 101,
-      "desc": "brown warhorse with a dark mane, white feathered wings folded down flat against its sides below the saddle, an empty brown leather saddle on its back, standing",
-      "flap": "raise both wings high up above the back in a strong upward wing beat; keep the body, head, legs, tail and saddle exactly the same and in place, same side view facing right",
-      "glide": "spread both wings out straight backward along the lower body, low under the saddle at belly height, stretched toward the tail, in a gliding pose; keep the body, head, legs, tail and saddle exactly the same and in place, same side view facing right"
+      "desc": "brown warhorse with a dark mane, an empty brown leather saddle on its back, standing, no wings"
     },
     {
       "id": "griffin",
       "name": "Griffin",
       "seed": 202,
-      "desc": "griffin mount: the head of an eagle with a hooked yellow beak and white-gold neck feathers, front legs with eagle talons, the hindquarters and tail of a golden lion, golden-brown feathered wings folded down flat against its sides below the saddle, an empty red leather saddle on its back, standing",
-      "flap": "raise both wings high up above the back in a strong upward wing beat; keep the body, head, legs, tail and saddle exactly the same and in place, same side view facing right",
-      "glide": "spread both wings out straight backward along the lower body, low under the saddle at belly height, stretched toward the tail, in a gliding pose; keep the body, head, legs, tail and saddle exactly the same and in place, same side view facing right"
+      "desc": "griffin mount: the head of an eagle with a hooked yellow beak and white-gold neck feathers, front legs with eagle talons, the hindquarters and tail of a golden lion, an empty red leather saddle on its back, standing, no wings"
+    },
+    {
+      "id": "baby_dragon",
+      "name": "Baby Dragon",
+      "premium": true,
+      "seed": 322,
+      "desc": "baby dragon mount in side view facing right, walking on all four legs with a long body like a horse, emerald green scales, pale yellow belly, two small curved horns, short snout, a long spiked tail behind, an empty brown leather saddle on its back, no wings"
     }
   ],
   "rider": [
@@ -34,6 +37,14 @@
       "name": "Squire",
       "seed": 31,
       "desc": "change the rider into a young squire with blond hair in a braid, a red cloth tunic and dark boots, keep the rider's exact leaning pose, body shape, arm and hand gripping the lance, and size, keep the mount exactly the same, keep the lance exactly the same"
+    },
+    {
+      "id": "void",
+      "name": "Void Walker",
+      "premium": true,
+      "seed": 51,
+      "shader": "void",
+      "desc": "change the rider into a cosmic void being: his whole body and clothes are pure flat black like empty space, a smooth white featureless mask covers his face, keep the rider's exact pose, body shape, arm and hand gripping the lance, and size, keep the lance and the mount exactly the same"
     }
   ],
   "chest": [
@@ -48,6 +59,29 @@
       "name": "Gilded Scale",
       "seed": 42,
       "desc": "give the rider golden scale mail chest armor with a blue sash, keep the rider's leaning pose, arm and hand on the lance exactly the same, keep the lance and mount exactly the same"
+    },
+    {
+      "id": "neon",
+      "name": "Neon Circuit",
+      "premium": true,
+      "seed": 45,
+      "shader": "neon",
+      "desc": "give the rider a sleek black cyberpunk armor suit covering the torso and arms with glowing bright cyan and magenta neon light strips, keep the rider's pose, arm and hand on the lance exactly the same, keep the lance and mount exactly the same"
+    },
+    {
+      "id": "bone",
+      "name": "Bone Cage",
+      "premium": true,
+      "seed": 46,
+      "desc": "give the rider armor made of ivory bones covering the torso and arms: a ribcage breastplate, a spine down the back and bone shoulder guards, keep the rider's pose, arm and hand on the lance exactly the same, keep the lance and mount exactly the same"
+    },
+    {
+      "id": "smoke",
+      "name": "Smoke Shroud",
+      "premium": true,
+      "seed": 47,
+      "shader": "smoke",
+      "desc": "give the rider a dark grey armor made of swirling black smoke covering the torso and arms, wisps of smoke curling off it, keep the rider's pose, arm and hand on the lance exactly the same, keep the lance and mount exactly the same"
     }
   ],
   "helmet": [
@@ -62,6 +96,29 @@
       "name": "Plumed Helm",
       "seed": 52,
       "desc": "give the rider an open-faced bronze helmet with a tall red feather plume, keep everything else exactly the same, keep the rider's pose, the lance and the mount exactly the same"
+    },
+    {
+      "id": "neon_visor",
+      "name": "Neon Visor",
+      "premium": true,
+      "seed": 55,
+      "shader": "neon",
+      "desc": "give the rider a sleek black cyberpunk helmet with a glowing cyan visor slit and magenta neon lines, keep the rider's pose and the lance and mount exactly the same"
+    },
+    {
+      "id": "skull",
+      "name": "Skull Helm",
+      "premium": true,
+      "seed": 56,
+      "desc": "give the rider a helmet made from a large horned animal skull, ivory bone with dark eye holes, keep the rider's pose and the lance and mount exactly the same"
+    },
+    {
+      "id": "smoke_hood",
+      "name": "Smoke Hood",
+      "premium": true,
+      "seed": 57,
+      "shader": "smoke",
+      "desc": "give the rider a hood made of swirling dark grey smoke hiding the face, with two small glowing white eyes, keep the rider's pose and the lance and mount exactly the same"
     }
   ],
   "lance": [
@@ -114,6 +171,14 @@
       "seed": 112,
       "tint": "#b48cff",
       "desc": "long horizontal violet shadow smoke streak trail for a dash effect, bright lavender head at the right end, dark purple wispy smoky tail that fades out toward the left end, side view, pixel art game effect, plain empty background"
+    },
+    {
+      "id": "sonic",
+      "name": "Sound Barrier",
+      "premium": true,
+      "procedural": "sonic",
+      "hides_trail": true,
+      "tint": "#7fd8ff"
     }
   ],
   "bounce": [
@@ -150,6 +215,12 @@
       "id": "soul",
       "name": "Soul Wisp",
       "desc": "death effect for a defeated rider in a 2D side view game: a pale blue ghostly soul wisp rising upward with small sparkles and fading out, 10 frames, no loop, about 32 pixels wide and 64 pixels tall, anchored at the bottom"
+    },
+    {
+      "id": "black_hole",
+      "name": "Black Hole",
+      "premium": true,
+      "procedural": "black_hole"
     }
   ],
   "background": [
@@ -194,5 +265,43 @@
       "desc": "wide flat floating wooden plank platform with dark iron brackets underneath, flat top, side view, spans the full width of the image, pixel art game platform"
     }
   ],
-  "remove_wings": "remove both wings completely so it has no wings, keep the body, head, legs, tail and saddle exactly the same and in place"
+  "gallop": {
+    "start": "galloping in place, legs moving in a full gallop cycle, the body stays in place",
+    "loop": "one complete gallop stride, legs cycle through the full gallop and return to the starting pose, the body stays in place",
+    "start_frame": 6,
+    "frames": 8
+  },
+  "wing_poses": {
+    "up": "raise the wing high up above the back, tips pointing up and back. Move the existing wing, do not add another: only this one wing is visible, the far wing stays hidden behind the horse. Keep the horse exactly the same and in place, same side view facing right.",
+    "mid": "spread the wing straight out backward, level with the saddle, in a glide. Move the existing wing, do not add another: only this one wing is visible, the far wing stays hidden behind the horse. Keep the horse exactly the same and in place, same side view facing right.",
+    "down": "sweep the wing down below the belly in a strong downstroke, tips pointing down and back. Move the existing wing, do not add another: only this one wing is visible, the far wing stays hidden behind the horse. Keep the horse exactly the same and in place, same side view facing right."
+  },
+  "wings": [
+    {
+      "id": "feathered",
+      "name": "White Feathers",
+      "seed": 401,
+      "add": "add one large white feathered bird wing on the near side of the horse's back, attached just behind the saddle, folded down flat along its side below the saddle. Keep the horse exactly the same and in place, same side view facing right."
+    },
+    {
+      "id": "golden",
+      "name": "Golden Feathers",
+      "seed": 402,
+      "add": "add one large golden-brown eagle wing with long flight feathers on the near side of the horse's back, attached just behind the saddle, folded down flat along its side below the saddle. Keep the horse exactly the same and in place, same side view facing right."
+    },
+    {
+      "id": "bat",
+      "name": "Bat Wings",
+      "premium": true,
+      "seed": 403,
+      "add": "add one dark purple leathery bat wing on the near side of the horse's back, attached just behind the saddle, folded tightly closed like an umbrella and hanging down along its side below the saddle. Keep the horse exactly the same and in place, same side view facing right."
+    },
+    {
+      "id": "butterfly",
+      "name": "Butterfly Wings",
+      "premium": true,
+      "seed": 404,
+      "add": "add one large glowing blue and violet butterfly wing with black vein patterns and white spots on the near side of the horse's back, attached just behind the saddle, folded down flat along its side below the saddle. Keep the horse exactly the same and in place, same side view facing right."
+    }
+  ]
 }

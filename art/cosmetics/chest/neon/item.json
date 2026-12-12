@@ -1,0 +1,11 @@
+{
+  "name": "Neon Circuit",
+  "recipe": {
+    "id": "neon",
+    "name": "Neon Circuit",
+    "premium": true,
+    "seed": 45,
+    "shader": "neon",
+    "desc": "give the rider a sleek black cyberpunk armor suit covering the torso and arms with glowing bright cyan and magenta neon light strips, keep the rider's pose, arm and hand on the lance exactly the same, keep the lance and mount exactly the same"
+  }
+}

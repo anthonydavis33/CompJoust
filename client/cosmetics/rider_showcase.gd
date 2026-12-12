@@ -42,6 +42,7 @@ var _ev := {}  ## effect name -> [start tick, position, flip]
 var _dash_from := 0.0
 var _dash_end := -100
 var _dead := false
+var _hole_parts: Array = []  ## black-hole death: chunks captured as the rider died
 
 
 func _ready() -> void:
@@ -129,6 +130,7 @@ func _step() -> void:
 	var tip := Vector2(float(_r.facing) * (HALF + RiderView.LANCE_REACH), tunables.lance_tip_offset_y / 256.0)
 	_r.grounded = 0
 	_r.dash_ticks = 0
+	_r.vx = 256 * _r.facing  # moving: RiderView plays the gallop (0 when standing still)
 	match _action:
 		"fly":
 			_fly()
@@ -173,6 +175,7 @@ func _step() -> void:
 			else:
 				_pos.y = gy
 				_r.grounded = 1
+				_r.vx = 0
 				if _t > 200 or _land_wait():
 					_vy = -2.2
 					_next()
@@ -187,6 +190,8 @@ func _step() -> void:
 				if _t >= 24:
 					_dead = true
 					_ev["death"] = [_tick, _pos + Vector2(0, HALF), false]
+					_hole_parts = PremiumFx.capture(_view)
+					_ev["hole"] = [_tick, _pos, false]
 					_t = 0
 			elif _t > 100:
 				_dead = false
@@ -257,14 +262,19 @@ func _draw_back() -> void:
 		if i > 0 and _hist[i].distance_to(_hist[i - 1]) > 40.0:
 			break
 		pts.append(_hist[i])
-	if _action != "land" or _r.grounded == 0:
+	var dash_it := Cosmetics.item(player, "dash")
+	var hide_trail: bool = dash_it.get("hides_trail", false) and _r.ev_dash >= 0 and _tick - _r.ev_dash < DASH_TICKS + 30
+	if (_action != "land" or _r.grounded == 0) and not hide_trail:
 		TrailView.draw_ribbon(_back, pts, Cosmetics.item(player, "trail"), _tick, player)
 	# Dash: ribbon from where it started, then afterimages.
 	var ago := _tick - _dash_end
 	if _r.ev_dash >= 0 and (_r.dash_ticks > 0 or ago < TrailView.DASH_FADE_TICKS):
 		var fade := 1.0 if _r.dash_ticks > 0 else 1.0 - float(ago) / TrailView.DASH_FADE_TICKS
-		var it := Cosmetics.item(player, "dash")
+		var it := dash_it
 		var length := minf(absf(_pos.x - _dash_from), TrailView.DASH_MAX_LEN) * (0.4 + 0.6 * fade)
+		if it.get("procedural", "") == "sonic":
+			PremiumFx.draw_sonic(_back, _pos, float(_r.facing), length, _tick - _r.ev_dash, _r.dash_ticks > 0, fade)
+			return
 		TrailView.draw_dash_ribbon(_back, it, _pos, float(_r.facing), length, fade)
 		var tint := Color.from_string(it.get("tint", "#ffffff"), Color.WHITE)
 		for g in range(TrailView.GHOSTS, 0, -1):
@@ -278,6 +288,12 @@ func _draw_front() -> void:
 		var e: Array = _ev[name]
 		var age: int = _tick - int(e[0])
 		var at: Vector2 = e[1]
+		if name == "hole":
+			if Cosmetics.item(player, "death").get("procedural", "") == "black_hole":
+				PremiumFx.draw_black_hole(_front, _hole_parts, at, age, 7)
+			continue
+		if name == "death" and Cosmetics.item(player, "death").has("procedural"):
+			continue
 		if name == "respawn":
 			if age < 20:
 				_front.draw_arc(at, 20.0 - age, 0, TAU, 20, Color(0.6, 0.9, 1, 1.0 - age / 20.0), 1.5)

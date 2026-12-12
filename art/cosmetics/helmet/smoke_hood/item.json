@@ -1,0 +1,11 @@
+{
+  "name": "Smoke Hood",
+  "recipe": {
+    "id": "smoke_hood",
+    "name": "Smoke Hood",
+    "premium": true,
+    "seed": 57,
+    "shader": "smoke",
+    "desc": "give the rider a hood made of swirling dark grey smoke hiding the face, with two small glowing white eyes, keep the rider's pose and the lance and mount exactly the same"
+  }
+}

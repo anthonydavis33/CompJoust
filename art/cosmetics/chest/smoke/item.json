@@ -1,0 +1,11 @@
+{
+  "name": "Smoke Shroud",
+  "recipe": {
+    "id": "smoke",
+    "name": "Smoke Shroud",
+    "premium": true,
+    "seed": 47,
+    "shader": "smoke",
+    "desc": "give the rider a dark grey armor made of swirling black smoke covering the torso and arms, wisps of smoke curling off it, keep the rider's pose, arm and hand on the lance exactly the same, keep the lance and mount exactly the same"
+  }
+}

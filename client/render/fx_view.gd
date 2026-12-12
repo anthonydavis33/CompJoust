@@ -18,6 +18,7 @@ const BURST_GRAVITY := 0.09  ## game px / tick^2
 
 var game: Game
 var _bursts: Dictionary = {}  ## "p:tick" -> {p, tick, tex, origin, flip, push, chunks}
+var _holes: Dictionary = {}  ## "p:tick" -> captured rider chunks for a black-hole death
 static var _chunk_cache: Dictionary = {}  ## texture rid -> Array of {src: Rect2, off: Vector2}
 
 
@@ -26,6 +27,10 @@ func _draw() -> void:
 	var now := game.view_tick()
 	var last := now - 1
 	_update_bursts(s, now)
+	for key in _holes.keys():  # forget finished / rolled-back black holes
+		var t := int(String(key).get_slice(":", 1))
+		if t > now or now - t > PremiumFx.BH_TICKS + 5:
+			_holes.erase(key)
 	_draw_bursts(now)
 	for p in 2:
 		var r := s.riders[p]
@@ -47,7 +52,13 @@ func _draw() -> void:
 		# (The match-ending death is shown by VictoryView's shatter instead.)
 		if dt >= 0 and age < 90 and not (game.is_over() and r.lives <= 0):
 			var at := Vector2(r.death_x * PX, s.lava_y * PX)
-			if not Cosmetics.draw_fx(self, Cosmetics.item(p, "death"), age, at):
+			var death := Cosmetics.item(p, "death")
+			if death.get("procedural", "") == "black_hole":
+				var key := "%d:%d" % [p, dt]
+				if not _holes.has(key):
+					_holes[key] = PremiumFx.capture(game.arena.rider_view(p) if game.arena != null else null)
+				PremiumFx.draw_black_hole(self, _holes[key], at - Vector2(0, 14), age, p * 17 + dt)
+			elif not Cosmetics.draw_fx(self, death, age, at):
 				if r.ev_lava == dt and age < 30:
 					_fallback_splash(at, age)
 		# Respawn shimmer (not a cosmetic slot).

@@ -40,7 +40,7 @@ func _draw() -> void:
 	for p in 2:
 		_track(p, now)
 	for p in 2:
-		if s.riders[p].lives > 0:
+		if s.riders[p].lives > 0 and not _trail_hidden(p, s.riders[p], now):
 			_draw_ribbon(p, now)
 	for p in 2:
 		_draw_dash(p, s.riders[p], now)
@@ -157,6 +157,9 @@ func _draw_dash(p: int, r: RiderState, now: int) -> void:
 	var dir := float(r.dash_dir if r.dash_dir != 0 else r.facing)
 	# Ribbon length = distance actually travelled since the dash began (wrap-safe sum).
 	var length := minf(_travelled_since(p, r.ev_dash), DASH_MAX_LEN) * (0.4 + 0.6 * fade)
+	if it.get("procedural", "") == "sonic":
+		PremiumFx.draw_sonic(self, pos, dir, length, now - r.ev_dash, r.dash_ticks > 0, fade)
+		return  # no afterimages: the streak and rings are the whole effect
 	draw_dash_ribbon(self, it, pos, dir, length, fade)
 	# Afterimages at the rider's recent positions.
 	var view: RiderView = arena.rider_view(p) if arena != null else null
@@ -186,6 +189,13 @@ static func draw_dash_ribbon(ci: CanvasItem, it: Dictionary, pos: Vector2, dir: 
 	else:
 		ci.draw_line(head, head - Vector2(dir * length, 0), Color(tint, 0.5 * fade), 6.0)
 		ci.draw_line(head, head - Vector2(dir * length, 0), Color(1, 1, 1, 0.8 * fade), 2.0)
+
+
+## A dash item with hides_trail (sound barrier) turns the movement trail off while it plays.
+func _trail_hidden(p: int, r: RiderState, now: int) -> bool:
+	if not Cosmetics.item(p, "dash").get("hides_trail", false) or r.ev_dash < 0:
+		return false
+	return r.dash_ticks > 0 or now - r.ev_dash < 30
 
 
 func _travelled_since(p: int, start_tick: int) -> float:

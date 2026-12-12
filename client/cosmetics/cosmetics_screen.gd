@@ -183,8 +183,7 @@ func _slot_row(p: int, slot: String) -> Control:
 	lbl.add_theme_font_size_override("font_size", 9)
 	row.add_child(lbl)
 	var name_lbl := Label.new()
-	var cur := Cosmetics.item(p, slot)
-	name_lbl.text = cur.get("name", "(none)")
+	_show_item(name_lbl, Cosmetics.item(p, slot))
 	name_lbl.custom_minimum_size = Vector2(76, 0)
 	name_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	name_lbl.add_theme_font_size_override("font_size", 9)
@@ -197,13 +196,23 @@ func _slot_row(p: int, slot: String) -> Control:
 		b.disabled = empty
 		b.focus_mode = Control.FOCUS_NONE
 		b.pressed.connect(func() -> void:
-			name_lbl.text = Cosmetics.cycle(p, slot, step).get("name", "(none)")
+			_show_item(name_lbl, Cosmetics.cycle(p, slot, step))
 			if p < 0:
 				_refresh_thumb())
 		row.add_child(b)
 		if step < 0:
 			row.add_child(name_lbl)
 	return row
+
+
+## Item name; premium items get a star and gold text.
+static func _show_item(lbl: Label, it: Dictionary) -> void:
+	var premium: bool = it.get("premium", false)
+	lbl.text = ("★ " if premium else "") + String(it.get("name", "(none)"))
+	if premium:
+		lbl.add_theme_color_override("font_color", Color(1.0, 0.82, 0.3))
+	else:
+		lbl.remove_theme_color_override("font_color")
 
 
 func _refresh_thumb() -> void:

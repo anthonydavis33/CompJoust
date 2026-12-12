@@ -18,10 +18,10 @@ const CANVAS := 128  ## rider-layer canvas size in art px; its centre is the hit
 ## for the old rider scale; this keeps their size relative to the 32 px rider unchanged.
 const FX_SCALE := 32.0 / 48.0
 
-const RIDER_SLOTS := ["mount", "rider", "chest", "helmet", "lance", "trail", "dash", "bounce", "hit", "death"]
+const RIDER_SLOTS := ["mount", "wings", "rider", "chest", "helmet", "lance", "trail", "dash", "bounce", "hit", "death"]
 const ARENA_SLOTS := ["background", "ground", "platform"]
 const SLOT_LABELS := {
-	"mount": "Mount", "rider": "Rider", "chest": "Chest", "helmet": "Helmet", "lance": "Lance",
+	"mount": "Mount", "wings": "Wings", "rider": "Rider", "chest": "Chest", "helmet": "Helmet", "lance": "Lance",
 	"trail": "Move Trail", "dash": "Dash Trail", "bounce": "Bounce FX", "hit": "Hit FX", "death": "Death FX",
 	"background": "Background", "ground": "Ground", "platform": "Platforms",
 }
@@ -43,6 +43,7 @@ static func ensure_loaded() -> void:
 		if parsed is Dictionary and parsed.get("slots") is Dictionary:
 			catalog = parsed["slots"]
 	_load_loadouts()
+	_cmdline_loadouts()
 
 
 static func items(slot: String) -> Array:
@@ -104,7 +105,7 @@ static func cycle(player: int, slot: String, step: int) -> Dictionary:
 
 
 static func tex(it: Dictionary, file: String) -> Texture2D:
-	if it.is_empty():
+	if it.is_empty() or not it.has("dir"):  # procedural items have no files
 		return null
 	var path: String = it["dir"] + file
 	if not _tex.has(path):
@@ -125,6 +126,18 @@ static func _load_loadouts() -> void:
 		var v: String = cf.get_value("arena", slot, "")
 		if v != "":
 			arena[slot] = v
+
+
+## Dev: `-- --p1=mount:baby_dragon,wings:bat --p2=...` overrides loadouts for this run only
+## (never saved), so recordings can show any combination.
+static func _cmdline_loadouts() -> void:
+	for arg in OS.get_cmdline_user_args():
+		for p in 2:
+			var key := "--p%d=" % (p + 1)
+			if arg.begins_with(key):
+				for pair in arg.substr(key.length()).split(","):
+					if pair.contains(":"):
+						loadouts[p][pair.get_slice(":", 0)] = pair.get_slice(":", 1)
 
 
 static func save_loadouts() -> void:

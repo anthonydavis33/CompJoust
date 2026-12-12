@@ -9,11 +9,17 @@
     "name": "Winged Warhorse",
     "canonical": true,
     "seed": 101,
-    "desc": "brown warhorse with a dark mane, white feathered wings folded down flat against its sides below the saddle, an empty brown leather saddle on its back, standing",
-    "flap": "raise both wings high up above the back in a strong upward wing beat; keep the body, head, legs, tail and saddle exactly the same and in place, same side view facing right",
-    "glide": "spread both wings out straight backward behind the body, level, in a gliding pose; keep the body, head, legs, tail and saddle exactly the same and in place, same side view facing right"
+    "desc": "brown warhorse with a dark mane, an empty brown leather saddle on its back, standing, no wings"
   },
-  "wings_behind": [
-    "flap"
+  "run_frames": 8,
+  "bob": [
+    -1,
+    -2,
+    -2,
+    -1,
+    -1,
+    -2,
+    -2,
+    -1
   ]
 }

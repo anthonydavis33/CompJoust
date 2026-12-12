@@ -1,0 +1,10 @@
+{
+  "name": "Skull Helm",
+  "recipe": {
+    "id": "skull",
+    "name": "Skull Helm",
+    "premium": true,
+    "seed": 56,
+    "desc": "give the rider a helmet made from a large horned animal skull, ivory bone with dark eye holes, keep the rider's pose and the lance and mount exactly the same"
+  }
+}
