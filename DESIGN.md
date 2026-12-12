@@ -366,6 +366,8 @@ Art: `tools/art/make_intro.py` (PixelLab characters and equipment). Per base rid
 
 Status: Knight done with Great Helm and Steel Breastplate (pilot, 2026-12-12). Still to make: the other 8 items on the Knight, and the Squire (storm) and Void (void) characters with all 10 items each.
 
+Decision (2026-12-12): for now, keep one intro per rider type (Knight holy, Squire storm, Void void). Hold off on more PixelLab spending. Not settled yet: weapon types and battlefield pickups may come later. If they do, intros may move to one per weapon type, with special items as variations of that weapon's intro, so wait before making many intro variants.
+
 **Draw order.** `TrailView` is drawn behind the riders and `FxView` in front of them.
 
 **Rollback and restart.** Trail puffs, position history and bursts are client-side lists. Entries newer than the current tick are dropped.
