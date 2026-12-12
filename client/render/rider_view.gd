@@ -1,8 +1,9 @@
 class_name RiderView
 extends Node2D
 ## Draws one rider centred on its hitbox centre from the player's cosmetic loadout:
-## mount body -> [raised wings] -> rider -> chest armor (lives >= 3) -> helmet (lives >= 2) ->
-## lance -> mount wings (standing/gliding: in front of the rider and lance) -> pennant.
+## mount body -> rider -> chest armor (lives >= 3) -> helmet (lives >= 2) -> lance -> the hand
+## gripping the lance (rider, then gauntlet) -> mount wings (in front of rider and lance, raised
+## wings included) -> pennant. An opponent that looks like you gets a red outline (`outline`).
 ## Falls back to placeholder shapes when no art is installed.
 ##
 ## Fairness/readability rules (DESIGN.md "Cosmetics"):
@@ -13,8 +14,19 @@ extends Node2D
 const COLORS := [Color(0.30, 0.62, 1.0), Color(1.0, 0.55, 0.18)]
 const LANCE_CORE := Color(1, 1, 1)
 const LANCE_EDGE := Color(0, 0, 0)
+## Game px the lance tip reaches past the hitbox edge. Visual only: contact is the hitbox.
+## tools/art/gen_cosmetics.py LANCE_REACH must match (the rider's hand is drawn for it).
+const LANCE_REACH := 9.0
+const OUTLINE_COLOR := Color(0.95, 0.12, 0.12)
+const OUTLINE_SHADER := """
+shader_type canvas_item;
+uniform vec4 col : source_color;
+void fragment() { COLOR = vec4(col.rgb, step(0.03, texture(TEXTURE, UV).a) * col.a); }
+"""
 
 var player := 0
+## Red 1 px outline around the whole rider: the opponent looks like you (set by ArenaView).
+var outline := false
 ## Optional per-view override of the loadout (the cosmetics screen preview uses it).
 var loadout_player := -1
 
@@ -25,10 +37,23 @@ var _layers := {}  ## name -> Sprite2D
 var _marks: Node2D
 var _has_art := false
 var _lance_tip := Vector2.ZERO  ## art px tip pixel of the current lance sprite
+var _outline: Node2D
+static var _outline_mat: ShaderMaterial
 
 
 func _ready() -> void:
-	for n in ["mount", "wings_back", "rider", "chest", "helmet", "lance", "wings"]:  # draw order
+	_outline = Node2D.new()  # first child: drawn under every layer
+	if _outline_mat == null:
+		var sh := Shader.new()
+		sh.code = OUTLINE_SHADER
+		_outline_mat = ShaderMaterial.new()
+		_outline_mat.shader = sh
+		_outline_mat.set_shader_parameter("col", OUTLINE_COLOR)
+	_outline.material = _outline_mat
+	_outline.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_outline.draw.connect(_draw_outline)
+	add_child(_outline)
+	for n in ["mount", "rider", "chest", "helmet", "lance", "rider_hand", "chest_hand", "wings"]:  # draw order
 		var s := Sprite2D.new()
 		s.visible = false
 		s.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
@@ -65,6 +90,9 @@ func show_frame(r: RiderState, tick: int, t: SimTunables) -> void:
 			s.visible = false
 	queue_redraw()
 	_marks.queue_redraw()
+	_outline.visible = outline and _has_art
+	if _outline.visible:
+		_outline.queue_redraw()
 
 
 static func visual_state(r: RiderState, tick: int) -> String:
@@ -101,15 +129,12 @@ func _update_layers(r: RiderState, st: String) -> void:
 	var saddle := _vec(mount.get("saddle_offset", [0, 0]))
 	var head := saddle + _vec(rider.get("head_offset", [0, 0]))
 	_set_layer("mount", Cosmetics.tex(mount, "body.png"), Vector2.ZERO, flip, true)
-	# Wings go in front of the rider, except frames the art pipeline found would hide it
-	# (item "wings_behind", e.g. raised wings).
-	var wf := wings_frame(st)
-	var wtex := Cosmetics.tex(mount, wf)
-	var behind: bool = (mount.get("wings_behind", ["flap"]) as Array).has(wf.trim_prefix("wings_").trim_suffix(".png"))
-	_set_layer("wings_back", wtex, Vector2.ZERO, flip, behind)
-	_set_layer("wings", wtex, Vector2.ZERO, flip, not behind)
+	_set_layer("wings", Cosmetics.tex(mount, wings_frame(st)), Vector2.ZERO, flip, true)
 	_set_layer("rider", Cosmetics.tex(rider, "rider.png"), saddle, flip, true)
-	_set_layer("chest", Cosmetics.tex(Cosmetics.item(lp, "chest"), "chest.png"), head, flip, r.lives >= 3)
+	_set_layer("rider_hand", Cosmetics.tex(rider, "hand.png"), saddle, flip, true)
+	var chest := Cosmetics.item(lp, "chest")
+	_set_layer("chest", Cosmetics.tex(chest, "chest.png"), head, flip, r.lives >= 3)
+	_set_layer("chest_hand", Cosmetics.tex(chest, "chest_hand.png"), head, flip, r.lives >= 3)
 	_set_layer("helmet", Cosmetics.tex(Cosmetics.item(lp, "helmet"), "helmet.png"), head, flip, r.lives >= 2)
 	# Lance: sprite's tip pixel lands exactly on the sim lance tip.
 	var lance := Cosmetics.item(lp, "lance")
@@ -142,7 +167,7 @@ func layer_parts() -> Array:
 	var out: Array = []
 	if not _has_art:
 		return out
-	for n in ["mount", "wings_back", "rider", "chest", "helmet", "lance", "wings"]:
+	for n in ["mount", "rider", "chest", "helmet", "lance", "rider_hand", "chest_hand", "wings"]:
 		var s: Sprite2D = _layers[n]
 		if not s.visible or s.texture == null:
 			continue
@@ -155,7 +180,7 @@ func layer_parts() -> Array:
 func draw_ghost(ci: CanvasItem, at: Vector2, col: Color) -> void:
 	if not _has_art:
 		return
-	for n in ["mount", "wings_back", "rider", "chest", "helmet", "wings"]:
+	for n in ["mount", "rider", "chest", "helmet", "rider_hand", "chest_hand", "wings"]:
 		var s: Sprite2D = _layers[n]
 		if not s.visible or s.texture == null:
 			continue
@@ -164,6 +189,26 @@ func draw_ghost(ci: CanvasItem, at: Vector2, col: Color) -> void:
 		ci.draw_set_transform(at + s.position, 0.0, Vector2(sx, s.scale.y))
 		ci.draw_texture(s.texture, -sz * 0.5, col)
 	ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+## Outline: every visible layer's silhouette, flat red, offset 1 game px in 8 directions.
+func _draw_outline() -> void:
+	for d in [Vector2(-1, 0), Vector2(1, 0), Vector2(0, -1), Vector2(0, 1),
+			Vector2(-1, -1), Vector2(1, -1), Vector2(-1, 1), Vector2(1, 1)]:
+		for n in _layers:
+			var s: Sprite2D = _layers[n]
+			if not s.visible or s.texture == null:
+				continue
+			var sz := s.texture.get_size()
+			var k := s.scale.x
+			if s.centered:
+				_outline.draw_set_transform(d + s.position, 0.0, Vector2(k * (-1.0 if s.flip_h else 1.0), k))
+				_outline.draw_texture(s.texture, -sz * 0.5)
+			else:  # lance: top-left anchored, flipped in place
+				var o := s.position + Vector2(sz.x * k if s.flip_h else 0.0, 0.0)
+				_outline.draw_set_transform(d + o, 0.0, Vector2(k * (-1.0 if s.flip_h else 1.0), k))
+				_outline.draw_texture(s.texture, Vector2.ZERO)
+	_outline.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
 ## Texture and local centre (game px, relative to the hitbox centre) of an armor piece
@@ -186,7 +231,7 @@ static func _vec(a: Variant) -> Vector2:
 
 func _tip_point() -> Vector2:
 	var hw := _t.rider_w / 512.0
-	return Vector2(float(_r.facing) * (hw + 6.0), _t.lance_tip_offset_y / float(SimConst.SUB))
+	return Vector2(float(_r.facing) * (hw + LANCE_REACH), _t.lance_tip_offset_y / float(SimConst.SUB))
 
 
 func _draw() -> void:

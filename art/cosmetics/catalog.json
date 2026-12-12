@@ -18,11 +18,7 @@
     "name": "Griffin",
     "saddle_offset": [
      0,
-     2
-    ],
-    "wings_behind": [
-     "flap",
-     "glide"
+     5
     ],
     "id": "griffin",
     "dir": "res://art/cosmetics/mount/griffin/"
@@ -76,7 +72,7 @@
    {
     "name": "Oak Lance",
     "tip": [
-     82,
+     63,
      5
     ],
     "id": "oak",
@@ -85,8 +81,8 @@
    {
     "name": "Ornate Lance",
     "tip": [
-     82,
-     6
+     69,
+     5
     ],
     "id": "ornate",
     "dir": "res://art/cosmetics/lance/ornate/"

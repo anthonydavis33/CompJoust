@@ -90,15 +90,8 @@ func setup_online(p_net: NetClient, info: Dictionary, p_delay: int, p_bot: bool,
 	var me := Cosmetics.resolved_loadout(0)
 	var them: Dictionary = (info.get("opponent_loadout", {}) as Dictionary).duplicate()
 	var lp: int = info.get("player", 0)
-	# Mirror match (same mount and rider): show the opponent in the alternate default
-	# skins on this screen, so you can always tell yourself apart. Visual only.
-	if them.get("mount") == me.get("mount") and them.get("rider") == me.get("rider"):
-		for slot in ["mount", "rider", "chest", "helmet"]:
-			var list := Cosmetics.items(slot)
-			for it in list:
-				if it["id"] != me.get(slot):
-					them[slot] = it["id"]
-					break
+	# Each player keeps their own look, even in a mirror match: a look-alike opponent gets a
+	# red outline on this screen instead (enemy_outlined).
 	Cosmetics.loadouts[0] = me if lp == 0 else them
 	Cosmetics.loadouts[1] = them if lp == 0 else me
 	var ar: Dictionary = info.get("arena", {})
@@ -108,6 +101,16 @@ func setup_online(p_net: NetClient, info: Dictionary, p_delay: int, p_bot: bool,
 
 func local_player() -> int:
 	return session.local if session != null else 0
+
+
+## True if player p is your opponent and looks like you (same mount and rider): drawn with
+## a red outline so you can tell who the bad guy is. Not in local 2-player or replays.
+func enemy_outlined(p: int) -> bool:
+	if not (mode in ["bot", "online"]) or p == local_player():
+		return false
+	var a := Cosmetics.resolved_loadout(p)
+	var b := Cosmetics.resolved_loadout(local_player())
+	return a.get("mount") == b.get("mount") and a.get("rider") == b.get("rider")
 
 
 func _exit_tree() -> void:

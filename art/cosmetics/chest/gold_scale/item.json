@@ -4,6 +4,6 @@
     "id": "gold_scale",
     "name": "Gilded Scale",
     "seed": 42,
-    "desc": "give the rider golden scale mail chest armor with a blue sash, keep the rider's pose and arm position exactly the same"
+    "desc": "give the rider golden scale mail chest armor with a blue sash, keep the rider's leaning pose, arm and hand on the lance exactly the same, keep the lance and mount exactly the same"
   }
 }

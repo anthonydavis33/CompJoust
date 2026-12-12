@@ -30,7 +30,7 @@ func _draw() -> void:
 		var box := Rect2(pos.x - t.rider_w * PX * 0.5, pos.y - t.rider_h * PX * 0.5, t.rider_w * PX, t.rider_h * PX)
 		for off in [0.0, -640.0, 640.0]:
 			draw_rect(Rect2(box.position + Vector2(off, 0), box.size), Color(0, 1, 1), false, 1.0)
-		draw_circle(Vector2(pos.x + r.facing * (t.rider_w * PX * 0.5 + 6), tip_y), 1.5, Color(1, 0, 1))
+		draw_circle(Vector2(pos.x + r.facing * (t.rider_w * PX * 0.5 + RiderView.LANCE_REACH), tip_y), 1.5, Color(1, 0, 1))
 		var info := "P%d x%.1f y%.1f v(%.2f,%.2f) L%d inv%d dash%d cd%d hand%d%s" % [
 			p + 1, r.x * PX, r.y * PX, r.vx * PX, r.vy * PX, r.lives, r.invuln, r.dash_ticks, r.dash_cd,
 			r.hand_timer, " G" if r.grounded else ""]

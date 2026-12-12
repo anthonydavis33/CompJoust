@@ -66,6 +66,8 @@ func refresh() -> void:
 		var r := game.state.riders[p]
 		main.position = pos
 		main.visible = true
+		main.outline = game.enemy_outlined(p)
+		ghost.outline = main.outline
 		main.show_frame(r, game.view_tick(), game.tunables)
 		var near_edge := pos.x < 30.0 or pos.x > W - 30.0
 		ghost.visible = near_edge

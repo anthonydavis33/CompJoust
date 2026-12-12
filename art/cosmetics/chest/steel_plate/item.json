@@ -4,6 +4,6 @@
     "id": "steel_plate",
     "name": "Steel Breastplate",
     "seed": 44,
-    "desc": "give the rider a full shiny steel plate cuirass covering the whole torso, with round steel shoulder pauldrons, keep the rider's pose and arm position exactly the same"
+    "desc": "give the rider a full shiny steel plate cuirass covering the whole torso, with round steel shoulder pauldrons, keep the rider's leaning pose, arm and hand on the lance exactly the same, keep the lance and mount exactly the same"
   }
 }

@@ -1,7 +1,9 @@
 {
-  "_doc": "Cosmetic generation recipes for tools/art/gen_cosmetics.py. Edit a prompt/seed, delete the item's output folder (or pass --force --only slot/id) and re-run. Rider-layer slots (mount, rider, chest, helmet, lance) use a 128x128 art canvas at exactly 2 art px per game px; the 32 px hitbox is the centre 64x64 (art px 32..96). Mounts are generated with wings, then split into a wingless body and a wings layer drawn in front of the rider. Arena slots are 1 art px per game px. Avoid naming things you don't want (\"no horn\" draws a horn).",
+  "_doc": "Cosmetic generation recipes for tools/art/gen_cosmetics.py. Edit a prompt/seed, delete the item's output folder (or pass --force --only slot/id) and re-run. Rider-layer slots (mount, rider, chest, helmet, lance) use a 128x128 art canvas at exactly 2 art px per game px; the 32 px hitbox is the centre 64x64 (art px 32..96). Mounts are generated with wings, then split into a wingless body and wing frames; the wings draw in front of the rider and lance. The base rider is generated gripping a guide lance at the exact spot the game pins every lance; the hand on the shaft is kept as a separate layer drawn over the lance. Arena slots are 1 art px per game px. Avoid naming things you don't want (\"no horn\" draws a horn).",
   "style": "pixel art game sprite, side view, facing right, clean single color black outline, readable silhouette",
-  "base_rider_desc": "add a rider sitting upright in the saddle: a man with short brown hair, plain white cloth tunic, brown trousers and boots, no armor; his near arm is bent at the elbow with the forearm held level and close to his side and the hand closed at waist height in front of his belly, as if holding a lance tucked under the arm (no lance shown); keep the mount exactly the same and in place",
+  "base_rider_desc": "add a rider on the standing horse: man with short brown hair, white cloth tunic, brown trousers and boots, no armor. His back is perfectly straight and rigid, his whole torso leaning forward about 20 degrees from the hips, head up and looking ahead, chest out. His near hand grips the lance at his waist, lance tucked under the arm. The horse does not move: keep the horse, its legs and the lance exactly the same and in place",
+  "base_rider_seed": 104,
+  "base_rider_lean": 3,
   "mount": [
     {
       "id": "warhorse",
@@ -31,7 +33,7 @@
       "id": "squire",
       "name": "Squire",
       "seed": 31,
-      "desc": "change the rider into a young squire with blond hair in a braid, a red cloth tunic and dark boots, keep the rider's exact pose, body shape, arm position and size, keep the mount exactly the same"
+      "desc": "change the rider into a young squire with blond hair in a braid, a red cloth tunic and dark boots, keep the rider's exact leaning pose, body shape, arm and hand gripping the lance, and size, keep the mount exactly the same, keep the lance exactly the same"
     }
   ],
   "chest": [
@@ -39,13 +41,13 @@
       "id": "steel_plate",
       "name": "Steel Breastplate",
       "seed": 44,
-      "desc": "give the rider a full shiny steel plate cuirass covering the whole torso, with round steel shoulder pauldrons, keep the rider's pose and arm position exactly the same"
+      "desc": "give the rider a full shiny steel plate cuirass covering the whole torso, with round steel shoulder pauldrons, keep the rider's leaning pose, arm and hand on the lance exactly the same, keep the lance and mount exactly the same"
     },
     {
       "id": "gold_scale",
       "name": "Gilded Scale",
       "seed": 42,
-      "desc": "give the rider golden scale mail chest armor with a blue sash, keep the rider's pose and arm position exactly the same"
+      "desc": "give the rider golden scale mail chest armor with a blue sash, keep the rider's leaning pose, arm and hand on the lance exactly the same, keep the lance and mount exactly the same"
     }
   ],
   "helmet": [
@@ -53,13 +55,13 @@
       "id": "great_helm",
       "name": "Great Helm",
       "seed": 51,
-      "desc": "give the rider a closed steel knight great helm with a narrow eye slit, keep everything else exactly the same"
+      "desc": "give the rider a closed steel knight great helm with a narrow eye slit, keep everything else exactly the same, keep the rider's pose, the lance and the mount exactly the same"
     },
     {
       "id": "plumed",
       "name": "Plumed Helm",
       "seed": 52,
-      "desc": "give the rider an open-faced bronze helmet with a tall red feather plume, keep everything else exactly the same"
+      "desc": "give the rider an open-faced bronze helmet with a tall red feather plume, keep everything else exactly the same, keep the rider's pose, the lance and the mount exactly the same"
     }
   ],
   "lance": [
@@ -67,13 +69,13 @@
       "id": "oak",
       "name": "Oak Lance",
       "seed": 61,
-      "desc": "one long thin straight wooden jousting lance with a plain rounded back end, a small pointed steel tip and a small round hand guard, perfectly horizontal, pointing right, game item, plain empty background"
+      "desc": "one long very thin straight wooden jousting lance, a slim shaft only 3 pixels thick, a small sharp steel tip, a small cone hand guard near the back, perfectly horizontal, pointing right, game item, plain empty background"
     },
     {
       "id": "ornate",
       "name": "Ornate Lance",
       "seed": 62,
-      "desc": "one long thin slender ornate jousting lance with blue and white spiral stripes, a small pointed silver tip and a small hand guard, perfectly horizontal, pointing right, game item, plain empty background"
+      "desc": "one long very thin slender jousting lance with blue and white spiral stripes, a slim shaft only 3 pixels thick, a small sharp silver tip, a small cone hand guard near the back, perfectly horizontal, pointing right, game item, plain empty background"
     }
   ],
   "trail": [

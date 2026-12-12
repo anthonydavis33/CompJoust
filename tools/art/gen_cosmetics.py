@@ -45,12 +45,16 @@ ART_PER_GAME = 2        # Cosmetics.ART_SCALE = 1 / ART_PER_GAME
 CANVAS = 128            # rider-layer canvas (art px); centre = hitbox centre
 GROUND_LINE = CANVAS // 2 + HITBOX_GAME_PX * ART_PER_GAME // 2  # 96: hitbox bottom
 MOUNT_GEN = 80          # pixen size for a winged mount (a bit over the 64 px hitbox)
-LANCE_GEN = 96          # pixen size for a lance (~72 px long = 36 game px)
-LANCE_MAX_H = 18        # art px: thicker lances hide the rider (readability)
-LANCE_TIP_GAME = (HITBOX_GAME_PX // 2 + 6, -1366 / 256)  # RiderView: (hw + 6, lance_tip_offset_y) in game px
+LANCE_GEN = 80          # pixen size for a lance (~64 px long = 32 game px)
+LANCE_MAX_H = 12        # art px: thicker lances hide the rider and read as clubs
+LANCE_REACH = 9         # game px the lance tip sticks out past the hitbox (RiderView.LANCE_REACH)
+LANCE_TIP_Y_SUB = -2176  # SimTunables.lance_tip_offset_y
+LANCE_TIP_GAME = (HITBOX_GAME_PX // 2 + LANCE_REACH, LANCE_TIP_Y_SUB / 256)  # (hw + reach, tip y) in game px
+LANCE_TIP_ART = (CANVAS // 2 + LANCE_TIP_GAME[0] * ART_PER_GAME, round(CANVAS // 2 + LANCE_TIP_GAME[1] * ART_PER_GAME))
+GUIDE_LEN = 64          # art px: the guide lance drawn into the base composite
+HAND_BAND = 2           # rows above/below the guide shaft that count as "on the lance"
 MIN_WING_PX = 60        # a "remove the wings" edit that changes fewer pixels didn't work
 MIN_RIDER_IOU = 0.8     # restyled riders must keep the base body's silhouette
-MAX_WING_COVER = 0.25   # a wing frame covering more of the rider than this is drawn behind it
 CAL_SEED = 11           # seed for the "add the base rider" edit (canonical + calibration)
 ARENA_W, ARENA_H = 640, 360
 LEDGE_W = 140
@@ -217,6 +221,111 @@ def alpha_iou(a: Image.Image, b: Image.Image) -> float:
     return inter / union if union else 0.0
 
 
+def guide_lance(body: Image.Image) -> Image.Image:
+    """`body` with a plain lance at the exact spot RiderView pins every lance skin, so the
+    generated rider grips it. Only the hand that wraps the shaft is kept from it."""
+    im = body.copy()
+    d = ImageDraw.Draw(im)
+    tx, ty = LANCE_TIP_ART
+    x0 = tx - GUIDE_LEN + 1
+    d.rectangle((x0, ty - 2, tx - 6, ty + 2), fill=(40, 26, 18, 255))      # outline
+    d.rectangle((x0 + 1, ty - 1, tx - 7, ty + 1), fill=(150, 104, 58, 255))  # wood
+    d.line((x0 + 1, ty - 1, tx - 7, ty - 1), fill=(190, 140, 84, 255))
+    d.polygon([(tx - 7, ty - 3), (tx, ty), (tx - 7, ty + 3)], fill=(40, 40, 48, 255))
+    d.polygon([(tx - 6, ty - 1), (tx - 1, ty), (tx - 6, ty + 1)], fill=(210, 214, 222, 255))
+    return im
+
+
+def lean(rider: Image.Image, rows_per_px: int) -> Image.Image:
+    """Shear the rider's upper body forward: each row above the lance line moves right one
+    px per `rows_per_px` rows. The image editor won't lean a rider without rounding his back;
+    a shear keeps the back straight by construction (user: "straight back, just leaning")."""
+    if rows_per_px <= 0:
+        return rider
+    ty = LANCE_TIP_ART[1]
+    out = Image.new("RGBA", rider.size, (0, 0, 0, 0))
+    for y in range(rider.height):
+        out.paste(rider.crop((0, y, rider.width, y + 1)), (round(max(0, ty - 1 - y) / rows_per_px), y))
+    return out
+
+
+def band_rows() -> tuple[int, int]:
+    ty = LANCE_TIP_ART[1]
+    return ty - 2 - HAND_BAND, ty + 2 + HAND_BAND
+
+
+def split_hand(layer: Image.Image, extent: tuple[int, int]) -> tuple[Image.Image, Image.Image]:
+    """(layer without the lance band, the part of it on the lance band inside the rider's
+    x extent = the gripping hand, drawn over the lance). Band pixels outside the extent
+    are lance redraws by the edit and are dropped."""
+    y0, y1 = band_rows()
+    main = layer.copy()
+    hand = Image.new("RGBA", layer.size, (0, 0, 0, 0))
+    px, mp, hp = layer.load(), main.load(), hand.load()
+    for y in range(max(0, y0), min(layer.height, y1 + 1)):
+        for x in range(layer.width):
+            if px[x, y][3] <= 8:
+                continue
+            mp[x, y] = (0, 0, 0, 0)
+            if extent[0] <= x <= extent[1]:
+                hp[x, y] = px[x, y]
+    return main, hand
+
+
+def rider_extent(rider: Image.Image) -> tuple[int, int]:
+    """x range of the rider just above and below the lance band (where the hand can be)."""
+    y0, y1 = band_rows()
+    m = alpha_mask(rider)
+    xs = [x for y in list(range(y0 - 4, y0)) + list(range(y1 + 1, y1 + 5)) for x in range(rider.width) if m[y][x]]
+    return (min(xs) - 1, max(xs) + 1) if xs else (0, -1)
+
+
+def dilate(mask: list[list[bool]], r: int) -> list[list[bool]]:
+    h, w = len(mask), len(mask[0])
+    out = [[False] * w for _ in range(h)]
+    for y in range(h):
+        for x in range(w):
+            if mask[y][x]:
+                for yy in range(max(0, y - r), min(h, y + r + 1)):
+                    for xx in range(max(0, x - r), min(w, x + r + 1)):
+                        out[yy][xx] = True
+    return out
+
+
+def d_old(iid: str) -> list[Path]:
+    return list((OUT / "mount" / iid).glob("wings_*.png"))
+
+
+def solid_piece(before: Image.Image, after: Image.Image, region: list[list[bool]]) -> Image.Image:
+    """An armor piece as a solid shape: the pixels the edit changed, with gaps closed and
+    holes filled, taken from `after`. A plain diff leaves holes where the armor colour is
+    close to the shirt under it (steel highlights over a white tunic); on another rider the
+    shirt shows through (the red Squire under a breastplate). Filled pixels must lie in
+    `region` (the rider), so mount pixels enclosed by the armor never join it."""
+    m = alpha_mask(clean(diff_layer(before, after)))
+    h, w = len(m), len(m[0])
+    # close: dilate 1 then erode 1
+    d = dilate(m, 1)
+    c = [[d[y][x] and all(d[yy][xx] for yy in range(max(0, y - 1), min(h, y + 2))
+                          for xx in range(max(0, x - 1), min(w, x + 2))) or m[y][x]
+          for x in range(w)] for y in range(h)]
+    # fill holes: anything not reachable from the border through empty pixels
+    outside = [[False] * w for _ in range(h)]
+    stack = [(x, y) for x in range(w) for y in (0, h - 1)] + [(x, y) for y in range(h) for x in (0, w - 1)]
+    while stack:
+        x, y = stack.pop()
+        if 0 <= x < w and 0 <= y < h and not outside[y][x] and not c[y][x]:
+            outside[y][x] = True
+            stack += [(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)]
+    out = Image.new("RGBA", after.size, (0, 0, 0, 0))
+    ap, op = after.load(), out.load()
+    for y in range(h):
+        for x in range(w):
+            if not outside[y][x] and ap[x, y][3] > 8 and (m[y][x] or region[y][x]):
+                op[x, y] = ap[x, y]
+    return out
+
+
 def mirror_symmetry(img: Image.Image) -> float:
     """Alpha IoU of the sprite (cropped to content) with its own mirror image.
     Side views of a mount score low; views facing the camera score high."""
@@ -321,13 +430,47 @@ class Gen:
         comp_p = WORK / "base_composite.png"
         if not stand_p.exists():
             raise SystemExit("canonical mount missing: generate mount/" + m["id"] + " first")
+        guide_p = WORK / "base_guide.png"
         if not comp_p.exists():
-            print("  making base composite (canonical mount + base rider)")
+            print("  making base composite (canonical mount + guide lance + base rider)")
             body = Image.open(stand_p).convert("RGBA")
-            comp = edit(body, self.r["base_rider_desc"], CAL_SEED)
-            dx, dy = best_offset(comp, body, radius=6)
-            shift(comp, dx, dy).save(comp_p)
-        return Image.open(stand_p).convert("RGBA"), Image.open(comp_p).convert("RGBA")
+            guide = guide_lance(body)
+            guide.save(guide_p)
+            seed = self.r.get("base_rider_seed", CAL_SEED)
+            comp = edit(guide, self.r["base_rider_desc"], seed)
+            dx, dy = best_offset(comp, guide, radius=6)
+            comp = shift(comp, dx, dy)
+            comp.save(WORK / "base_unleaned.png")
+            rider = lean(keep_major(clean(diff_layer(guide, comp))), self.r.get("base_rider_lean", 0))
+            comp = guide.copy()
+            comp.alpha_composite(rider)
+            comp.save(comp_p)
+        return Image.open(guide_p).convert("RGBA"), Image.open(comp_p).convert("RGBA")
+
+    def unleaned(self) -> Image.Image:
+        """The base composite before the lean shear. Restyles and armor are edits of this
+        (the editor 'fixes' a sheared body), then get the same shear."""
+        self.base_composite()
+        return Image.open(WORK / "base_unleaned.png").convert("RGBA")
+
+    def leaned(self, layer: Image.Image) -> Image.Image:
+        return lean(layer, self.r.get("base_rider_lean", 0))
+
+    def near_rider(self, layer: Image.Image) -> Image.Image:
+        """Drop pixels further than 3 px from the base rider (stray bits the edit changed)."""
+        m = dilate(alpha_mask(self.base_rider()), 3)
+        out = layer.copy()
+        px = out.load()
+        for y in range(out.height):
+            for x in range(out.width):
+                if not m[y][x]:
+                    px[x, y] = (0, 0, 0, 0)
+        return out
+
+    def base_rider(self) -> Image.Image:
+        """The canonical rider layer (lance band included), for hand extents and wing tests."""
+        guide, comp = self.base_composite()
+        return keep_major(clean(diff_layer(guide, comp)))
 
     def pose(self, stand: Image.Image, it: dict, key: str) -> Image.Image:
         """One air pose as an edit of the stand frame. Must stay a side profile: front views
@@ -363,7 +506,17 @@ class Gen:
             print(f"  wings not removed ({n} px changed), retrying")
         raise SystemExit(f"mount/{it['id']}: could not remove the wings; tweak remove_wings")
 
-    def wing_pose(self, winged: Image.Image, body: Image.Image, it: dict, key: str) -> Image.Image:
+    def rider_mask(self, saddle: list[int]) -> list[list[bool]]:
+        return alpha_mask(shift(self.base_rider(), saddle[0], saddle[1]))
+
+    def cover(self, front: Image.Image, saddle: list[int]) -> float:
+        rm = self.rider_mask(saddle)
+        fm = alpha_mask(front)
+        n = max(1, sum(v for row in rm for v in row))
+        return sum(1 for y in range(len(rm)) for x in range(len(rm[0])) if rm[y][x] and fm[y][x]) / n
+
+    def wing_pose(self, winged: Image.Image, body: Image.Image, it: dict, key: str,
+                  saddle: list[int] | None = None) -> Image.Image:
         """Wings layer for an air pose: an edit of the winged stand frame that may only move
         the wings. Rejected when it erases part of the body (the mount turned or moved) or
         when the 'wings' include the head (the edit redrew the head somewhere else)."""
@@ -392,24 +545,34 @@ class Gen:
         print(f"  {key}: no clean pose; using the closest one (score {best_bad:.2f})")
         return best if best is not None else self.wings(body, winged)
 
-    def frames_for(self, winged: Image.Image, body: Image.Image, it: dict) -> dict[str, Image.Image]:
-        return {"body.png": body, "wings_stand.png": self.wings(body, winged),
-                "wings_flap.png": self.wing_pose(winged, body, it, "flap"),
-                "wings_glide.png": self.wing_pose(winged, body, it, "glide")}
+    def save_wings(self, d: Path, key: str, wings: Image.Image, saddle: list[int]) -> None:
+        # The whole wing frame draws in front of the rider and lance, raised wings included
+        # (user decision: covering the rider during a wing beat is fine).
+        wings.save(d / f"wings_{key}.png")
+        print(f"  wings_{key}: covers {self.cover(wings, saddle):.0%} of the rider")
 
-    def redo_pose(self, key: str) -> None:
-        """Regenerate one pose of existing mounts, keeping stand.png (and so every rider,
-        chest and helmet alignment) unchanged."""
+    def poses(self, keys=("stand", "flap", "glide"), force: bool = False) -> None:
+        """Wing frames, made after the riders so a pose can be checked against the rider:
+        the near wing must not hide it. The body (and every alignment) is unchanged."""
         for it in self.r["mount"]:
             if self.only and self.only not in ("mount", f"mount/{it['id']}"):
                 continue
             d = OUT / "mount" / it["id"]
-            if not (WORK / f"winged_{it['id']}.png").exists() or not (d / "body.png").exists():
+            if not (WORK / f"winged_{it['id']}.png").exists() or not (d / "item.json").exists():
                 continue
-            print(f"mount/{it['id']} {key}")
+            meta = json.loads((d / "item.json").read_text())
+            saddle = meta.get("saddle_offset", [0, 0])
             winged = Image.open(WORK / f"winged_{it['id']}.png").convert("RGBA")
             body = Image.open(d / "body.png").convert("RGBA")
-            self.wing_pose(winged, body, it, key).save(d / f"wings_{key}.png")
+            for key in keys:
+                if (d / f"wings_{key}.png").exists() and not (force or self.force):
+                    continue
+                print(f"mount/{it['id']} {key}")
+                w = self.wings(body, winged) if key == "stand" else self.wing_pose(winged, body, it, key, saddle)
+                self.save_wings(d, key, w, saddle)
+
+    def redo_pose(self, key: str) -> None:
+        self.poses((key,), force=True)
 
     def mounts(self) -> None:
         for it in self.r["mount"]:
@@ -425,32 +588,36 @@ class Gen:
                 (WORK / "base_composite.png").unlink(missing_ok=True)
                 saddle = [0, 0]
             else:
-                base_body, base_comp = self.base_composite()
-                ref_rider = diff_layer(base_body, base_comp)
-                cal = edit(body, self.r["base_rider_desc"], CAL_SEED)
+                ref_rider = self.base_rider()
+                g = guide_lance(body)
+                cal = edit(g, self.r["base_rider_desc"], self.r.get("base_rider_seed", CAL_SEED))
                 cal.save(WORK / f"calib_{it['id']}.png")
-                saddle = list(best_offset(ref_rider, diff_layer(body, cal)))
+                cal_rider = lean(keep_major(clean(diff_layer(g, cal))), self.r.get("base_rider_lean", 0))
+                saddle = list(best_offset(ref_rider, cal_rider))
                 print(f"  saddle_offset {saddle}")
-            imgs = self.frames_for(winged, body, it)
-            self.save_item("mount", it["id"], {"name": it["name"], "saddle_offset": saddle, "recipe": it}, imgs)
+            for f in d_old(it["id"]):
+                f.unlink()  # stale wing frames: poses() remakes them against the new rider
+            self.save_item("mount", it["id"], {"name": it["name"], "saddle_offset": saddle, "recipe": it}, {"body.png": body})
 
     def riders(self) -> None:
         for it in self.r["rider"]:
             if not self.want("rider", it["id"]):
                 continue
             print(f"rider/{it['id']}")
-            body, comp = self.base_composite()
-            ref = keep_major(clean(diff_layer(body, comp)))
+            body, comp = self.base_composite()  # body = mount + guide lance
+            ref = self.base_rider()
+            ext = rider_extent(ref)
             if it.get("canonical"):
                 layer, head = ref, [0, 0]
             else:
                 layer, best = None, -1.0
                 for attempt in range(4):
-                    c2 = edit(comp, it["desc"], it["seed"] + attempt * 100)
-                    dx, dy = best_offset(c2, comp, radius=6)
+                    src = self.unleaned()
+                    c2 = edit(src, it["desc"], it["seed"] + attempt * 100)
+                    dx, dy = best_offset(c2, src, radius=6)
                     c2 = shift(c2, dx, dy)
                     c2.save(WORK / f"rider_{it['id']}_{attempt}.png")
-                    cand = keep_major(clean(diff_layer(body, c2)))
+                    cand = self.leaned(keep_major(clean(diff_layer(body, c2))))
                     iou = alpha_iou(ref, cand)
                     print(f"  silhouette overlap with the base body {iou:.2f}")
                     if iou > best:
@@ -458,25 +625,66 @@ class Gen:
                     if iou >= MIN_RIDER_IOU:
                         break
                 head = [0, 0]  # same body by construction
+            main, hand = split_hand(layer, ext)
             self.save_item("rider", it["id"], {"name": it["name"], "head_offset": head, "recipe": it},
-                           {"rider.png": layer})
+                           {"rider.png": main, "hand.png": hand})
 
     def gear(self, slot: str) -> None:
         for it in self.r[slot]:
             if not self.want(slot, it["id"]):
                 continue
             print(f"{slot}/{it['id']}")
-            _, comp = self.base_composite()
+            comp = self.unleaned()
             layer = None
             for attempt in range(3):
                 after = edit(comp, it["desc"], it["seed"] + attempt * 100)
+                dx, dy = best_offset(after, comp, radius=6)
+                after = shift(after, dx, dy)
                 after.save(WORK / f"{slot}_{it['id']}_{attempt}.png")
-                layer = diff_layer(comp, after)
+                region = dilate(alpha_mask(keep_major(clean(diff_layer(self.base_composite()[0], comp)))), 1)
+                layer = self.near_rider(self.leaned(solid_piece(comp, after, region)))
                 n = sum(1 for v in layer.split()[3].tobytes() if v > 8)
                 if n >= 25:
                     break
                 print(f"  only {n} px changed, retrying")
-            self.save_item(slot, it["id"], {"name": it["name"], "recipe": it}, {f"{slot}.png": layer})
+            main, hand = split_hand(layer, rider_extent(self.base_rider()))
+            self.save_item(slot, it["id"], {"name": it["name"], "recipe": it}, {f"{slot}.png": main, f"{slot}_hand.png": hand})
+
+    def fit_riders(self) -> None:
+        """Restyled riders are trimmed to the shared body wherever armor goes: in each row,
+        inside the x span any chest or helmet covers, pixels outside the base rider are
+        removed. Otherwise a slightly wider tunic pokes out from under every chest piece
+        (red pixels at the Squire's back). Hair outside the armor's span is kept."""
+        base = dilate(alpha_mask(self.base_rider()), 0)
+        span: dict[int, list[int]] = {}
+        for slot in ("chest", "helmet"):
+            for it in self.r[slot]:
+                for f in (f"{slot}.png", f"{slot}_hand.png"):
+                    p = OUT / slot / it["id"] / f
+                    if not p.exists():
+                        continue
+                    m = alpha_mask(Image.open(p).convert("RGBA"))
+                    for y, row in enumerate(m):
+                        xs = [x for x, v in enumerate(row) if v]
+                        if xs:
+                            lo, hi = span.get(y, [10**6, -1])
+                            span[y] = [min(lo, xs[0] - 1), max(hi, xs[-1] + 1)]
+        for it in self.r["rider"]:
+            d = OUT / "rider" / it["id"]
+            if it.get("canonical") or not (d / "rider.png").exists():
+                continue
+            for f in ("rider.png", "hand.png"):
+                im = Image.open(d / f).convert("RGBA")
+                px = im.load()
+                n = 0
+                for y, (lo, hi) in span.items():
+                    for x in range(max(0, lo), min(im.width, hi + 1)):
+                        if px[x, y][3] > 8 and not base[y][x]:
+                            px[x, y] = (0, 0, 0, 0)
+                            n += 1
+                im.save(d / f)
+                if n:
+                    print(f"  rider/{it['id']} {f}: trimmed {n} px to the shared body under armor")
 
     def lances(self) -> None:
         for it in self.r["lance"]:
@@ -577,8 +785,10 @@ class Gen:
     def run(self) -> None:
         self.mounts()
         self.riders()
+        self.poses()
         self.gear("chest")
         self.gear("helmet")
+        self.fit_riders()
         self.lances()
         for s in ("trail", "bounce", "hit", "death"):
             self.effects(s)
@@ -601,10 +811,11 @@ def compose_rider(mount: str, rider: str, chest: str | None, helmet: str | None,
     rj = json.loads((OUT / "rider" / rider / "item.json").read_text())
     sx, sy = mj["saddle_offset"]
     hx, hy = rj["head_offset"]
-    c.alpha_composite(load(OUT / "mount" / mount / "body.png"), (ox, 0))
-    behind = frame in mj.get("wings_behind", ["flap"])
-    if behind:
-        c.alpha_composite(load(OUT / "mount" / mount / f"wings_{frame}.png"), (ox, 0))
+    def put(p: Path, at: tuple[int, int]) -> None:
+        im = load(p)
+        if im is not None:
+            c.alpha_composite(im, at)
+    put(OUT / "mount" / mount / "body.png", (ox, 0))
     c.alpha_composite(load(OUT / "rider" / rider / "rider.png"), (ox + sx, sy))
     if chest:
         c.alpha_composite(load(OUT / "chest" / chest / "chest.png"), (ox + sx + hx, sy + hy))
@@ -613,11 +824,12 @@ def compose_rider(mount: str, rider: str, chest: str | None, helmet: str | None,
     if lance:
         lj = json.loads((OUT / "lance" / lance / "item.json").read_text())
         li = load(OUT / "lance" / lance / "lance.png")
-        # sim tip: x = hw + 6 game px from centre, y = lance_tip_offset_y (-4 game px)
-        tip_art = (ox + CANVAS // 2 + LANCE_TIP_GAME[0] * ART_PER_GAME, CANVAS // 2 + LANCE_TIP_GAME[1] * ART_PER_GAME)
-        c.alpha_composite(li, (tip_art[0] - lj["tip"][0], round(tip_art[1]) - lj["tip"][1]))
-    if not behind:
-        c.alpha_composite(load(OUT / "mount" / mount / f"wings_{frame}.png"), (ox, 0))  # wings in front
+        # sim tip: x = hw + LANCE_REACH game px from centre, y = lance_tip_offset_y
+        c.alpha_composite(li, (ox + LANCE_TIP_ART[0] - lj["tip"][0], LANCE_TIP_ART[1] - lj["tip"][1]))
+    put(OUT / "rider" / rider / "hand.png", (ox + sx, sy))
+    if chest:
+        put(OUT / "chest" / chest / "chest_hand.png", (ox + sx + hx, sy + hy))
+    put(OUT / "mount" / mount / f"wings_{frame}.png", (ox, 0))  # wings in front
     return c
 
 
@@ -705,35 +917,6 @@ SLOT_FILES = {"mount": ["body.png", "wings_stand.png", "wings_flap.png", "wings_
               "ground": ["ground.png"], "platform": ["platform.png"]}
 
 
-def set_wing_order() -> None:
-    """Wings go in front of the rider (user decision) unless a frame would hide the rider:
-    each mount's item.json gets "wings_behind", the frames that cover more than
-    MAX_WING_COVER of the base rider (at that mount's saddle offset). RiderView reads it."""
-    comp_p = WORK / "base_composite.png"
-    mounts = OUT / "mount"
-    if not comp_p.exists() or not mounts.exists():
-        return
-    recipes = json.loads(RECIPES.read_text())
-    canon = next(m["id"] for m in recipes["mount"] if m.get("canonical"))
-    rider = keep_major(clean(diff_layer(load(mounts / canon / "body.png"), load(comp_p))))
-    for d in sorted(mounts.iterdir()):
-        if not (d / "item.json").exists():
-            continue
-        meta = json.loads((d / "item.json").read_text())
-        sx, sy = meta.get("saddle_offset", [0, 0])
-        rm = alpha_mask(shift(rider, sx, sy))
-        n_r = max(1, sum(v for row in rm for v in row))
-        behind = []
-        for fr in ("stand", "flap", "glide"):
-            wm = alpha_mask(load(d / f"wings_{fr}.png"))
-            cover = sum(1 for y in range(len(wm)) for x in range(len(wm[0])) if wm[y][x] and rm[y][x]) / n_r
-            if cover > MAX_WING_COVER:
-                behind.append(fr)
-            print(f"  {d.name} wings_{fr}: covers {cover:.0%} of the rider" + (" -> behind" if cover > MAX_WING_COVER else ""))
-        meta["wings_behind"] = behind
-        (d / "item.json").write_text(json.dumps(meta, indent=2) + "\n")
-
-
 def write_catalog() -> Path:
     """art/cosmetics/catalog.json: what the game loads (no directory listing needed in exports).
     Items keep recipe order, so the canonical/default item of each slot comes first."""
@@ -773,7 +956,6 @@ def main() -> None:
         if before is not None:
             after = pl.balance()["subscription"]["generations"]
             print(f"generations used: {before - after:.1f}  (remaining {after:.1f})")
-    set_wing_order()
     print("catalog:", write_catalog())
     print("contact sheet:", contact_sheet())
 

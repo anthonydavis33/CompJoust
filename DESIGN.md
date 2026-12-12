@@ -50,7 +50,7 @@ Living record of every decision and tunable. Update it in the same commit as the
   - Full-width ground top at y=328.
   - Lava surface at y=336.
   - Three one-way ledges, mirror-symmetric: (40–180, y240), (460–600, y240), (250–390, y140).
-- **Rider:** 32×32 px box centred on (x, y). It grew 20 → 24 in the cosmetics pass, 24 → 28 after playtesting and 28 → 32 in the art pass; the user asked for it a little bigger each time. The lance tip is about 5.3 px above centre (scaled with the box), so comparing lance heights is the same as comparing rider heights. The visual lance extends 6 px beyond the box, but only the box collides.
+- **Rider:** 32×32 px box centred on (x, y). It grew 20 → 24 in the cosmetics pass, 24 → 28 after playtesting and 28 → 32 in the art pass; the user asked for it a little bigger each time. The lance tip is 8.5 px above centre, at the seated rider's waist (it was 5.3 px, at saddle height, which made generated riders hunch down to grip it). Every rider has the same offset, so comparing lance heights is the same as comparing rider heights; the offset only moves the back-hit window. The visual lance reaches 9 px beyond the box (`RiderView.LANCE_REACH`, was 6: the user wanted the lance further forward), but only the box collides.
 - **Back hits** (`back_hits` = 1, user decision): if both riders face the same way when their boxes touch, the one behind is riding lance-first into the other's back and wins, whatever the heights, as long as its lance tip is level with the front rider's body (within ±`rider_h`/2 of its centre).
   - If the lance would pass over or under the body, height decides as usual. Replay 2026-12-09_20-21-56 showed why: the player dashed over the bot, ended 6 px ahead and a full body above, and lost to a "back hit" from a lance 23 px under their feet.
   - Face-to-face or back-to-back contact is decided by lance height, and within `equal_height_threshold` (4 px) it's a bounce. Invulnerability still turns any hit into a bounce. The debug overlay shows "BACK HIT" when a contact would count as one.
@@ -100,7 +100,7 @@ Living record of every decision and tunable. Update it in the same commit as the
 | Key | Value | Meaning |
 |---|---|---|
 | rider_w / rider_h | 8192 / 8192 | 32×32 px hitbox (28 before the 2026-12-11 art pass) |
-| lance_tip_offset_y | −1366 | tip ≈ 5.3 px above centre (scaled with the box) |
+| lance_tip_offset_y | −2176 | tip 8.5 px above centre: the seated rider's waist |
 | gravity | 38 | 0.15 px/tick² |
 | flap_impulse_y | 512 | 2.0 px/tick up per flap |
 | flap_push_x | 128 | 0.5 px/tick per flap |
@@ -195,7 +195,11 @@ Everything visible about a rider or the arena is a swappable cosmetic. Cosmetics
 - **Per player:** mount, rider, chest armor, helmet, lance, plus movement trail, dash trail, bounce, hit and death effects.
 - **Arena:** background, ground, platforms. Arena slots are a single shared selection, not per player. For online play this will need a rule; host's choice is the default idea.
 
-**Loadouts** are saved to `user://loadout.cfg` from main menu → **Cosmetics**. By default P2 gets the second variant of every slot, so the two players look different out of the box.
+**Loadouts** are saved to `user://loadout.cfg` from main menu → **Profile**. By default P2 gets the second variant of every slot, so the two players look different out of the box.
+
+**Profile preview stage** (`RiderShowcase`): your rider flies over the selected arena background and platform with its movement trail, and cycles through dash, hit, bounce, landing and death. A button plays each on demand, another switches armor (full, helmet only, none), and a caption names the item drawing what's on screen. It uses the game's own drawing code (`TrailView.draw_ribbon` / `draw_dash_ribbon`, `Cosmetics.draw_fx`, `RiderView`), so it shows exactly what opponents see.
+
+**Look-alike opponent:** each player always keeps their own skins, mirror matches included. When your opponent (bot or online) has the same mount and rider as you, it gets a red 1 px outline on your screen (`Game.enemy_outlined`, `RiderView.outline`). This replaced swapping the opponent to other skins in online mirror matches, which hid what they had chosen. Not used in local 2-player or replays.
 
 ### Art scale
 
@@ -208,13 +212,17 @@ Everything visible about a rider or the arena is a swappable cosmetic. Cosmetics
 
 ### Layering and fairness
 
-- **Draw order:** mount body → rider → chest (lives ≥ 3) → helmet (lives ≥ 2) → lance → **mount wings** → pennant. Armor and helmet remain the life display.
-- **Wings in front** (user decision): mounts are generated with wings folded low along the flank, then edited "remove the wings"; `body.png` is the result and the difference is the wings layer. Wings drawn in front of the rider and lance read better than wings behind. Folded wings must sit low, below the rider's torso, or they hide the rider.
+- **Draw order:** mount body → rider → chest (lives ≥ 3) → helmet (lives ≥ 2) → lance → **hand on the lance** (rider `hand.png`, then the chest's `chest_hand.png`) → **mount wings** → pennant. Armor and helmet remain the life display.
+- **Wings in front** (user decision): mounts are generated with wings folded low along the flank, then edited "remove the wings"; `body.png` is the result and the difference is the wings layer. Wings drawn in front of the rider and lance read better than wings behind. Every wing frame draws in front, raised wings included (user: covering the rider during a wing beat is fine). Folded (standing) wings must sit low, below the rider's torso.
 - **Wing frames:** `wings_stand` when grounded, `wings_flap` for 8 ticks after a flap, `wings_glide` otherwise. The body is one frame; air poses are edits that only move the wings.
   - Every frame is a side profile. Facing switches by an instant left/right flip, with no turn or rotation frames (user decision).
-- **One shared rider body** (user decision): the base rider (arm bent, forearm level at the side, hand at the waist, as if holding a couched lance) is the only pose. Other riders are restyles of it (hair, clothes, skin), accepted only if their silhouette overlaps the base body by ≥ 80%, so every chest and helmet fits every rider. The old Squire had a different body with the arm held straight out; that pose is not allowed.
+- **Rider pose** (user decision): an aggressive jousting stance, leaning forward with a **straight back** (not rounded), head up, the near hand gripping the lance at the waist with the lance tucked under the arm.
+  - The base rider is generated as an edit of the mount with a guide lance drawn exactly where `RiderView` pins every lance, so the hand lands on the real lance line. The hand pixels on the shaft are split into `hand.png` and drawn over whichever lance skin is equipped; chests do the same with `chest_hand.png` (gauntlets).
+  - The image editor won't lean a rider without hunching him, and prompting "like a board" drew a board. The lean is a pixel shear instead: rows above the lance line shift forward 1 px per 3 rows (`base_rider_lean` in recipes.json), which keeps the back straight by construction. Seed 104 was chosen from 12 candidates.
+  - Riders, armor and helmets must not change the mount; prompts that say "charging" make the horse gallop.
+- **One shared rider body** (user decision): the base rider is the only pose. Other riders are restyles of it (hair, clothes, skin), accepted only if their silhouette overlaps the base body by ≥ 80%, so every chest and helmet fits every rider. The old Squire had a different body with the arm held straight out; that pose is not allowed.
 - **Hitbox:** comes only from `SimTunables`; sprites are never used for collision.
-- **Lance:** every lance item stores its tip pixel. `RiderView` pins that pixel to the sim lance tip: x = facing·(hw+6), y = `lance_tip_offset_y`. Any lance skin shows the true contact height.
+- **Lance:** every lance item stores its tip pixel. `RiderView` pins that pixel to the sim lance tip: x = facing·(hw + `LANCE_REACH`), y = `lance_tip_offset_y`. Any lance skin shows the true contact height.
 - **Pennant:** a pennant in the player's colour (P1 blue, P2 orange) hangs from every lance. Players stay distinguishable even with identical loadouts. It's procedural, not a cosmetic.
 - **State tints:** red for 12 ticks after a hit, grey when out of lives, and the existing invulnerability blink.
 

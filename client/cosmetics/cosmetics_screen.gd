@@ -18,6 +18,7 @@ var _tick := 0
 var _time := 0.0
 var _bg_thumb: TextureRect
 var _show_lives := 3
+var _showcase: RiderShowcase  ## single-player screens (Profile): the big preview stage
 
 
 func _ready() -> void:
@@ -28,6 +29,8 @@ func _ready() -> void:
 	add_child(cols)
 	for p in players:
 		cols.add_child(_player_column(p))
+	if players.size() == 1:
+		cols.add_child(_showcase_column(players[0]))
 	var arena_col := _arena_column()
 	cols.add_child(arena_col)
 	# Buttons live under the arena column: the player columns use the full height.
@@ -37,14 +40,10 @@ func _ready() -> void:
 	var bottom := VBoxContainer.new()
 	bottom.add_theme_constant_override("separation", 6)
 	arena_col.add_child(bottom)
-	var armor := Button.new()
-	armor.text = "Preview: full armor"
-	armor.add_theme_font_size_override("font_size", 9)
-	armor.custom_minimum_size = Vector2(0, 24)
-	armor.pressed.connect(func() -> void:
-		_show_lives = 3 if _show_lives == 1 else _show_lives - 1
-		armor.text = ["", "Preview: no armor", "Preview: helmet only", "Preview: full armor"][_show_lives])
-	bottom.add_child(armor)
+	if _showcase == null:  # single-player screens have it with the preview buttons
+		var armor := _armor_button("Preview: ")
+		armor.custom_minimum_size = Vector2(0, 24)
+		bottom.add_child(armor)
 	for eb in extra_buttons:
 		var x := Button.new()
 		x.text = eb[0]
@@ -73,6 +72,10 @@ func _player_column(p: int) -> Control:
 	title.add_theme_color_override("font_color", RiderView.COLORS[p])
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	col.add_child(title)
+	if players.size() == 1:  # the showcase column is the preview
+		for slot in Cosmetics.RIDER_SLOTS:
+			col.add_child(_slot_row(p, slot))
+		return col
 	# Preview: a RiderView scaled up inside a fixed-size box.
 	var box := Control.new()
 	box.custom_minimum_size = Vector2(170, 78)
@@ -92,6 +95,63 @@ func _player_column(p: int) -> Control:
 	for slot in Cosmetics.RIDER_SLOTS:
 		col.add_child(_slot_row(p, slot))
 	return col
+
+
+## Big preview: the rider flies around with its trail and plays its effects; a button per
+## effect plays it on demand.
+func _showcase_column(p: int) -> Control:
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 2)
+	var title := Label.new()
+	title.text = "Preview"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	col.add_child(title)
+	var frame := PanelContainer.new()
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.13, 0.13, 0.2)
+	sb.set_corner_radius_all(4)
+	frame.add_theme_stylebox_override("panel", sb)
+	col.add_child(frame)
+	_showcase = RiderShowcase.new()
+	_showcase.player = p
+	_showcase.tunables = tunables
+	_showcase.custom_minimum_size = Vector2(200, 132)
+	frame.add_child(_showcase)
+	var cap := Label.new()
+	cap.add_theme_font_size_override("font_size", 9)
+	cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	col.add_child(cap)
+	_showcase.caption = cap
+	var grid := GridContainer.new()
+	grid.columns = 3
+	grid.add_theme_constant_override("h_separation", 3)
+	grid.add_theme_constant_override("v_separation", 3)
+	col.add_child(grid)
+	for a in RiderShowcase.ACTIONS:
+		var b := Button.new()
+		b.text = RiderShowcase.LABELS[a]
+		b.custom_minimum_size = Vector2(64, 20)
+		b.add_theme_font_size_override("font_size", 9)
+		b.focus_mode = Control.FOCUS_NONE
+		b.pressed.connect(_showcase.play.bind(a))
+		grid.add_child(b)
+	var armor := _armor_button("")
+	armor.custom_minimum_size = Vector2(64, 20)
+	armor.focus_mode = Control.FOCUS_NONE
+	grid.add_child(armor)
+	return col
+
+
+## Cycles the previewed armor: full -> helmet only -> none (what the life display shows).
+func _armor_button(prefix: String) -> Button:
+	var names := ["", "No armor", "Helmet only", "Full armor"]
+	var b := Button.new()
+	b.text = prefix + names[_show_lives]
+	b.add_theme_font_size_override("font_size", 9)
+	b.pressed.connect(func() -> void:
+		_show_lives = 3 if _show_lives == 1 else _show_lives - 1
+		b.text = prefix + names[_show_lives])
+	return b
 
 
 func _arena_column() -> Control:
@@ -154,6 +214,8 @@ func _refresh_thumb() -> void:
 func _process(delta: float) -> void:
 	_time += delta
 	_tick += 1
+	if _showcase != null:
+		_showcase.show_lives = _show_lives
 	var pose: String = CYCLE[int(_time / 0.6) % CYCLE.size()]
 	for i in _previews.size():
 		var r := _states[i]

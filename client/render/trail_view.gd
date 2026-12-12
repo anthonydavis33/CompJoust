@@ -74,7 +74,12 @@ func _path(p: int, now: int) -> PackedVector2Array:
 
 
 func _draw_ribbon(p: int, now: int) -> void:
-	var pts := _path(p, now)
+	draw_ribbon(self, _path(p, now), Cosmetics.item(p, "trail"), now, p)
+
+
+## Draw a movement-trail ribbon along `pts` (head first) with trail item `it`. Static so the
+## Profile preview draws exactly what the game draws.
+static func draw_ribbon(ci: CanvasItem, pts: PackedVector2Array, it: Dictionary, now: int, p: int) -> void:
 	var n := pts.size()
 	if n < 3:
 		return
@@ -83,7 +88,6 @@ func _draw_ribbon(p: int, now: int) -> void:
 	var vis := clampf(recent / RIBBON_FULL_SPEED, 0.0, 1.0)
 	if vis <= 0.02:
 		return
-	var it := Cosmetics.item(p, "trail")
 	var rb: Dictionary = it.get("ribbon", DEFAULT_RIBBON)
 	var outer := Color.from_string(rb.get("outer", "#ffffff"), Color.WHITE)
 	var core := Color.from_string(rb.get("core", "#ffffff"), Color.WHITE)
@@ -97,8 +101,8 @@ func _draw_ribbon(p: int, now: int) -> void:
 		normals.append(nrm)
 		var u := float(i) / (n - 1)
 		widths.append(RIBBON_W * pow(1.0 - u, 0.8))
-	_strip(pts, normals, widths, 1.0, outer, 0.6 * vis)
-	_strip(pts, normals, widths, 0.4, core, 0.95 * vis)
+	_strip(ci, pts, normals, widths, 1.0, outer, 0.6 * vis)
+	_strip(ci, pts, normals, widths, 0.4, core, 0.95 * vis)
 	if style == "wind":
 		for side in [-1.0, 1.0]:
 			var line := PackedVector2Array()
@@ -106,7 +110,7 @@ func _draw_ribbon(p: int, now: int) -> void:
 				var wave := sin(i * 0.9 + now * 0.35 + side) * 1.2
 				line.append(pts[i] + normals[i] * side * (widths[i] + 2.5 + wave))
 			if line.size() > 1:
-				draw_polyline(line, Color(1, 1, 1, 0.55 * vis), 1.0)
+				ci.draw_polyline(line, Color(1, 1, 1, 0.55 * vis), 1.0)
 	elif style == "sparkle":
 		for k in 7:
 			var u := fposmod(FxView.hash01(p * 31 + k * 7) + now * 0.025, 1.0)
@@ -117,12 +121,12 @@ func _draw_ribbon(p: int, now: int) -> void:
 			var tw := 0.5 + 0.5 * sin(now * 0.4 + k * 2.1)
 			var r := (1.0 + 2.2 * tw) * (1.0 - u * 0.6)
 			var c := Color(core.lerp(Color.WHITE, 0.5), (0.5 + 0.5 * tw) * vis * (1.0 - u))
-			draw_line(at - Vector2(r, 0), at + Vector2(r, 0), c, 1.0)
-			draw_line(at - Vector2(0, r), at + Vector2(0, r), c, 1.0)
+			ci.draw_line(at - Vector2(r, 0), at + Vector2(r, 0), c, 1.0)
+			ci.draw_line(at - Vector2(0, r), at + Vector2(0, r), c, 1.0)
 
 
 ## A strip of quads along the path; `wk` scales the widths. Alpha fades toward the tail.
-func _strip(pts: PackedVector2Array, normals: PackedVector2Array, widths: PackedFloat32Array,
+static func _strip(ci: CanvasItem, pts: PackedVector2Array, normals: PackedVector2Array, widths: PackedFloat32Array,
 		wk: float, col: Color, alpha: float) -> void:
 	var n := pts.size()
 	for i in n - 1:
@@ -130,7 +134,7 @@ func _strip(pts: PackedVector2Array, normals: PackedVector2Array, widths: Packed
 		var a1 := alpha * (1.0 - float(i + 1) / (n - 1))
 		var o0 := normals[i] * widths[i] * wk
 		var o1 := normals[i + 1] * widths[i + 1] * wk
-		draw_primitive(PackedVector2Array([pts[i] + o0, pts[i + 1] + o1, pts[i + 1] - o1, pts[i] - o0]),
+		ci.draw_primitive(PackedVector2Array([pts[i] + o0, pts[i + 1] + o1, pts[i + 1] - o1, pts[i] - o0]),
 			PackedColorArray([Color(col, a0), Color(col, a1), Color(col, a1), Color(col, a0)]),
 			PackedVector2Array())
 
@@ -153,18 +157,7 @@ func _draw_dash(p: int, r: RiderState, now: int) -> void:
 	var dir := float(r.dash_dir if r.dash_dir != 0 else r.facing)
 	# Ribbon length = distance actually travelled since the dash began (wrap-safe sum).
 	var length := minf(_travelled_since(p, r.ev_dash), DASH_MAX_LEN) * (0.4 + 0.6 * fade)
-	if length > 2.0:
-		var rib := Cosmetics.tex(it, "ribbon.png")
-		var head := pos - Vector2(dir * 4.0, 0)
-		if rib != null:
-			var h := rib.get_height() * Cosmetics.FX_SCALE
-			# Ribbon art points right (bright head on the right); mirror for left dashes.
-			draw_set_transform(head, 0.0, Vector2(dir, 1.0))
-			draw_texture_rect(rib, Rect2(-length, -h * 0.5, length, h), false, Color(1, 1, 1, 0.9 * fade))
-			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-		else:
-			draw_line(head, head - Vector2(dir * length, 0), Color(tint, 0.5 * fade), 6.0)
-			draw_line(head, head - Vector2(dir * length, 0), Color(1, 1, 1, 0.8 * fade), 2.0)
+	draw_dash_ribbon(self, it, pos, dir, length, fade)
 	# Afterimages at the rider's recent positions.
 	var view: RiderView = arena.rider_view(p) if arena != null else null
 	if view == null:
@@ -175,6 +168,24 @@ func _draw_dash(p: int, r: RiderState, now: int) -> void:
 			continue
 		var al := (0.5 - 0.12 * g) * fade
 		view.draw_ghost(self, at, Color(tint.r, tint.g, tint.b, al))
+
+
+## Dash ribbon of dash item `it` ending at the rider at `pos`, `length` px long behind it.
+static func draw_dash_ribbon(ci: CanvasItem, it: Dictionary, pos: Vector2, dir: float, length: float, fade: float) -> void:
+	if length <= 2.0:
+		return
+	var tint := Color.from_string(it.get("tint", "#ffffff"), Color.WHITE)
+	var rib := Cosmetics.tex(it, "ribbon.png")
+	var head := pos - Vector2(dir * 4.0, 0)
+	if rib != null:
+		var h := rib.get_height() * Cosmetics.FX_SCALE
+		# Ribbon art points right (bright head on the right); mirror for left dashes.
+		ci.draw_set_transform(head, 0.0, Vector2(dir, 1.0))
+		ci.draw_texture_rect(rib, Rect2(-length, -h * 0.5, length, h), false, Color(1, 1, 1, 0.9 * fade))
+		ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	else:
+		ci.draw_line(head, head - Vector2(dir * length, 0), Color(tint, 0.5 * fade), 6.0)
+		ci.draw_line(head, head - Vector2(dir * length, 0), Color(1, 1, 1, 0.8 * fade), 2.0)
 
 
 func _travelled_since(p: int, start_tick: int) -> float:

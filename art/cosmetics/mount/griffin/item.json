@@ -2,7 +2,7 @@
   "name": "Griffin",
   "saddle_offset": [
     0,
-    2
+    5
   ],
   "recipe": {
     "id": "griffin",
@@ -10,10 +10,6 @@
     "seed": 202,
     "desc": "griffin mount: the head of an eagle with a hooked yellow beak and white-gold neck feathers, front legs with eagle talons, the hindquarters and tail of a golden lion, golden-brown feathered wings folded down flat against its sides below the saddle, an empty red leather saddle on its back, standing",
     "flap": "raise both wings high up above the back in a strong upward wing beat; keep the body, head, legs, tail and saddle exactly the same and in place, same side view facing right",
-    "glide": "spread both wings out straight backward behind the body, level with the saddle, in a gliding pose; keep the body, head, legs, tail and saddle exactly the same and in place, same side view facing right"
-  },
-  "wings_behind": [
-    "flap",
-    "glide"
-  ]
+    "glide": "spread both wings out straight backward along the lower body, low under the saddle at belly height, stretched toward the tail, in a gliding pose; keep the body, head, legs, tail and saddle exactly the same and in place, same side view facing right"
+  }
 }
