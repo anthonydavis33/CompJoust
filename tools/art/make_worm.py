@@ -8,7 +8,7 @@ r = json.load(open(g.RECIPES, encoding="utf-8"))
 rec = [m for m in r["mount"] if m["id"] == "void_worm"][0]
 gen = g.Gen(r, True, "mount/void_worm", False)  # force, only, dry
 body = g.load(g.WORK / "worm_grin_701.png")
-dash = g.load(g.WORK / "worm_half_685.png")
+dash = g.load(g.WORK / "worm_wide_801.png")  # 685 edited to a gaping maw (user: open wider, like seed 601)
 dx, dy = g.best_offset(dash, body, radius=6)
 dash = g.shift(dash, dx, dy)
 d = g.OUT / "mount" / "void_worm"

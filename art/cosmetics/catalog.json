@@ -76,9 +76,9 @@
      0,
      0,
      0,
-     -1,
-     -2,
-     -1,
+     0,
+     0,
+     0,
      0
     ],
     "premium": true,
@@ -970,6 +970,57 @@
     "procedural": "bone_hand",
     "id": "bone_hand",
     "dir": "res://art/cosmetics/death/bone_hand/"
+   }
+  ],
+  "victory": [
+   {
+    "name": "Sun Rays",
+    "procedural": "rays",
+    "id": "rays",
+    "dir": "res://art/cosmetics/victory/rays/"
+   },
+   {
+    "name": "Ball Lightning",
+    "premium": true,
+    "procedural": "ball_lightning",
+    "id": "ball_lightning",
+    "dir": "res://art/cosmetics/victory/ball_lightning/"
+   },
+   {
+    "name": "Summoning Circle",
+    "premium": true,
+    "procedural": "necro",
+    "id": "summoning",
+    "dir": "res://art/cosmetics/victory/summoning/"
+   },
+   {
+    "name": "Galaxy",
+    "premium": true,
+    "procedural": "galaxy",
+    "id": "galaxy",
+    "dir": "res://art/cosmetics/victory/galaxy/"
+   }
+  ],
+  "confetti": [
+   {
+    "name": "Confetti",
+    "procedural": "classic",
+    "id": "classic",
+    "dir": "res://art/cosmetics/confetti/classic/"
+   },
+   {
+    "name": "Ritual Bones",
+    "premium": true,
+    "procedural": "bones",
+    "id": "ritual_bones",
+    "dir": "res://art/cosmetics/confetti/ritual_bones/"
+   },
+   {
+    "name": "Falling Stars",
+    "premium": true,
+    "procedural": "stars",
+    "id": "falling_stars",
+    "dir": "res://art/cosmetics/confetti/falling_stars/"
    }
   ],
   "background": [

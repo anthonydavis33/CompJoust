@@ -94,7 +94,7 @@ func _draw_victory(font: Font) -> void:
 		return
 	var w := VictoryView.winner(s)
 	var col: Color = COLORS[w] if w >= 0 else Color(0.9, 0.9, 0.9)
-	_draw_confetti(bt, col)
+	VictoryFx.draw_confetti(self, Cosmetics.item(w, "confetti") if w >= 0 else {}, bt, col, Vector2(640, 360))
 	var text := "DRAW" if w < 0 else "%s WINS!" % game.player_name(w).to_upper()
 	# Slam in: big and transparent -> normal size with a little overshoot.
 	var k := clampf(bt / 10.0, 0.0, 1.0)
@@ -114,22 +114,6 @@ func _draw_victory(font: Font) -> void:
 		var x := lerpf(-width * 0.6, width * 0.6, sweep)
 		draw_colored_polygon(PackedVector2Array([Vector2(x - 6, -size * 0.6), Vector2(x + 4, -size * 0.6),
 			Vector2(x - 4, size * 0.45), Vector2(x - 14, size * 0.45)]), Color(1, 1, 1, 0.45))
-	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-
-
-func _draw_confetti(bt: float, col: Color) -> void:
-	var palette := [col, Color(1, 0.85, 0.3), Color(1, 1, 1), col.lightened(0.4)]
-	for i in 70:
-		var r1 := FxView.hash01(i * 37 + 1)
-		var r2 := FxView.hash01(i * 53 + 7)
-		var r3 := FxView.hash01(i * 71 + 13)
-		var y := -10.0 - r2 * 120.0 + bt * (0.9 + 0.9 * r3)
-		if y > 370.0 or y < -12.0:
-			continue
-		var x := r1 * 640.0 + sin(bt * (0.05 + 0.05 * r2) + i) * 10.0
-		draw_set_transform(Vector2(x, y), bt * (0.08 + 0.1 * r3) * (1.0 if i % 2 == 0 else -1.0),
-			Vector2(1.0, absf(sin(bt * 0.15 + i))) )
-		draw_rect(Rect2(-1.5, -2.5, 3, 5), palette[i % palette.size()])
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 

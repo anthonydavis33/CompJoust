@@ -8,11 +8,12 @@ extends Control
 
 const STEP := 1.0 / 60.0
 const SCALE := 1.5  ## screen px per game px inside the stage
-const ACTIONS := ["dash", "hit", "bounce", "land", "death"]
+const ACTIONS := ["dash", "hit", "bounce", "land", "death", "win"]
 const LABELS := {"fly": "Flying", "dash": "Dash", "hit": "Hit", "bounce": "Bounce", "land": "Landing",
-	"death": "Death"}
-const SLOT_FOR := {"fly": "trail", "dash": "dash", "hit": "hit", "bounce": "bounce", "death": "death"}
-const AUTO := ["fly", "dash", "fly", "hit", "fly", "bounce", "land", "fly", "death"]
+	"death": "Death", "win": "Win"}
+const SLOT_FOR := {"fly": "trail", "dash": "dash", "hit": "hit", "bounce": "bounce", "death": "death", "win": "victory"}
+const AUTO := ["fly", "dash", "fly", "hit", "fly", "bounce", "land", "fly", "death", "win"]
+const WIN_TICKS := 240  ## glide to centre, then hover with the win aura and confetti
 const FLY_TICKS := 100
 const FLY_SPEED := 1.1  ## game px / tick
 const DASH_SPEED := 3.6
@@ -179,6 +180,12 @@ func _step() -> void:
 				if _t > 200 or _land_wait():
 					_vy = -2.2
 					_next()
+		"win":
+			# As at the end of a match: the winner hovers mid-stage, aura behind, confetti over.
+			_r.vx = 0
+			_pos = _pos.lerp(Vector2(_w() * 0.5, _h() * 0.45 + sin(_t * 0.1) * 2.5), 0.08)
+			if _t >= WIN_TICKS:
+				_next()
 		"death":
 			# A short stagger, then the death effect where the rider was (pivot at its base,
 			# as on the lava surface in a match).
@@ -258,6 +265,10 @@ func _draw_back() -> void:
 	if tex != null:
 		var sy: float = plat.get("surface_y", 0)
 		_back.draw_texture(tex, Vector2(_w() * 0.5 - tex.get_width() * 0.5, _ground_y() - sy))
+	if _action == "win":
+		var k := clampf(_t / 30.0, 0.0, 1.0)
+		VictoryFx.draw_aura(_back, Cosmetics.item(player, "victory"), _pos, _t, 1.0 - pow(1.0 - k, 3.0),
+			RiderView.COLORS[player])
 	if _dead:
 		return
 	var pts := PackedVector2Array([_pos])
@@ -287,6 +298,9 @@ func _draw_back() -> void:
 
 
 func _draw_front() -> void:
+	if _action == "win" and _t > 20:
+		VictoryFx.draw_confetti(_front, Cosmetics.item(player, "confetti"), _t - 20, RiderView.COLORS[player],
+			Vector2(_w(), _h()))
 	for name in _ev:
 		var e: Array = _ev[name]
 		var age: int = _tick - int(e[0])

@@ -7,7 +7,10 @@ extends InputSource
 
 const SUB := SimConst.SUB
 ## Per level: [think interval ticks, dash chance 1-in-N, aim jitter px]
-const LEVELS := [[12, 6, 20], [7, 3, 12], [3, 2, 6]]
+## Level 3 is "aggressive" (poll_aggressive): for playtesting, it hunts nonstop. Levels 0-2
+## are used by the golden replays in tests/determinism_suite.gd: changing them changes goldens.
+const LEVELS := [[12, 6, 20], [7, 3, 12], [3, 2, 6], [2, 1, 4]]
+const AGGRESSIVE := 3
 
 var level := 1
 var rng := 1
@@ -35,6 +38,8 @@ func poll(s: MatchState, t: SimTunables, idx: int) -> int:
 	var op := s.riders[1 - idx]
 	if me.lives <= 0:
 		return SimInput.NONE
+	if level == AGGRESSIVE:
+		return _poll_aggressive(s, t, me, op)
 	var dx := SimConst.wrap_delta(op.x - me.x)
 	var toward := signi(dx) if dx != 0 else me.facing
 
@@ -66,5 +71,31 @@ func poll(s: MatchState, t: SimTunables, idx: int) -> int:
 
 	var dash_chance: int = cfg[1]
 	if above and me.dash_cd == 0 and absi(dx) < 90 * SUB and absi(op.y - me.y) < 18 * SUB and _rand(dash_chance) == 0:
+		input |= SimInput.dash(toward)
+	return input
+
+
+## Never regroups: always climbs to just above the opponent, charges straight at them and
+## dashes the moment they are in reach at a winning height. Only backs off horizontally
+## when it is underneath at close range, to get the height back.
+func _poll_aggressive(s: MatchState, t: SimTunables, me: RiderState, op: RiderState) -> int:
+	var dx := SimConst.wrap_delta(op.x - me.x)
+	var toward := signi(dx) if dx != 0 else me.facing
+	var floor_y := s.ground_top - 30 * SUB
+	if SimStep.hand_active(s, t) or s.phase == MatchState.Phase.SINKING:
+		floor_y = s.lava_y - t.hand_zone - 24 * SUB
+	var target_y := clampi(op.y - (12 + _rand(5)) * SUB, 46 * SUB, maxi(46 * SUB, floor_y))
+	var above := me.y < op.y - 4 * SUB
+	var hdir := toward
+	if not above and absi(dx) < 50 * SUB:
+		hdir = -toward  # underneath and close: peel off to climb over them
+	var input := SimInput.NONE
+	var need_lift := me.y > target_y or me.vy > 1 * SUB
+	if me.y < 42 * SUB and me.vy < 0:
+		need_lift = false
+	if need_lift or me.vx * hdir < 384:
+		input |= SimInput.flap(hdir)
+	if me.dash_cd == 0 and absi(dx) < 150 * SUB and (above or absi(op.y - me.y) < 8 * SUB) \
+			and absi(op.y - me.y) < 30 * SUB:
 		input |= SimInput.dash(toward)
 	return input

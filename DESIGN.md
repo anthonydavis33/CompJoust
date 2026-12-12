@@ -177,7 +177,8 @@ On Android:
 `BotInputSource` reads state like a player and emits inputs, which are recorded in replays.
 
 - **Strategy:** stays above the opponent, approaches when higher and retreats when lower. It avoids the ceiling and the hand zone, and dashes when it is slightly above and close.
-- **Levels:** easy, normal and hard, which change its reaction interval and dash eagerness.
+- **Levels:** easy, normal and hard, which change its reaction interval and dash eagerness. The golden replays in `tests/determinism_suite.gd` use these three, so changing them changes the goldens.
+- **Aggressive** (level 3, user direction 2026-12-12: "these bots need to be more aggressive for testing"): never regroups, climbs to just above the opponent, charges straight at them and dashes as soon as they are within 150 px at a winning height; it only peels away when it is underneath at close range. It is the default in the menu and for `--autostart` while playtesting. Two of them finish a match in seconds.
 
 ## Rendering
 
@@ -206,7 +207,10 @@ Everything visible about a rider or the arena is a swappable cosmetic. Cosmetics
 - Trails: Void Trail (a tapering black tear that reveals a starfield fixed in world space), Bone Trail (a bone drops out the back every 7 ticks, tumbles and fades over the normal trail length).
 - Hits: Iaido Slash (the screen dims for an instant and one straight cut crosses the whole screen through the hit point at a random angle, then splits and fades), Backblast (an explosion behind the loser, on the side away from the attacker: flash, fireball, flame jets, sparks, smoke). Both are pinned where the hit happened and play while the loser is knocked back, instead of a burst out of the lance tip (user idea).
 - Bounce: Boing Spring (a coil spring pops out of the contact and shoves the rider off, then wobbles), Parry Cut (like the Iaido Slash but one clean vertical cut between the riders; along the ceiling for a ceiling bounce).
-- Mount: Void Worm (legless, eyeless, a toothy grin; it slithers instead of galloping. The AI animator drew it walking on little legs (it treats any saddled mount as a walker), so its run frames are built in `tools/art/make_worm.py` from its own sprite: a wave travels down the body, strongest at the tail and still from the saddle forward, so the grin and the rider never move; `dash_frame` shows its mouth thrown wide open while dashing; void starfield shader).
+- Win Aura (new `victory` slot, behind the winner at the end of a match; default Sun Rays, the original rays): Ball Lightning (a crackling orb with arcs snapping out), Summoning Circle (a green ritual circle with a turning star and rune ticks, souls rising), Galaxy (a spiral galaxy turning behind the winner).
+- Confetti (new `confetti` slot, falling over the whole screen; default paper confetti in the winner's colour): Ritual Bones (tumbling bones, jade and gold glyph tokens, marigold petals, for the Aztec/necromancy theme), Falling Stars (twinkling stars with short tails, for the void theme).
+- Both are drawn by `VictoryFx`, in the game (VictoryView, Hud) and in the Profile preview's "Win" action. A draw uses the default confetti.
+- Mount: Void Worm (legless, eyeless, a toothy grin; it slithers instead of galloping. The AI animator drew it walking on little legs (it treats any saddled mount as a walker), so its run frames are built in `tools/art/make_worm.py` from its own sprite: a wave travels down the body, strongest at the tail and still from the saddle forward, so the grin and the rider never move; `dash_frame` shows a gaping maw while dashing (user: open as wide as candidate 601, in the worm's own style); void starfield shader).
 - Death: Grave Grip. A torn hole rips open in the background, a giant bone hand reaches out, closes around the rider, pulls back through, and the rip seals (~1.2 s).
 - Moving shaders are `CosmeticShaders`; procedural effects are `PremiumFx`, shared by the game and the Profile preview. Sprites a procedural effect needs (bone hand, bone) are generated from the recipe's `"art"` map into the item folder.
 
@@ -286,8 +290,8 @@ Effects are PixelLab VFX spritesheets with per-frame durations and a pivot. Each
 |---|---|
 | 0–40 | light screen flash; the loser rises out of the lava and blinks white/red, faster and faster |
 | 40 | the loser shatters: every visible layer (mount, rider, armor, lance) breaks into chunks; big flash, starburst, screen shake; the loser's own death cosmetic plays there (instead of at the lava) |
-| 30–80 | camera eases to 2× zoom on the winner, who hovers with light rays (gold + player colour) behind them |
-| 60 | "P1 WINS!" slams in with a shine sweep and confetti; end sound |
+| 30–80 | camera eases to 2× zoom on the winner, who hovers with their Win Aura behind them (default: light rays, gold + player colour) |
+| 60 | "P1 WINS!" slams in with a shine sweep and the winner's Confetti; end sound |
 | 160 | results panel, placed below the winner |
 
 A draw shatters both riders with no zoom. Tunables are constants at the top of `client/render/victory_view.gd`.

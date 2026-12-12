@@ -18,11 +18,12 @@ const CANVAS := 128  ## rider-layer canvas size in art px; its centre is the hit
 ## for the old rider scale; this keeps their size relative to the 32 px rider unchanged.
 const FX_SCALE := 32.0 / 48.0
 
-const RIDER_SLOTS := ["mount", "wings", "rider", "chest", "helmet", "lance", "trail", "dash", "bounce", "hit", "death"]
+const RIDER_SLOTS := ["mount", "wings", "rider", "chest", "helmet", "lance", "trail", "dash", "bounce", "hit", "death", "victory", "confetti"]
 const ARENA_SLOTS := ["background", "ground", "platform"]
 const SLOT_LABELS := {
 	"mount": "Mount", "wings": "Wings", "rider": "Rider", "chest": "Chest", "helmet": "Helmet", "lance": "Lance",
 	"trail": "Move Trail", "dash": "Dash Trail", "bounce": "Bounce FX", "hit": "Hit FX", "death": "Death FX",
+	"victory": "Win Aura", "confetti": "Confetti",
 	"background": "Background", "ground": "Ground", "platform": "Platforms",
 }
 

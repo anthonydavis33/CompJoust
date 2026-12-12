@@ -996,7 +996,7 @@ def contact_sheet() -> Path:
 
 SLOT_FILES = {"mount": ["body.png"], "wings": ["fold.png", "up.png", "mid.png", "down.png"], "rider": ["rider.png"], "chest": ["chest.png"],
               "helmet": ["helmet.png"], "lance": ["lance.png"], "trail": ["sheet.png"], "dash": ["ribbon.png"], "bounce": ["sheet.png"],
-              "hit": ["sheet.png"], "death": ["sheet.png"], "background": ["background.png"],
+              "hit": ["sheet.png"], "death": ["sheet.png"], "victory": [], "confetti": [], "background": ["background.png"],
               "ground": ["ground.png"], "platform": ["platform.png"]}
 
 

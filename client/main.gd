@@ -5,7 +5,7 @@ const AUTOTEST_TRIGGER := "user://autotest"
 const TEST_REPORT_PATH := "user://determinism_report.txt"
 
 var tunables: SimTunables
-var bot_level := 1
+var bot_level := 3  ## aggressive while playtesting; see BotInputSource.AGGRESSIVE
 
 var _screen: Node = null
 var _ui: CanvasLayer
@@ -146,7 +146,7 @@ func show_main_menu() -> void:
 	var watch := _button(row, "Watch Bot vs Bot", func() -> void: start_game("botbot"))
 	watch.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var lvl := OptionButton.new()
-	for n in ["Bot: easy", "Bot: normal", "Bot: hard"]:
+	for n in ["Bot: easy", "Bot: normal", "Bot: hard", "Bot: aggressive"]:
 		lvl.add_item(n)
 	lvl.selected = bot_level
 	lvl.item_selected.connect(func(i: int) -> void: bot_level = i)

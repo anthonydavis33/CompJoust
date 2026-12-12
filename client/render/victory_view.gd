@@ -105,19 +105,8 @@ func _draw_rays(t: float) -> void:
 	if w < 0:
 		return
 	var k := ease_out(t, ZOOM_START, ZOOM_TICKS)
-	if k < 0.05:  # tiny rays are degenerate triangles: Godot refuses to triangulate them
-		return
 	var at := game.render_pos(w) + Vector2(0, bob(t))
-	var col: Color = RiderView.COLORS[w]
-	var rot := t * 0.012
-	for i in 12:
-		var a0 := rot + TAU * i / 12.0
-		var a1 := a0 + TAU / 34.0
-		var r := 46.0 * k
-		var c := Color(1, 0.85, 0.35, 0.13 * k) if i % 2 == 0 else Color(col, 0.10 * k)
-		draw_colored_polygon(PackedVector2Array([at, at + Vector2(cos(a0), sin(a0)) * r,
-			at + Vector2(cos(a1), sin(a1)) * r]), c)
-	draw_circle(at, 18.0 * k, Color(1, 0.9, 0.5, 0.10 * k))
+	VictoryFx.draw_aura(self, Cosmetics.item(w, "victory"), at, t, k, RiderView.COLORS[w])
 
 
 ## Winner's hover offset (y) during the zoom.

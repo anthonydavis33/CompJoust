@@ -467,5 +467,49 @@
       "seed": 404,
       "add": "add one large glowing blue and violet butterfly wing with black vein patterns and white spots on the near side of the horse's back, attached just behind the saddle, folded down flat along its side below the saddle. Keep the horse exactly the same and in place, same side view facing right."
     }
+  ],
+  "victory": [
+    {
+      "id": "rays",
+      "name": "Sun Rays",
+      "procedural": "rays"
+    },
+    {
+      "id": "ball_lightning",
+      "name": "Ball Lightning",
+      "premium": true,
+      "procedural": "ball_lightning"
+    },
+    {
+      "id": "summoning",
+      "name": "Summoning Circle",
+      "premium": true,
+      "procedural": "necro"
+    },
+    {
+      "id": "galaxy",
+      "name": "Galaxy",
+      "premium": true,
+      "procedural": "galaxy"
+    }
+  ],
+  "confetti": [
+    {
+      "id": "classic",
+      "name": "Confetti",
+      "procedural": "classic"
+    },
+    {
+      "id": "ritual_bones",
+      "name": "Ritual Bones",
+      "premium": true,
+      "procedural": "bones"
+    },
+    {
+      "id": "falling_stars",
+      "name": "Falling Stars",
+      "premium": true,
+      "procedural": "stars"
+    }
   ]
 }
