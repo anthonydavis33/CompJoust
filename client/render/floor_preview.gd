@@ -21,10 +21,15 @@ func _draw() -> void:
 	for st in stages:
 		var feet := Vector2(st[0], Y - 34.0)
 		var base := Vector2(st[0] + st[1] * 26.0, Y + 4.0)
-		DeathFloor.draw_arm(self, base, base.lerp(feet, 0.2 + 0.8 * st[2]) if not st[3] else feet, false, st[2])
+		if st[3]:
+			var hp := DeathFloor.hold_points(Vector2(st[0], Y - 50.0), 32.0, st[1], Y)
+			DeathFloor.draw_arm(self, hp[2], hp[1], false, 1.0, false)
+		else:
+			DeathFloor.draw_arm(self, base, base.lerp(feet, 0.2 + 0.8 * st[2]), false, st[2])
 	DeathFloor.draw_floor(self, Y, _time, 640, 360)
 	DeathFloor.draw_zone_line(self, Y - 40.0, 640)
 	for st in stages:
 		DeathFloor.draw_ripples(self, st[0] + st[1] * 26.0, Y, st[2])
 		draw_rect(Rect2(st[0] - 12, Y - 66, 24, 32), Color(0.5, 0.6, 0.9, 0.5))  # rider stand-in
-	DeathFloor.draw_fist(self, Vector2(530, Y - 44), 1)
+	var hp := DeathFloor.hold_points(Vector2(530, Y - 50), 32.0, 1, Y)
+	DeathFloor.draw_fist(self, hp[0], hp[1])

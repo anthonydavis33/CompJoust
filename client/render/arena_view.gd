@@ -232,7 +232,7 @@ func _draw_arms(s: MatchState, t: SimTunables, lava_y: float, hands_on: bool) ->
 			var pos := game.render_pos(p)
 			var feet := pos + Vector2(0, t.rider_h * PX * 0.5)
 			var base := _hand_base(r, pos, lava_y)
-			var tip := feet + Vector2(0, 2)
+			var tip: Vector2 = DeathFloor.hold_points(pos, t.rider_h * PX, r.grab_side, lava_y)[1]
 			var f := 1.0
 			if mode == ARM_REACH:
 				f = clampf(float(r.hand_timer) / maxf(1.0, t.hand_delay), 0.0, 1.0)
