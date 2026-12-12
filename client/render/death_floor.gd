@@ -47,7 +47,8 @@ const BACK := 1  ## nothing behind the rider at the moment (kept for themes that
 ## shows between the fingers. Drawn for a grip from the left, mirrored for one from the right.
 const GRIP_ANCHOR := Vector2(78, 71)  ## the pillar's middle in the grip art = the rider's centre
 const GRIP_EXIT := Vector2(15, 127)  ## where the art's forearm leaves the bottom edge
-const GRIP_SCALE := 0.55  ## the 43 px pillar becomes 24 px: the fingers grip the mount's body
+const GRIP_SCALE := 0.47  ## the 43 px pillar becomes 20 px: the fingers grip the mount's body
+const GRIP_FOREARM := Vector2(-13, 15)  ## the art's forearm, from the wrist down to its cut edge
 
 
 ## The hand's limb from `base` (under the floor surface) to the wrist at `tip`, the hand on
@@ -80,12 +81,14 @@ static func draw_limb(ci: CanvasItem, base: Vector2, tip: Vector2, fold: int, f:
 
 
 ## Where the holding hand goes for a rider at `pos`: [rider centre, wrist (where the grip
-## art's forearm meets the arm, low on the arm's side), base (where it leaves the floor)].
+## art's forearm meets the arm, low on the arm's side), base (where the arm leaves the floor:
+## straight on along the art's forearm, so the wrist doesn't bend)].
 static func hold_points(pos: Vector2, _rider_h_px: float, side: int, lava_y: float) -> Array:
-	var base := Vector2(pos.x + side * 26.0, lava_y + 4.0)
 	var sx := GRIP_SCALE * (1.0 if side < 0 else -1.0)
 	var wrist := pos + Vector2((GRIP_EXIT.x - GRIP_ANCHOR.x) * sx, (GRIP_EXIT.y - GRIP_ANCHOR.y) * GRIP_SCALE)
-	return [pos, wrist, base]
+	var down := Vector2(GRIP_FOREARM.x * signf(sx), GRIP_FOREARM.y).normalized()
+	var t := maxf(4.0, (lava_y + 4.0 - wrist.y) / down.y)
+	return [pos, wrist, wrist + down * t]
 
 
 ## The open hand art, its wrist (bottom edge, centred at 48% of its width) on the tip.

@@ -259,7 +259,9 @@ func _update_arms(s: MatchState, t: SimTunables) -> void:
 				f = clampf(float(r.hand_timer) / maxf(1.0, t.hand_delay), 0.0, 1.0)
 				tip = base.lerp(feet, 0.2 + 0.8 * f)
 			else:
-				tip = DeathFloor.hold_points(pos, t.rider_h * PX, r.grab_side, lava_y)[1]
+				var hp := DeathFloor.hold_points(pos, t.rider_h * PX, r.grab_side, lava_y)
+				tip = hp[1]
+				base = hp[2]  # in line with the grip art's forearm
 				fold = clampi(1 + (s.tick - r.ev_grab) / FOLD_TICKS, 1, 3)
 			if prev == ARM_NONE or prev == ARM_SINK:
 				_splashes.append([Vector2(base.x, lava_y), (feet - base).normalized(), s.tick, s.tick * 7 + p, true])
