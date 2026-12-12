@@ -1,6 +1,6 @@
 class_name ArenaView
 extends Node2D
-## Draws the arena (background, ledges, ground, lava, troll hands) and owns the
+## Draws the arena (background, ledges, ground, death floor and hands via DeathFloor) and owns the
 ## rider views and effects. Read-only view of game.state.
 
 const W := 640.0
@@ -10,10 +10,6 @@ const COL_BG := Color(0.06, 0.06, 0.12)
 const COL_LEDGE := Color(0.46, 0.38, 0.30)
 const COL_LEDGE_TOP := Color(0.70, 0.60, 0.45)
 const COL_GROUND := Color(0.36, 0.30, 0.24)
-const COL_LAVA := Color(0.95, 0.32, 0.05)
-const COL_LAVA_HI := Color(1.0, 0.75, 0.2)
-const COL_HAND := Color(0.30, 0.42, 0.22)
-const COL_HAND_WARN := Color(0.85, 0.15, 0.1)
 ## Readability rule: cosmetic backgrounds are always drawn dimmed so riders pop.
 const BG_DIM := Color(0.45, 0.45, 0.52)
 
@@ -164,16 +160,8 @@ func _draw() -> void:
 			draw_rect(Rect2(x0, top * PX, x1 - x0, SimConst.LEDGE_THICKNESS * PX), COL_LEDGE)
 			draw_rect(Rect2(x0, top * PX, x1 - x0, 1), COL_LEDGE_TOP)
 
-	# Lava with a gentle surface wobble (visual only; the sim surface is flat).
-	var pts := PackedVector2Array()
-	pts.append(Vector2(0, H))
-	var x := 0.0
-	while x <= W:
-		pts.append(Vector2(x, lava_y + sin(x * 0.08 + _time * 3.0) * 1.2))
-		x += 8.0
-	pts.append(Vector2(W, H))
-	draw_colored_polygon(pts, COL_LAVA)
-	draw_polyline(pts.slice(1, pts.size() - 1), COL_LAVA_HI, 1.0)
+	# The death floor (lava, or the background's own theme), then the ground above it.
+	DeathFloor.draw_floor(self, lava_y, _time, W, H)
 
 	# Ground slab: only the part above the lava is drawn, so it visibly sinks in.
 	var gt := s.ground_top * PX
@@ -194,16 +182,9 @@ func _draw() -> void:
 			draw_rect(Rect2(0, gt, W, 1), COL_LEDGE_TOP)
 
 	if SimStep.hand_active(s, t):
-		_draw_zone_line(lava_y - t.hand_zone * PX)
+		DeathFloor.draw_zone_line(self, lava_y - t.hand_zone * PX, W)
 		for p in 2:
 			_draw_hand_for(s, t, p, lava_y)
-
-
-func _draw_zone_line(y: float) -> void:
-	var x := 0.0
-	while x < W:
-		draw_line(Vector2(x, y), Vector2(x + 6, y), Color(1, 0.2, 0.1, 0.45), 1.0)
-		x += 12.0
 
 
 func _draw_hand_for(s: MatchState, t: SimTunables, p: int, lava_y: float) -> void:
@@ -213,22 +194,9 @@ func _draw_hand_for(s: MatchState, t: SimTunables, p: int, lava_y: float) -> voi
 	if r.ev_grab >= 0 and grab_age < 40:
 		# Grab animation: a big closed fist rising then sinking at the grab spot.
 		var k := 1.0 - absf(grab_age - 12.0) / 28.0
-		_draw_hand(r.death_x * PX, lava_y, 20.0 + 50.0 * maxf(k, 0.0), true, COL_HAND_WARN)
+		DeathFloor.draw_hand(self, r.death_x * PX, lava_y, 20.0 + 50.0 * maxf(k, 0.0), true, 1.0)
 		return
 	if r.lives <= 0 or r.hand_timer <= 0 or game.is_over():
 		return
 	var f := clampf(float(r.hand_timer) / maxf(1.0, t.hand_delay), 0.0, 1.0)
-	var col := COL_HAND.lerp(COL_HAND_WARN, f)
-	_draw_hand(game.render_pos(p).x, lava_y, 6.0 + f * (t.hand_zone * PX - 6.0), false, col)
-
-
-func _draw_hand(cx: float, base_y: float, height: float, closed: bool, col: Color) -> void:
-	var top := base_y - height
-	draw_rect(Rect2(cx - 7, top + 6, 14, height - 6), col)  # arm/palm
-	if closed:
-		draw_rect(Rect2(cx - 9, top, 18, 10), col.lightened(0.15))
-		return
-	for i in 4:
-		var fx0 := cx - 7 + i * 4.0
-		draw_rect(Rect2(fx0, top, 2.5, 8), col.lightened(0.15))  # fingers
-	draw_rect(Rect2(cx + 7, top + 6, 3, 6), col.lightened(0.15))  # thumb
+	DeathFloor.draw_hand(self, game.render_pos(p).x, lava_y, 6.0 + f * (t.hand_zone * PX - 6.0), false, f)

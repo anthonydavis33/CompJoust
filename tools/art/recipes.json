@@ -342,7 +342,8 @@
       ],
       "post": {
         "saturation": 0.6
-      }
+      },
+      "floor": "bones"
     },
     {
       "id": "deep_space",

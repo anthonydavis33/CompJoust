@@ -82,6 +82,15 @@ func _ready() -> void:
 			if OS.get_cmdline_user_args().has("--overlay"):
 				(_screen as Game).overlay.visible = true
 			return
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--floorpreview="):  # dev: review a background's death floor and hand
+			Cosmetics.ensure_loaded()
+			Cosmetics.arena["background"] = arg.get_slice("=", 1)
+			_clear()
+			var fp := FloorPreview.new()
+			add_child(fp)
+			_screen = fp
+			return
 	if OS.get_cmdline_user_args().has("--cosmetics"):
 		show_cosmetics()
 		return
