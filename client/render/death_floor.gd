@@ -39,51 +39,52 @@ static func draw_floor(ci: CanvasItem, y: float, time: float, w: float, h: float
 
 
 ## The hand is drawn in two layers around the rider it reaches for:
-const FRONT := 0  ## arm, palm, fingers wrapped across the front, the wrist wrap
-const BACK := 1  ## fingertips and thumb curled round behind the rider
-## Closing frames 0 (open: the hand art) .. 3 (closed). From frame 1 the hand is drawn as
-## jointed bones in the art's style: side-on to the rider, palm against them, fingers bending
-## from pointing up to wrapping across the front, tips curling round behind (user reference:
-## a skeleton hand gripping a candle).
-const FOLD_CURL := [0.0, 0.4, 0.75, 1.0]
-const FOLD_SCALE := [1.0, 1.12, 1.24, 1.3]  ## the hand lunges onto the rider as it closes
-## Phalanx lengths (px at scale 1), index to little finger, and the metacarpal length.
-const FINGER_LEN := [[9.0, 6.0, 4.5], [10.0, 7.0, 5.0], [9.0, 6.0, 4.5], [7.0, 5.0, 4.0]]
-const PALM_LEN := 12.0
+const FRONT := 0  ## arm and hand, in front of the rider
+const BACK := 1  ## nothing behind the rider at the moment (kept for themes that need it)
+## Closing frames 0 (open: hand_open.png) .. 3 (closed). Frames 1..3 are PixelLab art
+## (tools/art/make_grip.py, user reference: a skeleton hand gripping a candle from the side):
+## grip_0..2.png, 128 px, the hand gripping a stand-in pillar that was keyed out, so the rider
+## shows between the fingers. Drawn for a grip from the left, mirrored for one from the right.
+const GRIP_ANCHOR := Vector2(78, 71)  ## the pillar's middle in the grip art = the rider's centre
+const GRIP_EXIT := Vector2(15, 127)  ## where the art's forearm leaves the bottom edge
+const GRIP_SCALE := 0.55  ## the 43 px pillar becomes 24 px: the fingers grip the mount's body
 
 
 ## The hand's limb from `base` (under the floor surface) to the wrist at `tip`, the hand on
-## the wrist leaning along the arm. `fold`: closing frame 0 (open) .. 3 (closed round a
+## the wrist. `fold`: closing frame 0 (open, leaning along the arm) .. 3 (closed round the
 ## rider). `f` 0..1: how close it is to grabbing (warning glow). `layer`: FRONT or BACK.
-## `side`: which side of the rider the arm is on (-1 left, +1 right); the fingers wrap the
-## other way. The FRONT layer must be clipped at the surface (HandFrontView does).
+## `side`: which side of the rider the arm is on (-1 left, +1 right).
+## The FRONT layer must be clipped at the surface (HandFrontView does).
 static func draw_limb(ci: CanvasItem, base: Vector2, tip: Vector2, fold: int, f: float, layer: int, side := 1) -> void:
 	var dv := tip - base
-	if dv.length() < 1.0:
+	if dv.length() < 1.0 or layer != FRONT:
 		return
 	fold = clampi(fold, 0, 3)
 	var ang := atan2(dv.x, -dv.y)  # 0 = straight up
 	if kind() == "bones":
 		var tint := Color(1, 1, 1).lerp(Color(0.9, 1.0, 0.88), f)  # the same faint glow on hand and arm
-		var sc: float = FOLD_SCALE[fold]
-		if layer == FRONT:
-			_arm_bones(ci, base, tip, tint)
-		if fold == 0:
-			if layer == FRONT:
-				_open_hand(ci, tip, ang, tint)
+		_arm_bones(ci, base, tip, tint)
+		var tex := _grip_tex(fold - 1) if fold > 0 else null
+		if tex != null:
+			# The grip art, placed by its forearm's exit point on the arm's end (the tip).
+			var sx := GRIP_SCALE * (1.0 if side < 0 else -1.0)
+			var centre := tip - Vector2((GRIP_EXIT.x - GRIP_ANCHOR.x) * sx, (GRIP_EXIT.y - GRIP_ANCHOR.y) * GRIP_SCALE)
+			ci.draw_set_transform(centre, 0.0, Vector2(sx, GRIP_SCALE))
+			ci.draw_texture(tex, -GRIP_ANCHOR, Color(1, 1, 1).lerp(tint, 0.5))  # art shows the glow strongly
+			ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 		else:
-			_grip_hand(ci, tip, dv.normalized(), Vector2(-side, 0), FOLD_CURL[fold], sc, tint, layer)
-		if layer == FRONT:
-			_wrist_rag(ci, tip, dv.normalized(), 12.0 * sc, 5)
-	elif layer == FRONT:
+			_open_hand(ci, tip, ang, tint)
+		_wrist_rag(ci, tip, dv.normalized(), 12.0, 5)
+	else:
 		_troll_arm(ci, base, tip, ang, fold >= 2, COL_HAND.lerp(COL_HAND_WARN, f), true)
 
 
-## Where the holding hand goes for a rider at `pos`: [rider centre, wrist (below the rider
-## on the arm's side: the hand rises up that side, side-on), base (where it leaves the floor)].
-static func hold_points(pos: Vector2, rider_h_px: float, side: int, lava_y: float) -> Array:
+## Where the holding hand goes for a rider at `pos`: [rider centre, wrist (where the grip
+## art's forearm meets the arm, low on the arm's side), base (where it leaves the floor)].
+static func hold_points(pos: Vector2, _rider_h_px: float, side: int, lava_y: float) -> Array:
 	var base := Vector2(pos.x + side * 26.0, lava_y + 4.0)
-	var wrist := pos + Vector2(side * rider_h_px * 0.36, rider_h_px * 0.62)
+	var sx := GRIP_SCALE * (1.0 if side < 0 else -1.0)
+	var wrist := pos + Vector2((GRIP_EXIT.x - GRIP_ANCHOR.x) * sx, (GRIP_EXIT.y - GRIP_ANCHOR.y) * GRIP_SCALE)
 	return [pos, wrist, base]
 
 
@@ -97,66 +98,11 @@ static func _open_hand(ci: CanvasItem, tip: Vector2, ang: float, tint: Color) ->
 	ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
-## The gripping hand as bones: `d` up the arm, `across` the way the fingers wrap, `c` 0..1
-## how far they have curled, `sc` its size.
-static func _grip_hand(ci: CanvasItem, wrist: Vector2, d: Vector2, across: Vector2, c: float, sc: float, tint: Color, layer: int) -> void:
-	var n := d.orthogonal()
-	var a := n if n.dot(across) >= 0.0 else -n
-	var segs: Array = []  # [from, to, width] for this layer
-	var front := layer == FRONT
-	var w := 1.7 * sc  # about the art's finger width
-	tint = Color(1, 1, 1).lerp(tint, 0.5)  # flat fills show the glow more than the art does
-	# Wrist bones and a thumb tucked round behind the rider.
-	if front:
-		for k in 3:
-			segs.append([wrist + d * (1.5 + k * 1.2) * sc - a * (1.5 - k * 1.5) * sc, wrist + d * (2.5 + k * 1.2) * sc - a * (1.5 - k * 1.5) * sc, w * 1.2])
-	elif c > 0.3:
-		var t0 := wrist + d * 4.0 * sc + a * 1.0 * sc
-		var t1 := t0 + (d * 0.55 + a * 0.83) * 8.0 * sc
-		segs.append([t0, t1, w])
-		segs.append([t1, t1 + (d * 0.1 + a * 0.99) * 6.0 * sc, w])
-	for i in 4:
-		# Knuckles: a row across the hand when open, stacked up its side when closed.
-		var ku := lerpf(PALM_LEN, PALM_LEN - 5.0 + (3 - i) * 5.0, c) * sc  # gaps: the rider shows between
-		var kv := lerpf((i - 1.5) * 4.2, -2.0 + i * 0.6, c) * sc
-		var k := wrist + d * ku + a * kv
-		if front:
-			segs.append([wrist + d * 3.0 * sc + a * kv * 0.4, k, w])  # metacarpal
-		var th := lerpf(0.0, deg_to_rad(58.0 + i * 5.0), c)  # rising across the rider, like the reference
-		var bend := lerpf(deg_to_rad(8.0), deg_to_rad(34.0), c)  # then curling down round them
-		var p := k
-		var lens: Array = FINGER_LEN[i]
-		for j in 3:
-			var dir := d * cos(th) + a * sin(th)
-			var q: Vector2 = p + dir * float(lens[j]) * sc
-			# The fingertips go round behind the rider once the grip is closing.
-			var behind := j == 2 and c >= 0.7
-			if behind != front:
-				segs.append([p, q, w * (1.0 - 0.18 * j)])  # tapering to the tip
-			p = q
-			th += bend
-	_bones(ci, segs, tint)
-
-
-## Bone segments in the hand art's style: black outline (all first, so they merge), cream
-## fill, a shaded edge and knobbly joints.
-static func _bones(ci: CanvasItem, segs: Array, tint: Color) -> void:
-	for sg in segs:
-		var wd: float = sg[2]
-		ci.draw_line(sg[0], sg[1], ART_OUTLINE, wd + 1.6)
-		ci.draw_circle(sg[0], wd * 0.5 + 1.1, ART_OUTLINE)
-		ci.draw_circle(sg[1], wd * 0.5 + 1.1, ART_OUTLINE)
-	for sg in segs:
-		var wd: float = sg[2]
-		var u := ((sg[1] as Vector2) - (sg[0] as Vector2)).normalized()
-		# Pulled in at both ends so the outline shows as a dark line at every joint.
-		var p0: Vector2 = sg[0] + u * 0.8
-		var p1: Vector2 = sg[1] - u * 0.8
-		var nn := u.orthogonal()
-		ci.draw_line(p0, p1, ART_BONE * tint, wd * 0.7)  # slim shaft
-		ci.draw_circle(p0, wd * 0.5 + 0.2, ART_BONE * tint)  # knobbly ends
-		ci.draw_circle(p1, wd * 0.5 + 0.2, ART_BONE * tint)
-		ci.draw_line(p0 + nn * wd * 0.25, p1 + nn * wd * 0.25, ART_BONE_SHADE * tint, 1.0)
+static func _grip_tex(i: int) -> Texture2D:
+	for it in Cosmetics.items("death"):
+		if it.get("procedural", "") == "bone_hand":
+			return Cosmetics.tex(it, "grip_%d.png" % i)
+	return null
 
 
 ## The dashed line marking the hand's reach.
