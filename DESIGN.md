@@ -50,7 +50,7 @@ Living record of every decision and tunable. Update it in the same commit as the
   - Full-width ground top at y=328.
   - Lava surface at y=336.
   - Three one-way ledges, mirror-symmetric: (40–180, y240), (460–600, y240), (250–390, y140).
-- **Rider:** 28×28 px box centred on (x, y). It grew 20 → 24 in the cosmetics pass and 24 → 28 after playtesting; the user asked for it a little bigger each time. The lance tip is about 4.7 px above centre (scaled with the box), so comparing lance heights is the same as comparing rider heights. The visual lance extends 6 px beyond the box, but only the box collides.
+- **Rider:** 32×32 px box centred on (x, y). It grew 20 → 24 in the cosmetics pass, 24 → 28 after playtesting and 28 → 32 in the art pass; the user asked for it a little bigger each time. The lance tip is about 5.3 px above centre (scaled with the box), so comparing lance heights is the same as comparing rider heights. The visual lance extends 6 px beyond the box, but only the box collides.
 - **Back hits** (`back_hits` = 1, user decision): if both riders face the same way when their boxes touch, the one behind is riding lance-first into the other's back and wins, whatever the heights, as long as its lance tip is level with the front rider's body (within ±`rider_h`/2 of its centre).
   - If the lance would pass over or under the body, height decides as usual. Replay 2026-12-09_20-21-56 showed why: the player dashed over the bot, ended 6 px ahead and a full body above, and lost to a "back hit" from a lance 23 px under their feet.
   - Face-to-face or back-to-back contact is decided by lance height, and within `equal_height_threshold` (4 px) it's a bounce. Invulnerability still turns any hit into a bounce. The debug overlay shows "BACK HIT" when a contact would count as one.
@@ -99,8 +99,8 @@ Living record of every decision and tunable. Update it in the same commit as the
 
 | Key | Value | Meaning |
 |---|---|---|
-| rider_w / rider_h | 7168 / 7168 | 28×28 px hitbox |
-| lance_tip_offset_y | −1195 | tip ≈ 4.7 px above centre |
+| rider_w / rider_h | 8192 / 8192 | 32×32 px hitbox (28 before the 2026-12-11 art pass) |
+| lance_tip_offset_y | −1366 | tip ≈ 5.3 px above centre (scaled with the box) |
 | gravity | 38 | 0.15 px/tick² |
 | flap_impulse_y | 512 | 2.0 px/tick up per flap |
 | flap_push_x | 128 | 0.5 px/tick per flap |
@@ -199,23 +199,20 @@ Everything visible about a rider or the arena is a swappable cosmetic. Cosmetics
 
 ### Art scale
 
-- **Rider layers** (mount, rider, chest, helmet, lance, effects) are authored at **2 art px per game px** and drawn at `Cosmetics.ART_SCALE` = 28/48 ≈ 0.583, so the template's 48 art px hitbox covers the 28 px sim hitbox.
-  - The art was generated for the 24 px hitbox (exactly 0.5) and is now scaled up. On the phone (3× screen scale) art pixels were already 1.5 screen px, so nothing was pixel-exact before either. Regenerate at a native scale only if the upscale ever looks soft.
-  - At the phone's 4× window scale (S24: 640×360 → 2560×1440) each art pixel is exactly 2×2 screen pixels. On a 1280×720 desktop window it is 1×1. Both are crisp.
-  - Why 2×: at 1:1 a 24 px hitbox leaves about 6 px for a helmet, which is too small to make cosmetics distinguishable.
-- **Arena art** (background 640×360, ground strip 640×32, platforms 140 px wide) is 1:1 game px.
-- **Rider canvas:** each rider layer is an 80×80 canvas.
-  - Its centre (40,40) is the hitbox centre, and the hitbox is art px 16..64.
-  - The mount's feet sit on y = 64, the hitbox bottom, so grounded riders stand on the surface.
-  - Bare mounts are generated at 56×56 and lances at 56×56.
-  - Changing the hitbox again: update `HITBOX_GAME_PX` in `tools/art/gen_cosmetics.py` and `CANVAS` there and in `Cosmetics`, then regenerate the mount, rider, chest, helmet and lance slots with `--force`. That keeps the 2:1 ratio. Effects and arena art don't depend on hitbox size.
+- **One pixel size, 2 art px per game px (2026-12-11 art pass).** The first art mixed pixel sizes: rider art was drawn at 0.58 game px per art px while platforms and backgrounds were 1:1, so riders looked like ants next to chunky ledges (user feedback). Rider layers are now drawn at exactly `Cosmetics.ART_SCALE` = 0.5, so there's no fractional scaling, and arena art is moving to the same density (platform test at 280 px wide looked right; arena regeneration is the next pass).
+- **Rider size 28 → 32 game px** (user: "up them slightly one more time"); the hitbox is 64 art px. Mounts are generated at 80×80, about 2.5× the pixels of the old 56×56, leaving room for detailed, sellable variants.
+- **Effect art** (trails, bounce, hit, death, dash ribbons) keeps its old size relative to the rider: `Cosmetics.FX_SCALE` = 32/48.
+- **Rider canvas:** each rider layer is a 128×128 canvas. Its centre (64,64) is the hitbox centre, the hitbox is art px 32..96, and the mount's feet sit on y = 96, the hitbox bottom.
+- **Arena art** is still 1:1 game px (background 640×360, ground strip 640×32, platforms 140 px wide) until its pass. PixelLab can't make a 1280×720 background, so backgrounds will stay a softer, distant layer at 1:1.
+- **Changing the hitbox again:** update `HITBOX_GAME_PX`, `CANVAS`, `MOUNT_GEN` in `tools/art/gen_cosmetics.py` and the constants in `Cosmetics`, then regenerate the mount, rider, chest, helmet and lance slots.
 
 ### Layering and fairness
 
-- **Draw order:** mount frame → rider → chest (lives ≥ 3) → helmet (lives ≥ 2) → lance → pennant. Armor and helmet remain the life display.
-- **Mount frames:** `stand` when grounded, `flap` for 8 ticks after a flap, `glide` otherwise.
+- **Draw order:** mount body → rider → chest (lives ≥ 3) → helmet (lives ≥ 2) → lance → **mount wings** → pennant. Armor and helmet remain the life display.
+- **Wings in front** (user decision): mounts are generated with wings folded low along the flank, then edited "remove the wings"; `body.png` is the result and the difference is the wings layer. Wings drawn in front of the rider and lance read better than wings behind. Folded wings must sit low, below the rider's torso, or they hide the rider.
+- **Wing frames:** `wings_stand` when grounded, `wings_flap` for 8 ticks after a flap, `wings_glide` otherwise. The body is one frame; air poses are edits that only move the wings.
   - Every frame is a side profile. Facing switches by an instant left/right flip, with no turn or rotation frames (user decision).
-  - The first glide frames turned toward the camera and read as diving; they were regenerated.
+- **One shared rider body** (user decision): the base rider (arm bent, forearm level at the side, hand at the waist, as if holding a couched lance) is the only pose. Other riders are restyles of it (hair, clothes, skin), accepted only if their silhouette overlaps the base body by ≥ 80%, so every chest and helmet fits every rider. The old Squire had a different body with the arm held straight out; that pose is not allowed.
 - **Hitbox:** comes only from `SimTunables`; sprites are never used for collision.
 - **Lance:** every lance item stores its tip pixel. `RiderView` pins that pixel to the sim lance tip: x = facing·(hw+6), y = `lance_tip_offset_y`. Any lance skin shows the true contact height.
 - **Pennant:** a pennant in the player's colour (P1 blue, P2 orange) hangs from every lance. Players stay distinguishable even with identical loadouts. It's procedural, not a cosmetic.

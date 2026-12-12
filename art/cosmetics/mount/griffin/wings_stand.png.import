@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://gseqwu2k1lbg"
-path="res://.godot/imported/stand.png-ea71c1cb2504d08eb73751228250d06e.ctex"
+uid="uid://javaciju0ge6"
+path="res://.godot/imported/wings_stand.png-30a0eab123b54987d625f32bebdb093f.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://art/cosmetics/mount/griffin/stand.png"
-dest_files=["res://.godot/imported/stand.png-ea71c1cb2504d08eb73751228250d06e.ctex"]
+source_file="res://art/cosmetics/mount/griffin/wings_stand.png"
+dest_files=["res://.godot/imported/wings_stand.png-30a0eab123b54987d625f32bebdb093f.ctex"]
 
 [params]
 

@@ -157,7 +157,7 @@ func _draw_dash(p: int, r: RiderState, now: int) -> void:
 		var rib := Cosmetics.tex(it, "ribbon.png")
 		var head := pos - Vector2(dir * 4.0, 0)
 		if rib != null:
-			var h := rib.get_height() * Cosmetics.ART_SCALE
+			var h := rib.get_height() * Cosmetics.FX_SCALE
 			# Ribbon art points right (bright head on the right); mirror for left dashes.
 			draw_set_transform(head, 0.0, Vector2(dir, 1.0))
 			draw_texture_rect(rib, Rect2(-length, -h * 0.5, length, h), false, Color(1, 1, 1, 0.9 * fade))

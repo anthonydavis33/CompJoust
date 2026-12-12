@@ -1,7 +1,8 @@
 class_name RiderView
 extends Node2D
 ## Draws one rider centred on its hitbox centre from the player's cosmetic loadout:
-## mount frame -> rider -> chest armor (lives >= 3) -> helmet (lives >= 2) -> lance -> pennant.
+## mount body -> [raised wings] -> rider -> chest armor (lives >= 3) -> helmet (lives >= 2) ->
+## lance -> mount wings (standing/gliding: in front of the rider and lance) -> pennant.
 ## Falls back to placeholder shapes when no art is installed.
 ##
 ## Fairness/readability rules (DESIGN.md "Cosmetics"):
@@ -27,7 +28,7 @@ var _lance_tip := Vector2.ZERO  ## art px tip pixel of the current lance sprite
 
 
 func _ready() -> void:
-	for n in ["mount", "rider", "chest", "helmet", "lance"]:
+	for n in ["mount", "wings_back", "rider", "chest", "helmet", "lance", "wings"]:  # draw order
 		var s := Sprite2D.new()
 		s.visible = false
 		s.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
@@ -81,13 +82,14 @@ static func visual_state(r: RiderState, tick: int) -> String:
 	return "rise" if r.vy < 0 else "fall"
 
 
-static func mount_frame(st: String) -> String:
+## Wings frame for a visual state (the mount body is one frame: body.png).
+static func wings_frame(st: String) -> String:
 	match st:
 		"ground":
-			return "stand.png"
+			return "wings_stand.png"
 		"flap":
-			return "flap.png"
-	return "glide.png"
+			return "wings_flap.png"
+	return "wings_glide.png"
 
 
 func _update_layers(r: RiderState, st: String) -> void:
@@ -98,7 +100,14 @@ func _update_layers(r: RiderState, st: String) -> void:
 	var rider := Cosmetics.item(lp, "rider")
 	var saddle := _vec(mount.get("saddle_offset", [0, 0]))
 	var head := saddle + _vec(rider.get("head_offset", [0, 0]))
-	_set_layer("mount", Cosmetics.tex(mount, mount_frame(st)), Vector2.ZERO, flip, true)
+	_set_layer("mount", Cosmetics.tex(mount, "body.png"), Vector2.ZERO, flip, true)
+	# Wings go in front of the rider, except frames the art pipeline found would hide it
+	# (item "wings_behind", e.g. raised wings).
+	var wf := wings_frame(st)
+	var wtex := Cosmetics.tex(mount, wf)
+	var behind: bool = (mount.get("wings_behind", ["flap"]) as Array).has(wf.trim_prefix("wings_").trim_suffix(".png"))
+	_set_layer("wings_back", wtex, Vector2.ZERO, flip, behind)
+	_set_layer("wings", wtex, Vector2.ZERO, flip, not behind)
 	_set_layer("rider", Cosmetics.tex(rider, "rider.png"), saddle, flip, true)
 	_set_layer("chest", Cosmetics.tex(Cosmetics.item(lp, "chest"), "chest.png"), head, flip, r.lives >= 3)
 	_set_layer("helmet", Cosmetics.tex(Cosmetics.item(lp, "helmet"), "helmet.png"), head, flip, r.lives >= 2)
@@ -133,7 +142,7 @@ func layer_parts() -> Array:
 	var out: Array = []
 	if not _has_art:
 		return out
-	for n in ["mount", "rider", "chest", "helmet", "lance"]:
+	for n in ["mount", "wings_back", "rider", "chest", "helmet", "lance", "wings"]:
 		var s: Sprite2D = _layers[n]
 		if not s.visible or s.texture == null:
 			continue
@@ -146,7 +155,7 @@ func layer_parts() -> Array:
 func draw_ghost(ci: CanvasItem, at: Vector2, col: Color) -> void:
 	if not _has_art:
 		return
-	for n in ["mount", "rider", "chest", "helmet"]:
+	for n in ["mount", "wings_back", "rider", "chest", "helmet", "wings"]:
 		var s: Sprite2D = _layers[n]
 		if not s.visible or s.texture == null:
 			continue

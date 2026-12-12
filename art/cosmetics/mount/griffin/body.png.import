@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://cug1v6qswe8fn"
-path="res://.godot/imported/glide.png-2dc8b2b14b4fb0d5ddbf62ad59f331ea.ctex"
+uid="uid://c4l88023frefu"
+path="res://.godot/imported/body.png-9911a47d9ab0d04e9b17567fd42868a2.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://art/cosmetics/mount/griffin/glide.png"
-dest_files=["res://.godot/imported/glide.png-2dc8b2b14b4fb0d5ddbf62ad59f331ea.ctex"]
+source_file="res://art/cosmetics/mount/griffin/body.png"
+dest_files=["res://.godot/imported/body.png-9911a47d9ab0d04e9b17567fd42868a2.ctex"]
 
 [params]
 

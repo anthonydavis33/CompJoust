@@ -8,9 +8,9 @@ extends Resource
 ## Edit live in the debug menu (F2 / DBG button). Starting values: see DESIGN.md.
 
 # --- Rider body ---
-@export var rider_w: int = 7168  ## 28 px hitbox width (same for every rider and skin)
-@export var rider_h: int = 7168  ## 28 px hitbox height
-@export var lance_tip_offset_y: int = -1195  ## lance tip height relative to rider centre (-4.67 px, scaled with the box)
+@export var rider_w: int = 8192  ## 32 px hitbox width (same for every rider and skin)
+@export var rider_h: int = 8192  ## 32 px hitbox height
+@export var lance_tip_offset_y: int = -1366  ## lance tip height relative to rider centre (-5.33 px, scaled with the box)
 
 # --- Flight ---
 @export var gravity: int = 38  ## 0.15 px/tick^2

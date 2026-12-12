@@ -1,69 +1,196 @@
 {
-  "_doc": "Cosmetic generation recipes for tools/art/gen_cosmetics.py. Edit a prompt/seed, delete the item's output folder (or pass --force --only slot/id) and re-run. Rider-layer slots (mount, rider, chest, helmet, lance) use an 80x80 art canvas at 2 art px per game px; the 24 px hitbox is the centre 48x48 (art px 16..64). Arena slots are 1 art px per game px.",
+  "_doc": "Cosmetic generation recipes for tools/art/gen_cosmetics.py. Edit a prompt/seed, delete the item's output folder (or pass --force --only slot/id) and re-run. Rider-layer slots (mount, rider, chest, helmet, lance) use a 128x128 art canvas at exactly 2 art px per game px; the 32 px hitbox is the centre 64x64 (art px 32..96). Mounts are generated with wings, then split into a wingless body and a wings layer drawn in front of the rider. Arena slots are 1 art px per game px. Avoid naming things you don't want (\"no horn\" draws a horn).",
   "style": "pixel art game sprite, side view, facing right, clean single color black outline, readable silhouette",
-  "base_rider_desc": "add a knight rider sitting upright in the saddle, bare head with short brown hair, plain white cloth tunic, brown boots, no armor, one arm held forward at chest height as if gripping a lance (no lance shown)",
-
+  "base_rider_desc": "add a rider sitting upright in the saddle: a man with short brown hair, plain white cloth tunic, brown trousers and boots, no armor; his near arm is bent at the elbow with the forearm held level and close to his side and the hand closed at waist height in front of his belly, as if holding a lance tucked under the arm (no lance shown); keep the mount exactly the same and in place",
   "mount": [
-    {"id": "warhorse", "name": "Winged Warhorse", "canonical": true, "seed": 101,
-     "desc": "small winged warhorse pegasus mount (no horn) with an empty brown leather saddle, white feathered wings folded against its side, standing",
-     "flap": "raise both wings high up above the back, mid wing flap, keep the horse body and saddle exactly in place",
-     "glide": "keep the exact same side view profile facing right, do not turn toward the camera; lower both wings so they stretch backward behind the body in a level gliding pose and tuck the legs under the belly; keep the body, head and saddle exactly in place"},
-    {"id": "griffin", "name": "Griffin", "seed": 202,
-     "desc": "small griffin mount with an eagle head, golden-brown wings and a lion body, an empty red leather saddle on its back, wings folded, standing",
-     "flap": "raise both wings high up above the back, mid wing flap, keep the body and saddle exactly in place",
-     "glide": "keep the exact same side view profile facing right, do not turn toward the camera; lower both wings so they stretch backward behind the body in a level gliding pose and tuck the legs under the belly; keep the body, head and saddle exactly in place"}
+    {
+      "id": "warhorse",
+      "name": "Winged Warhorse",
+      "canonical": true,
+      "seed": 101,
+      "desc": "brown warhorse with a dark mane, white feathered wings folded down flat against its sides below the saddle, an empty brown leather saddle on its back, standing",
+      "flap": "raise both wings high up above the back in a strong upward wing beat; keep the body, head, legs, tail and saddle exactly the same and in place, same side view facing right",
+      "glide": "spread both wings out straight backward along the lower body, low under the saddle at belly height, stretched toward the tail, in a gliding pose; keep the body, head, legs, tail and saddle exactly the same and in place, same side view facing right"
+    },
+    {
+      "id": "griffin",
+      "name": "Griffin",
+      "seed": 202,
+      "desc": "griffin mount: the head of an eagle with a hooked yellow beak and white-gold neck feathers, front legs with eagle talons, the hindquarters and tail of a golden lion, golden-brown feathered wings folded down flat against its sides below the saddle, an empty red leather saddle on its back, standing",
+      "flap": "raise both wings high up above the back in a strong upward wing beat; keep the body, head, legs, tail and saddle exactly the same and in place, same side view facing right",
+      "glide": "spread both wings out straight backward along the lower body, low under the saddle at belly height, stretched toward the tail, in a gliding pose; keep the body, head, legs, tail and saddle exactly the same and in place, same side view facing right"
+    }
   ],
   "rider": [
-    {"id": "knight", "name": "Knight", "canonical": true},
-    {"id": "squire", "name": "Squire", "seed": 31,
-     "desc": "add a young squire rider sitting upright in the saddle, bare head with a blond braid, red cloth tunic, dark boots, no armor, one arm held forward at chest height as if gripping a lance (no lance shown)"}
+    {
+      "id": "knight",
+      "name": "Knight",
+      "canonical": true
+    },
+    {
+      "id": "squire",
+      "name": "Squire",
+      "seed": 31,
+      "desc": "change the rider into a young squire with blond hair in a braid, a red cloth tunic and dark boots, keep the rider's exact pose, body shape, arm position and size, keep the mount exactly the same"
+    }
   ],
   "chest": [
-    {"id": "steel_plate", "name": "Steel Breastplate", "seed": 44, "desc": "give the rider a full shiny steel plate cuirass covering the whole torso, with round steel shoulder pauldrons"},
-    {"id": "gold_scale", "name": "Gilded Scale", "seed": 42, "desc": "give the rider golden scale mail chest armor with a blue sash"}
+    {
+      "id": "steel_plate",
+      "name": "Steel Breastplate",
+      "seed": 44,
+      "desc": "give the rider a full shiny steel plate cuirass covering the whole torso, with round steel shoulder pauldrons, keep the rider's pose and arm position exactly the same"
+    },
+    {
+      "id": "gold_scale",
+      "name": "Gilded Scale",
+      "seed": 42,
+      "desc": "give the rider golden scale mail chest armor with a blue sash, keep the rider's pose and arm position exactly the same"
+    }
   ],
   "helmet": [
-    {"id": "great_helm", "name": "Great Helm", "seed": 51, "desc": "give the rider a closed steel knight great helm with a narrow eye slit"},
-    {"id": "plumed", "name": "Plumed Helm", "seed": 52, "desc": "give the rider an open-faced bronze helmet with a tall red feather plume"}
+    {
+      "id": "great_helm",
+      "name": "Great Helm",
+      "seed": 51,
+      "desc": "give the rider a closed steel knight great helm with a narrow eye slit, keep everything else exactly the same"
+    },
+    {
+      "id": "plumed",
+      "name": "Plumed Helm",
+      "seed": 52,
+      "desc": "give the rider an open-faced bronze helmet with a tall red feather plume, keep everything else exactly the same"
+    }
   ],
   "lance": [
-    {"id": "oak", "name": "Oak Lance", "seed": 61, "desc": "one long thin slender wooden jousting lance with a small pointed steel tip and a small hand guard, perfectly horizontal, pointing right, game item, plain empty background"},
-    {"id": "ornate", "name": "Ornate Lance", "seed": 62, "desc": "one long thin slender ornate jousting lance with blue and white spiral stripes, a small pointed silver tip and a small hand guard, perfectly horizontal, pointing right, game item, plain empty background"}
+    {
+      "id": "oak",
+      "name": "Oak Lance",
+      "seed": 61,
+      "desc": "one long thin straight wooden jousting lance with a plain rounded back end, a small pointed steel tip and a small round hand guard, perfectly horizontal, pointing right, game item, plain empty background"
+    },
+    {
+      "id": "ornate",
+      "name": "Ornate Lance",
+      "seed": 62,
+      "desc": "one long thin slender ornate jousting lance with blue and white spiral stripes, a small pointed silver tip and a small hand guard, perfectly horizontal, pointing right, game item, plain empty background"
+    }
   ],
-
   "trail": [
-    {"id": "wind", "name": "Wind Streaks", "ribbon": {"outer": "#a8e4ff", "core": "#ffffff", "style": "wind"}, "desc": "short motion trail puff for a dashing flyer in a 2D side view game: three thin white wind streak lines that stretch to the left and fade out, 6 frames, no loop, about 40 pixels wide and 24 pixels tall"},
-    {"id": "sparkle", "name": "Sparkle Dust", "ribbon": {"outer": "#b45cff", "core": "#ffc2f2", "style": "sparkle"}, "desc": "short magic dust trail puff for a dashing flyer in a 2D side view game: a small cloud of purple and pink sparkles drifting left and fading, 6 frames, no loop, about 40 pixels wide and 24 pixels tall"}
+    {
+      "id": "wind",
+      "name": "Wind Streaks",
+      "ribbon": {
+        "outer": "#a8e4ff",
+        "core": "#ffffff",
+        "style": "wind"
+      },
+      "desc": "short motion trail puff for a dashing flyer in a 2D side view game: three thin white wind streak lines that stretch to the left and fade out, 6 frames, no loop, about 40 pixels wide and 24 pixels tall"
+    },
+    {
+      "id": "sparkle",
+      "name": "Sparkle Dust",
+      "ribbon": {
+        "outer": "#b45cff",
+        "core": "#ffc2f2",
+        "style": "sparkle"
+      },
+      "desc": "short magic dust trail puff for a dashing flyer in a 2D side view game: a small cloud of purple and pink sparkles drifting left and fading, 6 frames, no loop, about 40 pixels wide and 24 pixels tall"
+    }
   ],
   "dash": [
-    {"id": "comet", "name": "Comet", "seed": 111, "tint": "#ffd66b",
-     "desc": "long horizontal glowing comet streak trail for a dash effect, bright white-yellow hot head at the right end, widening golden-orange energy tail that fades out toward the left end, side view, pixel art game effect, plain empty background"},
-    {"id": "shadow", "name": "Shadow Rush", "seed": 112, "tint": "#b48cff",
-     "desc": "long horizontal violet shadow smoke streak trail for a dash effect, bright lavender head at the right end, dark purple wispy smoky tail that fades out toward the left end, side view, pixel art game effect, plain empty background"}
+    {
+      "id": "comet",
+      "name": "Comet",
+      "seed": 111,
+      "tint": "#ffd66b",
+      "desc": "long horizontal glowing comet streak trail for a dash effect, bright white-yellow hot head at the right end, widening golden-orange energy tail that fades out toward the left end, side view, pixel art game effect, plain empty background"
+    },
+    {
+      "id": "shadow",
+      "name": "Shadow Rush",
+      "seed": 112,
+      "tint": "#b48cff",
+      "desc": "long horizontal violet shadow smoke streak trail for a dash effect, bright lavender head at the right end, dark purple wispy smoky tail that fades out toward the left end, side view, pixel art game effect, plain empty background"
+    }
   ],
   "bounce": [
-    {"id": "clang", "name": "Clang", "desc": "metal clash spark for two jousting lances bouncing off each other in a 2D side view game: a bright white-yellow spark burst with a few short sparks spraying up and down, 6 frames, no loop, about 40 pixels across"},
-    {"id": "arc", "name": "Arc Flash", "desc": "electric clash for two jousters bouncing off each other in a 2D side view game: a small cyan lightning ring flash with zig-zag arcs, 6 frames, no loop, about 40 pixels across"}
+    {
+      "id": "clang",
+      "name": "Clang",
+      "desc": "metal clash spark for two jousting lances bouncing off each other in a 2D side view game: a bright white-yellow spark burst with a few short sparks spraying up and down, 6 frames, no loop, about 40 pixels across"
+    },
+    {
+      "id": "arc",
+      "name": "Arc Flash",
+      "desc": "electric clash for two jousters bouncing off each other in a 2D side view game: a small cyan lightning ring flash with zig-zag arcs, 6 frames, no loop, about 40 pixels across"
+    }
   ],
   "hit": [
-    {"id": "star", "name": "Star Burst", "desc": "small fast impact hit burst for a 2D pixel art jousting game: white and yellow star flash with a few sparks flying outward, 8 frames, no loop, about 48 pixels across"},
-    {"id": "shards", "name": "Armor Shards", "desc": "impact hit for a 2D pixel art jousting game: a white flash and grey steel armor shards flying outward and falling, 8 frames, no loop, about 48 pixels across"}
+    {
+      "id": "star",
+      "name": "Star Burst",
+      "desc": "small fast impact hit burst for a 2D pixel art jousting game: white and yellow star flash with a few sparks flying outward, 8 frames, no loop, about 48 pixels across"
+    },
+    {
+      "id": "shards",
+      "name": "Armor Shards",
+      "desc": "impact hit for a 2D pixel art jousting game: a white flash and grey steel armor shards flying outward and falling, 8 frames, no loop, about 48 pixels across"
+    }
   ],
   "death": [
-    {"id": "inferno", "name": "Inferno", "desc": "death burst for a rider falling into lava in a 2D side view game: an orange and yellow fire eruption shooting upward with black smoke puffs rising and fading, 10 frames, no loop, about 48 pixels wide and 64 pixels tall, anchored at the bottom"},
-    {"id": "soul", "name": "Soul Wisp", "desc": "death effect for a defeated rider in a 2D side view game: a pale blue ghostly soul wisp rising upward with small sparkles and fading out, 10 frames, no loop, about 32 pixels wide and 64 pixels tall, anchored at the bottom"}
+    {
+      "id": "inferno",
+      "name": "Inferno",
+      "desc": "death burst for a rider falling into lava in a 2D side view game: an orange and yellow fire eruption shooting upward with black smoke puffs rising and fading, 10 frames, no loop, about 48 pixels wide and 64 pixels tall, anchored at the bottom"
+    },
+    {
+      "id": "soul",
+      "name": "Soul Wisp",
+      "desc": "death effect for a defeated rider in a 2D side view game: a pale blue ghostly soul wisp rising upward with small sparkles and fading out, 10 frames, no loop, about 32 pixels wide and 64 pixels tall, anchored at the bottom"
+    }
   ],
-
   "background": [
-    {"id": "dusk_peaks", "name": "Dusk Peaks", "seed": 73, "desc": "2D side view game background, wide open landscape view with no frame, no border, no walls and no window: dusk sky with soft purple and orange gradient, distant dark blue mountain silhouettes and a small castle far away, muted low contrast colors, no characters, no foreground ground"},
-    {"id": "storm_sea", "name": "Storm Sea", "seed": 72, "desc": "2D side view game background: dark stormy night sky with heavy clouds and a faint moon over a distant sea and cliffs, muted low contrast blue-grey colors, no characters, no foreground ground"}
+    {
+      "id": "dusk_peaks",
+      "name": "Dusk Peaks",
+      "seed": 73,
+      "desc": "2D side view game background, wide open landscape view with no frame, no border, no walls and no window: dusk sky with soft purple and orange gradient, distant dark blue mountain silhouettes and a small castle far away, muted low contrast colors, no characters, no foreground ground"
+    },
+    {
+      "id": "storm_sea",
+      "name": "Storm Sea",
+      "seed": 72,
+      "desc": "2D side view game background: dark stormy night sky with heavy clouds and a faint moon over a distant sea and cliffs, muted low contrast blue-grey colors, no characters, no foreground ground"
+    }
   ],
   "ground": [
-    {"id": "basalt", "name": "Basalt", "seed": 81, "desc": "seamless horizontal strip of dark volcanic basalt rock ground seen from the side, flat cracked stone top edge with glowing ember cracks, side view game terrain"},
-    {"id": "meadow", "name": "Meadow", "seed": 82, "desc": "seamless horizontal strip of earth ground seen from the side, flat grassy top edge over brown soil and stones, side view game terrain"}
+    {
+      "id": "basalt",
+      "name": "Basalt",
+      "seed": 81,
+      "desc": "seamless horizontal strip of dark volcanic basalt rock ground seen from the side, flat cracked stone top edge with glowing ember cracks, side view game terrain"
+    },
+    {
+      "id": "meadow",
+      "name": "Meadow",
+      "seed": 82,
+      "desc": "seamless horizontal strip of earth ground seen from the side, flat grassy top edge over brown soil and stones, side view game terrain"
+    }
   ],
   "platform": [
-    {"id": "mossy_stone", "name": "Mossy Stone", "seed": 91, "desc": "wide flat floating stone ledge platform with a flat mossy top and rocky underside, side view, spans the full width of the image, pixel art game platform"},
-    {"id": "timber", "name": "Timber", "seed": 92, "desc": "wide flat floating wooden plank platform with dark iron brackets underneath, flat top, side view, spans the full width of the image, pixel art game platform"}
-  ]
+    {
+      "id": "mossy_stone",
+      "name": "Mossy Stone",
+      "seed": 91,
+      "desc": "wide flat floating stone ledge platform with a flat mossy top and rocky underside, side view, spans the full width of the image, pixel art game platform"
+    },
+    {
+      "id": "timber",
+      "name": "Timber",
+      "seed": 92,
+      "desc": "wide flat floating wooden plank platform with dark iron brackets underneath, flat top, side view, spans the full width of the image, pixel art game platform"
+    }
+  ],
+  "remove_wings": "remove both wings completely so it has no wings, keep the body, head, legs, tail and saddle exactly the same and in place"
 }

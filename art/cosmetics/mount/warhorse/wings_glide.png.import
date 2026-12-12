@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://be1mynwwrixqn"
-path="res://.godot/imported/flap.png-6306d3b070d04d559a872f59d08319e8.ctex"
+uid="uid://gmbx5qvnd1dv"
+path="res://.godot/imported/wings_glide.png-4ec172b60a2f2c419cbaf2ad523cbfec.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://art/cosmetics/mount/griffin/flap.png"
-dest_files=["res://.godot/imported/flap.png-6306d3b070d04d559a872f59d08319e8.ctex"]
+source_file="res://art/cosmetics/mount/warhorse/wings_glide.png"
+dest_files=["res://.godot/imported/wings_glide.png-4ec172b60a2f2c419cbaf2ad523cbfec.ctex"]
 
 [params]
 

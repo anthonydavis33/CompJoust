@@ -10,15 +10,17 @@ art/cosmetics/<slot>/<id>/ with an item.json (name, anchors, recipe); intermedia
 composites go to art/_work/ (git-ignored). Existing items are skipped unless --force.
 
 How the layered rider works (see DESIGN.md "Cosmetics"):
-  * Every rider-layer image is an 80x80 canvas at 2 art px per game px; its centre (40,40)
-    is the hitbox centre, the 24 px hitbox is art px 16..64, the ground contact line is y=64.
-  * The canonical mount is generated, then pixen-edited "add a rider"; the rider layer is
-    the per-pixel difference. Chest/helmet layers are differences of further edits of that
-    canonical composite, so all layers line up by construction.
+  * Every rider-layer image is a 128x128 canvas at exactly 2 art px per game px; its centre
+    (64,64) is the hitbox centre, the 32 px hitbox is art px 32..96, the ground line is y=96.
+  * Mounts: a winged mount is generated, then edited "remove the wings"; that is body.png
+    and the difference is the wings layer (wings_stand/flap/glide.png), drawn IN FRONT of the
+    rider and lance. Air poses are edits of the winged stand frame that only move the wings.
+  * Riders share one body: the canonical mount body is edited "add the base rider"; the
+    rider layer is the difference. Other riders are restyles of that composite (same pose,
+    checked by silhouette overlap), so every chest and helmet fits every rider.
+  * Chest/helmet layers are differences of further edits of the canonical composite.
   * Other mounts get the same "add a rider" edit as a calibration pass; the offset that
     best aligns that rider with the canonical one is the mount's saddle_offset.
-  * Other riders store head_offset (alignment of their upper body with the canonical
-    rider) so helmets/chests sit on their heads.
 """
 from __future__ import annotations
 
@@ -38,14 +40,17 @@ OUT = ROOT / "art" / "cosmetics"
 WORK = ROOT / "art" / "_work"
 RECIPES = Path(__file__).parent / "recipes.json"
 
-HITBOX_GAME_PX = 24     # SimTunables.rider_w / rider_h in game px
+HITBOX_GAME_PX = 32     # SimTunables.rider_w / rider_h in game px
 ART_PER_GAME = 2        # Cosmetics.ART_SCALE = 1 / ART_PER_GAME
-CANVAS = 80             # rider-layer canvas (art px); centre = hitbox centre
-GROUND_LINE = CANVAS // 2 + HITBOX_GAME_PX * ART_PER_GAME // 2  # 64: hitbox bottom
-MOUNT_GEN = 56          # pixen size for a bare mount (fills ~52 px, a bit over the 48 px hitbox)
-LANCE_GEN = 56          # pixen size for a lance (~52 px long = 26 game px)
-LANCE_MAX_H = 14        # art px: thicker lances hide the rider (readability)
-LANCE_TIP_GAME = (HITBOX_GAME_PX // 2 + 6, -4)  # RiderView: (hw + 6, lance_tip_offset_y) in game px
+CANVAS = 128            # rider-layer canvas (art px); centre = hitbox centre
+GROUND_LINE = CANVAS // 2 + HITBOX_GAME_PX * ART_PER_GAME // 2  # 96: hitbox bottom
+MOUNT_GEN = 80          # pixen size for a winged mount (a bit over the 64 px hitbox)
+LANCE_GEN = 96          # pixen size for a lance (~72 px long = 36 game px)
+LANCE_MAX_H = 18        # art px: thicker lances hide the rider (readability)
+LANCE_TIP_GAME = (HITBOX_GAME_PX // 2 + 6, -1366 / 256)  # RiderView: (hw + 6, lance_tip_offset_y) in game px
+MIN_WING_PX = 60        # a "remove the wings" edit that changes fewer pixels didn't work
+MIN_RIDER_IOU = 0.8     # restyled riders must keep the base body's silhouette
+MAX_WING_COVER = 0.25   # a wing frame covering more of the rider than this is drawn behind it
 CAL_SEED = 11           # seed for the "add the base rider" edit (canonical + calibration)
 ARENA_W, ARENA_H = 640, 360
 LEDGE_W = 140
@@ -202,6 +207,16 @@ def place_in_template(img: Image.Image) -> Image.Image:
 SIDE_PROFILE_SLACK = {"flap": 0.15, "glide": 0.06}  # raised wings add symmetry legitimately
 
 
+def alpha_iou(a: Image.Image, b: Image.Image) -> float:
+    ma, mb = alpha_mask(a), alpha_mask(b)
+    inter = union = 0
+    for y in range(a.height):
+        for x in range(a.width):
+            inter += ma[y][x] and mb[y][x]
+            union += ma[y][x] or mb[y][x]
+    return inter / union if union else 0.0
+
+
 def mirror_symmetry(img: Image.Image) -> float:
     """Alpha IoU of the sprite (cropped to content) with its own mirror image.
     Side views of a mount score low; views facing the camera score high."""
@@ -300,15 +315,18 @@ class Gen:
 
     # -- canonical mount + canonical rider are produced together
     def base_composite(self) -> tuple[Image.Image, Image.Image]:
-        """(canonical mount stand, canonical mount + base rider)."""
+        """(canonical mount body, canonical mount body + base rider)."""
         m = self.canonical("mount")
-        stand_p = OUT / "mount" / m["id"] / "stand.png"
+        stand_p = OUT / "mount" / m["id"] / "body.png"
         comp_p = WORK / "base_composite.png"
         if not stand_p.exists():
             raise SystemExit("canonical mount missing: generate mount/" + m["id"] + " first")
         if not comp_p.exists():
             print("  making base composite (canonical mount + base rider)")
-            edit(Image.open(stand_p).convert("RGBA"), self.r["base_rider_desc"], CAL_SEED).save(comp_p)
+            body = Image.open(stand_p).convert("RGBA")
+            comp = edit(body, self.r["base_rider_desc"], CAL_SEED)
+            dx, dy = best_offset(comp, body, radius=6)
+            shift(comp, dx, dy).save(comp_p)
         return Image.open(stand_p).convert("RGBA"), Image.open(comp_p).convert("RGBA")
 
     def pose(self, stand: Image.Image, it: dict, key: str) -> Image.Image:
@@ -328,9 +346,56 @@ class Gen:
         print(f"  {key}: FAILED to get a side profile; using the stand frame")
         return stand
 
-    def frames_for(self, stand: Image.Image, it: dict) -> dict[str, Image.Image]:
-        return {"stand.png": stand, "flap.png": self.pose(stand, it, "flap"),
-                "glide.png": self.pose(stand, it, "glide")}
+    def wings(self, body: Image.Image, frame: Image.Image) -> Image.Image:
+        """The wings in a winged frame: what differs from the wingless body."""
+        return keep_major(clean(diff_layer(body, frame), min_px=12), frac=0.15)
+
+    def dewing(self, winged: Image.Image, it: dict) -> Image.Image:
+        """The mount without wings (edit), aligned to the winged frame."""
+        for attempt in range(4):
+            im = edit(winged, self.r["remove_wings"], it["seed"] + 7 + attempt * 100)
+            dx, dy = best_offset(im, winged, radius=6)
+            im = clean(shift(im, dx, dy))
+            im.save(WORK / f"body_{it['id']}_{attempt}.png")
+            n = sum(1 for v in self.wings(im, winged).split()[3].tobytes() if v > 8)
+            if n >= MIN_WING_PX:
+                return im
+            print(f"  wings not removed ({n} px changed), retrying")
+        raise SystemExit(f"mount/{it['id']}: could not remove the wings; tweak remove_wings")
+
+    def wing_pose(self, winged: Image.Image, body: Image.Image, it: dict, key: str) -> Image.Image:
+        """Wings layer for an air pose: an edit of the winged stand frame that may only move
+        the wings. Rejected when it erases part of the body (the mount turned or moved) or
+        when the 'wings' include the head (the edit redrew the head somewhere else)."""
+        bb = body.getbbox()
+        head_x = bb[2] - (bb[2] - bb[0]) // 4  # front quarter of the body: head and chest
+        bm = alpha_mask(body)
+        n_body = sum(v for row in bm for v in row)
+        best, best_bad = None, 9.0
+        for attempt in range(5):
+            im = edit(winged, it[key], it["seed"] + (1 if key == "flap" else 2) + attempt * 100)
+            dx, dy = best_offset(im, winged, radius=6)
+            im = clean(shift(im, dx, dy))
+            im.save(WORK / f"pose_{it['id']}_{key}_{attempt}.png")
+            fm = alpha_mask(im)
+            erased = sum(1 for y in range(im.height) for x in range(im.width) if bm[y][x] and not fm[y][x]) / max(1, n_body)
+            w = self.wings(body, im)
+            wm = alpha_mask(w)
+            n_w = sum(v for row in wm for v in row)
+            ahead = sum(1 for y in range(w.height) for x in range(head_x, w.width) if wm[y][x]) / max(1, n_w)
+            bad = max(erased / 0.12, ahead / 0.08)  # < 1 passes
+            print(f"  {key}: body erased {erased:.0%}, wings at the head {ahead:.0%}, {n_w} wing px")
+            if n_w >= MIN_WING_PX and bad < best_bad:
+                best, best_bad = w, bad
+            if n_w >= MIN_WING_PX and bad < 1.0:
+                return w
+        print(f"  {key}: no clean pose; using the closest one (score {best_bad:.2f})")
+        return best if best is not None else self.wings(body, winged)
+
+    def frames_for(self, winged: Image.Image, body: Image.Image, it: dict) -> dict[str, Image.Image]:
+        return {"body.png": body, "wings_stand.png": self.wings(body, winged),
+                "wings_flap.png": self.wing_pose(winged, body, it, "flap"),
+                "wings_glide.png": self.wing_pose(winged, body, it, "glide")}
 
     def redo_pose(self, key: str) -> None:
         """Regenerate one pose of existing mounts, keeping stand.png (and so every rider,
@@ -339,31 +404,34 @@ class Gen:
             if self.only and self.only not in ("mount", f"mount/{it['id']}"):
                 continue
             d = OUT / "mount" / it["id"]
-            if not (d / "stand.png").exists():
+            if not (WORK / f"winged_{it['id']}.png").exists() or not (d / "body.png").exists():
                 continue
             print(f"mount/{it['id']} {key}")
-            self.pose(Image.open(d / "stand.png").convert("RGBA"), it, key).save(d / f"{key}.png")
+            winged = Image.open(WORK / f"winged_{it['id']}.png").convert("RGBA")
+            body = Image.open(d / "body.png").convert("RGBA")
+            self.wing_pose(winged, body, it, key).save(d / f"wings_{key}.png")
 
     def mounts(self) -> None:
         for it in self.r["mount"]:
             if not self.want("mount", it["id"]):
                 continue
             print(f"mount/{it['id']}")
-            stand = clean(place_in_template(pixen(f"{it['desc']}, {self.r['style']}", MOUNT_GEN, MOUNT_GEN, it["seed"])))
+            winged = clean(place_in_template(pixen(f"{it['desc']}, {self.r['style']}", MOUNT_GEN, MOUNT_GEN, it["seed"])))
+            winged.save(WORK / f"winged_{it['id']}.png")
+            body = self.dewing(winged, it)
             if it.get("canonical"):
                 (OUT / "mount" / it["id"]).mkdir(parents=True, exist_ok=True)
-                stand.save(OUT / "mount" / it["id"] / "stand.png")
+                body.save(OUT / "mount" / it["id"] / "body.png")
                 (WORK / "base_composite.png").unlink(missing_ok=True)
                 saddle = [0, 0]
             else:
-                _, base_comp = self.base_composite()
-                base_stand = Image.open(OUT / "mount" / self.canonical("mount")["id"] / "stand.png").convert("RGBA")
-                ref_rider = diff_layer(base_stand, base_comp)
-                cal = edit(stand, self.r["base_rider_desc"], CAL_SEED)
+                base_body, base_comp = self.base_composite()
+                ref_rider = diff_layer(base_body, base_comp)
+                cal = edit(body, self.r["base_rider_desc"], CAL_SEED)
                 cal.save(WORK / f"calib_{it['id']}.png")
-                saddle = list(best_offset(ref_rider, diff_layer(stand, cal)))
+                saddle = list(best_offset(ref_rider, diff_layer(body, cal)))
                 print(f"  saddle_offset {saddle}")
-            imgs = self.frames_for(stand, it)
+            imgs = self.frames_for(winged, body, it)
             self.save_item("mount", it["id"], {"name": it["name"], "saddle_offset": saddle, "recipe": it}, imgs)
 
     def riders(self) -> None:
@@ -371,17 +439,25 @@ class Gen:
             if not self.want("rider", it["id"]):
                 continue
             print(f"rider/{it['id']}")
-            stand, comp = self.base_composite()
-            ref = diff_layer(stand, comp)
+            body, comp = self.base_composite()
+            ref = keep_major(clean(diff_layer(body, comp)))
             if it.get("canonical"):
                 layer, head = ref, [0, 0]
             else:
-                c2 = edit(stand, it["desc"], it["seed"])
-                c2.save(WORK / f"rider_{it['id']}.png")
-                layer = diff_layer(stand, c2)
-                top = ref.getbbox()[1]
-                head = list(best_offset(ref, layer, radius=6, rows=(top, top + 20)))
-                print(f"  head_offset {head}")
+                layer, best = None, -1.0
+                for attempt in range(4):
+                    c2 = edit(comp, it["desc"], it["seed"] + attempt * 100)
+                    dx, dy = best_offset(c2, comp, radius=6)
+                    c2 = shift(c2, dx, dy)
+                    c2.save(WORK / f"rider_{it['id']}_{attempt}.png")
+                    cand = keep_major(clean(diff_layer(body, c2)))
+                    iou = alpha_iou(ref, cand)
+                    print(f"  silhouette overlap with the base body {iou:.2f}")
+                    if iou > best:
+                        layer, best = cand, iou
+                    if iou >= MIN_RIDER_IOU:
+                        break
+                head = [0, 0]  # same body by construction
             self.save_item("rider", it["id"], {"name": it["name"], "head_offset": head, "recipe": it},
                            {"rider.png": layer})
 
@@ -525,7 +601,10 @@ def compose_rider(mount: str, rider: str, chest: str | None, helmet: str | None,
     rj = json.loads((OUT / "rider" / rider / "item.json").read_text())
     sx, sy = mj["saddle_offset"]
     hx, hy = rj["head_offset"]
-    c.alpha_composite(load(OUT / "mount" / mount / f"{frame}.png"), (ox, 0))
+    c.alpha_composite(load(OUT / "mount" / mount / "body.png"), (ox, 0))
+    behind = frame in mj.get("wings_behind", ["flap"])
+    if behind:
+        c.alpha_composite(load(OUT / "mount" / mount / f"wings_{frame}.png"), (ox, 0))
     c.alpha_composite(load(OUT / "rider" / rider / "rider.png"), (ox + sx, sy))
     if chest:
         c.alpha_composite(load(OUT / "chest" / chest / "chest.png"), (ox + sx + hx, sy + hy))
@@ -536,7 +615,9 @@ def compose_rider(mount: str, rider: str, chest: str | None, helmet: str | None,
         li = load(OUT / "lance" / lance / "lance.png")
         # sim tip: x = hw + 6 game px from centre, y = lance_tip_offset_y (-4 game px)
         tip_art = (ox + CANVAS // 2 + LANCE_TIP_GAME[0] * ART_PER_GAME, CANVAS // 2 + LANCE_TIP_GAME[1] * ART_PER_GAME)
-        c.alpha_composite(li, (tip_art[0] - lj["tip"][0], tip_art[1] - lj["tip"][1]))
+        c.alpha_composite(li, (tip_art[0] - lj["tip"][0], round(tip_art[1]) - lj["tip"][1]))
+    if not behind:
+        c.alpha_composite(load(OUT / "mount" / mount / f"wings_{frame}.png"), (ox, 0))  # wings in front
     return c
 
 
@@ -618,10 +699,39 @@ def contact_sheet() -> Path:
     return out
 
 
-SLOT_FILES = {"mount": ["stand.png", "flap.png", "glide.png"], "rider": ["rider.png"], "chest": ["chest.png"],
+SLOT_FILES = {"mount": ["body.png", "wings_stand.png", "wings_flap.png", "wings_glide.png"], "rider": ["rider.png"], "chest": ["chest.png"],
               "helmet": ["helmet.png"], "lance": ["lance.png"], "trail": ["sheet.png"], "dash": ["ribbon.png"], "bounce": ["sheet.png"],
               "hit": ["sheet.png"], "death": ["sheet.png"], "background": ["background.png"],
               "ground": ["ground.png"], "platform": ["platform.png"]}
+
+
+def set_wing_order() -> None:
+    """Wings go in front of the rider (user decision) unless a frame would hide the rider:
+    each mount's item.json gets "wings_behind", the frames that cover more than
+    MAX_WING_COVER of the base rider (at that mount's saddle offset). RiderView reads it."""
+    comp_p = WORK / "base_composite.png"
+    mounts = OUT / "mount"
+    if not comp_p.exists() or not mounts.exists():
+        return
+    recipes = json.loads(RECIPES.read_text())
+    canon = next(m["id"] for m in recipes["mount"] if m.get("canonical"))
+    rider = keep_major(clean(diff_layer(load(mounts / canon / "body.png"), load(comp_p))))
+    for d in sorted(mounts.iterdir()):
+        if not (d / "item.json").exists():
+            continue
+        meta = json.loads((d / "item.json").read_text())
+        sx, sy = meta.get("saddle_offset", [0, 0])
+        rm = alpha_mask(shift(rider, sx, sy))
+        n_r = max(1, sum(v for row in rm for v in row))
+        behind = []
+        for fr in ("stand", "flap", "glide"):
+            wm = alpha_mask(load(d / f"wings_{fr}.png"))
+            cover = sum(1 for y in range(len(wm)) for x in range(len(wm[0])) if wm[y][x] and rm[y][x]) / n_r
+            if cover > MAX_WING_COVER:
+                behind.append(fr)
+            print(f"  {d.name} wings_{fr}: covers {cover:.0%} of the rider" + (" -> behind" if cover > MAX_WING_COVER else ""))
+        meta["wings_behind"] = behind
+        (d / "item.json").write_text(json.dumps(meta, indent=2) + "\n")
 
 
 def write_catalog() -> Path:
@@ -663,6 +773,7 @@ def main() -> None:
         if before is not None:
             after = pl.balance()["subscription"]["generations"]
             print(f"generations used: {before - after:.1f}  (remaining {after:.1f})")
+    set_wing_order()
     print("catalog:", write_catalog())
     print("contact sheet:", contact_sheet())
 

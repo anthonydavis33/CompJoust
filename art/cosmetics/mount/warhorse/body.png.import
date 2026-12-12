@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dhlfc317kdlri"
-path="res://.godot/imported/stand.png-0c22dd322a178b033d24d5ed95b0ac26.ctex"
+uid="uid://ndr3ahw4epr"
+path="res://.godot/imported/body.png-0c8a7cadd7932896306c7b9290bd92fe.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://art/cosmetics/mount/warhorse/stand.png"
-dest_files=["res://.godot/imported/stand.png-0c22dd322a178b033d24d5ed95b0ac26.ctex"]
+source_file="res://art/cosmetics/mount/warhorse/body.png"
+dest_files=["res://.godot/imported/body.png-0c8a7cadd7932896306c7b9290bd92fe.ctex"]
 
 [params]
 

@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://cyih5xhua1f7v"
-path="res://.godot/imported/glide.png-6ae6d13388efa88c8cfb7bc481fef902.ctex"
+uid="uid://b2l6j3sujt0br"
+path="res://.godot/imported/wings_stand.png-3ea8a83f69e35f90fad998cd24e05672.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://art/cosmetics/mount/warhorse/glide.png"
-dest_files=["res://.godot/imported/glide.png-6ae6d13388efa88c8cfb7bc481fef902.ctex"]
+source_file="res://art/cosmetics/mount/warhorse/wings_stand.png"
+dest_files=["res://.godot/imported/wings_stand.png-3ea8a83f69e35f90fad998cd24e05672.ctex"]
 
 [params]
 

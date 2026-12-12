@@ -4,6 +4,6 @@
     "id": "gold_scale",
     "name": "Gilded Scale",
     "seed": 42,
-    "desc": "give the rider golden scale mail chest armor with a blue sash"
+    "desc": "give the rider golden scale mail chest armor with a blue sash, keep the rider's pose and arm position exactly the same"
   }
 }

@@ -9,11 +9,14 @@ extends RefCounted
 
 const CATALOG_PATH := "res://art/cosmetics/catalog.json"
 const LOADOUT_PATH := "user://loadout.cfg"
-## Game px per art px. The rider template's hitbox is 48 art px (16..64 of the 80 px canvas);
-## it is drawn at the sim's 28 px hitbox. (Art was generated for 24 px = exactly 0.5.)
-const HITBOX_ART_PX := 48.0
-const ART_SCALE := 28.0 / HITBOX_ART_PX
-const CANVAS := 80  ## rider-layer canvas size in art px; its centre is the hitbox centre
+## Game px per art px for rider layers: exactly 0.5 (crisp, no fractional scaling). The
+## template's hitbox is 64 art px (32..96 of the 128 px canvas) = the sim's 32 px hitbox.
+const HITBOX_ART_PX := 64.0
+const ART_SCALE := 0.5
+const CANVAS := 128  ## rider-layer canvas size in art px; its centre is the hitbox centre
+## Game px per art px for effect art (trails, hits, deaths, dash ribbons). Effects were made
+## for the old rider scale; this keeps their size relative to the 32 px rider unchanged.
+const FX_SCALE := 32.0 / 48.0
 
 const RIDER_SLOTS := ["mount", "rider", "chest", "helmet", "lance", "trail", "dash", "bounce", "hit", "death"]
 const ARENA_SLOTS := ["background", "ground", "platform"]
@@ -171,7 +174,7 @@ static func draw_fx(ci: CanvasItem, it: Dictionary, age_ticks: int, at: Vector2,
 	var px: float = piv[0]
 	if flip:
 		px = r[2] - px
-	var dst := Rect2(at - Vector2(px, piv[1]) * ART_SCALE, Vector2(r[2], r[3]) * ART_SCALE)
+	var dst := Rect2(at - Vector2(px, piv[1]) * FX_SCALE, Vector2(r[2], r[3]) * FX_SCALE)
 	if flip:
 		dst.position.x += dst.size.x
 		dst.size.x = -dst.size.x
