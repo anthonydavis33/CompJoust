@@ -326,3 +326,22 @@ func _draw_marks() -> void:
 	var tri := PackedVector2Array([Vector2(x0, y), Vector2(x1, y), Vector2(x1 + f * 1.0, y + 4.0 + flutter)])
 	_marks.draw_colored_polygon(tri, col)
 	_marks.draw_polyline(PackedVector2Array([tri[0], tri[1], tri[2], tri[0]]), Color(0, 0, 0, 0.8), 1.0)
+	if _r.dazed > 0 and _r.lives > 0:
+		_draw_daze()
+
+
+## Ceiling daze (sim rule: a dazed rider loses every clash): stars circling the head.
+func _draw_daze() -> void:
+	var hh := _t.rider_h / 512.0
+	var c := Vector2(0, -hh + 3.0)  # around the helmet: a dazed rider is at the screen's top edge
+	var fade := 1.0
+	for i in 3:
+		var a := _tick * 0.25 + TAU * i / 3.0
+		var p := c + Vector2(cos(a) * 9.0, sin(a) * 2.5)
+		var front := sin(a) > 0.0
+		var col := Color(1, 0.92, 0.3, fade * (1.0 if front else 0.6))
+		var s := 2.5 if front else 1.5
+		_marks.draw_line(p - Vector2(s, 0), p + Vector2(s, 0), Color(0.3, 0.2, 0, fade), 3.0)
+		_marks.draw_line(p - Vector2(0, s), p + Vector2(0, s), Color(0.3, 0.2, 0, fade), 3.0)
+		_marks.draw_line(p - Vector2(s, 0), p + Vector2(s, 0), col, 1.0)
+		_marks.draw_line(p - Vector2(0, s), p + Vector2(0, s), col, 1.0)

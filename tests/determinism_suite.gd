@@ -146,8 +146,8 @@ func _check_types() -> void:
 
 
 ## Anti ceiling-camping: a rider tapping as fast as possible at the ceiling must not stay
-## pinned there. Flapping every 2 ticks for 3 s, it has to be slammed well clear of the
-## ceiling (40 px) at least once, and spend most of the time out of the top band.
+## pinned there. Flapping every 2 ticks for 3 s, the ceiling daze has to drop it well clear
+## of the ceiling (40 px) at least once, and it must spend most of the time out of the top band.
 func _check_ceiling_camping() -> void:
 	var t := SimTunables.new()
 	var s := SimStep.new_match(t, 1)
@@ -166,7 +166,7 @@ func _check_ceiling_camping() -> void:
 			if top < 6:
 				pinned += 1
 	if deepest >= 40 and pinned < 90:
-		_pass("ceiling camping: slammed down to %d px, pinned %d / 149 ticks" % [deepest, pinned])
+		_pass("ceiling camping: dazed down to %d px, pinned %d / 149 ticks" % [deepest, pinned])
 	else:
 		_fail("ceiling camping: deepest %d px, pinned %d / 149 ticks (rapid taps keep you at the top)" % [deepest, pinned])
 
@@ -184,6 +184,9 @@ func _check_joust_rules() -> void:
 		# Replay 2026-12-09_20-21-56 tick 906: a dashed over b and ended 6 px ahead, a full
 		# body above, both facing left. b's lance passes under a: height decides, b loses.
 		[-1, -1, false, 1, 27],
+		# Ceiling daze (6th field = which rider is dazed): the dazed one loses even when higher.
+		[1, -1, false, 0, 0, 0],   # face to face, a higher but dazed -> a loses
+		[1, 1, true, 0, 0, 0],     # a behind b would win by back hit, but a is dazed -> a loses
 	]
 	var ok := true
 	for c in cases:
@@ -199,8 +202,10 @@ func _check_joust_rules() -> void:
 		b.x = a.x + t.rider_w / 2
 		a.y = 120 * SimConst.SUB
 		b.y = a.y + (-t.rider_h / 3 if c[2] else t.rider_h / 3)
-		if c.size() > 4:
+		if c.size() > 4 and c[4] != 0:
 			b.y = a.y + c[4] * SimConst.SUB
+		if c.size() > 5:
+			(a if c[5] == 0 else b).dazed = 1
 		a.facing = c[0]
 		b.facing = c[1]
 		SimStep._collide(s, t)
@@ -209,7 +214,7 @@ func _check_joust_rules() -> void:
 			ok = false
 			_fail("joust rule %s: loser P%d, expected P%d" % [str(c), loser + 1, c[3] + 1])
 	if ok:
-		_pass("joust rules: height face-to-face, lance-level back hits beat height")
+		_pass("joust rules: height face-to-face, lance-level back hits beat height, ceiling daze loses")
 
 
 func _check_snapshot_roundtrip() -> void:

@@ -87,15 +87,19 @@ func _poll_aggressive(s: MatchState, t: SimTunables, me: RiderState, op: RiderSt
 	var target_y := clampi(op.y - (12 + _rand(5)) * SUB, 46 * SUB, maxi(46 * SUB, floor_y))
 	var above := me.y < op.y - 4 * SUB
 	var hdir := toward
-	if not above and absi(dx) < 50 * SUB:
+	if op.dazed > 0 and me.dazed == 0:
+		target_y = op.y  # a dazed rider loses any clash: go straight for them
+	elif not above and absi(dx) < 50 * SUB:
 		hdir = -toward  # underneath and close: peel off to climb over them
 	var input := SimInput.NONE
 	var need_lift := me.y > target_y or me.vy > 1 * SUB
-	if me.y < 42 * SUB and me.vy < 0:
-		need_lift = false
-	if need_lift or me.vx * hdir < 384:
+	# Where its top will be in ~8 ticks: stop flapping in time to coast up under the ceiling.
+	var near_ceiling := me.y - t.rider_h / 2 + mini(0, me.vy) * 8 < 10 * SUB
+	if near_ceiling:
+		need_lift = false  # touching the ceiling dazes you: stay just under it
+	if need_lift or (me.vx * hdir < 384 and not near_ceiling):
 		input |= SimInput.flap(hdir)
-	if me.dash_cd == 0 and absi(dx) < 150 * SUB and (above or absi(op.y - me.y) < 8 * SUB) \
-			and absi(op.y - me.y) < 30 * SUB:
+	var reach := absi(dx) < 150 * SUB and absi(op.y - me.y) < 30 * SUB
+	if me.dash_cd == 0 and reach and (above or absi(op.y - me.y) < 8 * SUB or (op.dazed > 0 and me.dazed == 0)):
 		input |= SimInput.dash(toward)
 	return input

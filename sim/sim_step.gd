@@ -84,8 +84,8 @@ static func _apply_input(s: MatchState, t: SimTunables, r: RiderState, input: in
 		return
 	var fd := SimInput.flap_dir(input)
 	var dd := SimInput.dash_dir(input)
-	if r.flap_lock > 0:
-		fd = 0  # slammed off the ceiling for camping it
+	if r.dazed > 0:
+		return  # dazed off the ceiling: no flaps, no dashes - the rider just falls
 
 	# Flap first, so a flap+dash on the same tick still dashes.
 	if fd != 0 and r.dash_ticks > 0:
@@ -151,16 +151,9 @@ static func _move(s: MatchState, t: SimTunables, r: RiderState) -> void:
 		r.y = SimConst.CEILING_Y + hh
 		if r.vy < 0:
 			r.vy = -r.vy * t.ceiling_restitution_pct / 100
-			# Camping the ceiling (rapid taps pinning you there) is punished: a quick streak of
-			# bounces ends in a slam down with flaps locked for a moment.
-			if r.ev_ceiling >= 0 and s.tick - r.ev_ceiling < t.ceiling_streak_window:
-				r.ceiling_streak += 1
-			else:
-				r.ceiling_streak = 1
-			if t.ceiling_streak_max > 0 and r.ceiling_streak >= t.ceiling_streak_max:
-				r.vy = maxi(r.vy, t.ceiling_slam_vy)
-				r.flap_lock = t.ceiling_slam_lock
-				r.ceiling_streak = 0
+			# Ceiling daze: no control for a moment (you fall), and you lose any clash.
+			r.dazed = t.ceiling_daze
+			r.dash_ticks = 0
 			r.ev_ceiling = s.tick
 
 	# Landing (one-way surfaces, only while moving down or level).
@@ -171,6 +164,7 @@ static func _move(s: MatchState, t: SimTunables, r: RiderState) -> void:
 			r.y = top - hh
 			r.vy = 0
 			r.grounded = 1
+			r.dazed = 0  # the ceiling daze lasts until you land
 
 
 static func _landing_surface(s: MatchState, t: SimTunables, r: RiderState, prev_bottom: int, bottom: int) -> int:
@@ -210,7 +204,9 @@ static func _collide(s: MatchState, t: SimTunables) -> void:
 	# other's back. It wins whatever the heights - but only if its lance tip is level
 	# with the victim's body (not passing over or under it). Otherwise: height.
 	var a_wins := diff > 0
-	if is_back_hit(a, b, sx, t):
+	if (a.dazed > 0) != (b.dazed > 0):
+		a_wins = b.dazed > 0  # dazed off the ceiling: loses whatever the heights
+	elif is_back_hit(a, b, sx, t):
 		a_wins = a.facing == sx  # a faces toward b: a is behind b
 	elif absi(diff) <= t.equal_height_threshold:
 		_bounce(s, t, a, b, sx, dx, dy)
@@ -299,6 +295,7 @@ static func _environment(s: MatchState, t: SimTunables, r: RiderState, idx: int)
 			if r.vy > 0:
 				r.vy = 0
 			r.grounded = 1
+			r.dazed = 0
 		else:
 			r.ev_lava = s.tick
 			r.death_x = r.x
@@ -322,8 +319,7 @@ static func _lose_and_respawn(t: SimTunables, r: RiderState, idx: int, tick: int
 	r.lives -= 1
 	r.hand_timer = 0
 	r.dash_ticks = 0
-	r.ceiling_streak = 0
-	r.flap_lock = 0
+	r.dazed = 0
 	r.vx = 0
 	r.vy = 0
 	r.grounded = 0
@@ -343,8 +339,7 @@ static func _tick_timers(r: RiderState) -> void:
 		r.invuln -= 1
 	if r.dash_cd > 0:
 		r.dash_cd -= 1
-	if r.flap_lock > 0:
-		r.flap_lock -= 1
+
 
 
 static func _check_end(s: MatchState, t: SimTunables) -> void:

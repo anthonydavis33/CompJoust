@@ -68,7 +68,8 @@ Living record of every decision and tunable. Update it in the same commit as the
   6. Ceiling bounce.
   7. Landing.
 - **Ceiling:** reflects upward speed downward at `ceiling_restitution_pct`, with an impact flash and sound.
-- **Anti ceiling-camping** (sim v5, user direction 2026-12-12: "Ranked games should be about skill, not cheating the top of the map"). Tapping fast pinned a rider to the ceiling, which made them very hard to hit; the aggressive bot exposed it. Ceiling bounces less than `ceiling_streak_window` ticks apart form a streak, and the `ceiling_streak_max`-th one slams the rider down at `ceiling_slam_vy` with flaps ignored for `ceiling_slam_lock` ticks (about 120 px of fall). RiderState carries `ceiling_streak` and `flap_lock`; respawn clears them. Test: `_check_ceiling_camping` (flapping every 2 ticks at the ceiling for 3 s must get slammed at least 40 px down and stay out of the top 6 px most of the time).
+- **Ceiling daze** (sim v6, user direction 2026-12-12: "Ranked games should be about skill, not cheating the top of the map"). Height wins a clash and nobody can get above a rider at the ceiling, so the top band was the safest place in the arena: tapping fast pinned you there, and the aggressive bot spent 56% of a match within 40 px of the top (phone replay 2026-12-12_09-43-55). Touching the ceiling now dazes you **until you land on a platform or the ground**: all your inputs are ignored (you fall) and you lose every clash with an undazed rider, whatever the heights or a back hit. Stars circle the dazed rider's helmet. It's brutal on purpose: falling through a gap once the lava has risen is fatal. Hovering just under the ceiling without touching is still allowed; it takes control. `RiderState.dazed` (1 = dazed); landing and respawn clear it. Tests: two daze cases in `_check_joust_rules`, and `_check_ceiling_camping` (flapping every 2 ticks at the ceiling for 3 s must drop at least 40 px and stay out of the top 6 px most of the time; it drops 208 px). History: sim v5 tried a slam after 3 quick bounces; the bot just climbed back within a second.
+- **Replay analysis:** `godot --headless --path . -s tools/analyze_replay.gd -- <file.cjr> [--trace]` prints each rider's time near the ceiling, flaps per second, ceiling bounces and dazes, and every life lost (hit, dazed hit, or lava/hand).
 - **Landing:** one-way surfaces, only while vy ≥ 0. Landing stops vy. Ground friction removes vx/16 per tick and snaps below 1/16 px.
 - **Dash:**
   - 8 ticks at 6 px/tick with vy held at 0 (true horizontal line). At the end, vx clamps to the max.
@@ -109,10 +110,7 @@ Living record of every decision and tunable. Update it in the same commit as the
 | max_speed_x / max_rise / max_fall | 1024 / 1536 / 1280 | 4 / 6 / 5 px/tick |
 | air_drag_div / ground_friction_div | 128 / 16 | lose 1/div of vx per tick |
 | ceiling_restitution_pct | 80 | |
-| ceiling_streak_window | 40 | ticks between ceiling bounces that still count as a streak |
-| ceiling_streak_max | 3 | the 3rd quick ceiling bounce slams you down (0 = off) |
-| ceiling_slam_vy | 1280 | 5 px/tick down after the slam |
-| ceiling_slam_lock | 24 | ticks of ignored flaps after the slam |
+| ceiling_daze | 1 | touching the ceiling dazes you until you land (0 = off) |
 | dash_speed / dash_ticks / dash_cooldown | 1536 / 10 / 90 | 6 px/tick × 10 = 60 px (was 8 ticks, 48 px; user wanted it to go further) |
 | flap_cancels_dash | 1 | |
 | equal_height_threshold | 1024 | 4 px |
@@ -183,7 +181,7 @@ On Android:
 
 - **Strategy:** stays above the opponent, approaches when higher and retreats when lower. It avoids the ceiling and the hand zone, and dashes when it is slightly above and close.
 - **Levels:** easy, normal and hard, which change its reaction interval and dash eagerness. The golden replays in `tests/determinism_suite.gd` use these three, so changing them changes the goldens.
-- **Aggressive** (level 3, user direction 2026-12-12: "these bots need to be more aggressive for testing"): never regroups, climbs to just above the opponent, charges straight at them and dashes as soon as they are within 150 px at a winning height; it only peels away when it is underneath at close range. It is the default in the menu and for `--autostart` while playtesting. Two of them finish a match in seconds.
+- **Aggressive** (level 3, user direction 2026-12-12: "these bots need to be more aggressive for testing"): never regroups, climbs to just above the opponent (stopping its flaps in time to stay off the ceiling), charges straight at them and dashes as soon as they are within 150 px at a winning height, or at any height if they are dazed; it only peels away when it is underneath at close range. It is the default in the menu and for `--autostart` while playtesting. Two of them finish a match in seconds.
 
 ## Rendering
 
