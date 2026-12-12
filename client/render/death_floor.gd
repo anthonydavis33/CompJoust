@@ -35,16 +35,17 @@ static func draw_floor(ci: CanvasItem, y: float, time: float, w: float, h: float
 ## The hand's arm from `base` (on or under the floor surface) to `tip`, with the hand at
 ## the tip, leaning along the arm. Draw it BEFORE draw_floor: the floor hides whatever is
 ## still under the surface. `closed`: a fist (holding a rider). `f` 0..1: how close it is
-## to grabbing (warning colour).
-static func draw_arm(ci: CanvasItem, base: Vector2, tip: Vector2, closed: bool, f: float) -> void:
+## to grabbing (warning colour). `with_hand` false: the bare arm (the fist holding a rider
+## is drawn separately, over the rider).
+static func draw_arm(ci: CanvasItem, base: Vector2, tip: Vector2, closed: bool, f: float, with_hand := true) -> void:
 	var d := tip - base
 	if d.length() < 1.0:
 		return
 	var ang := atan2(d.x, -d.y)  # 0 = straight up
 	if kind() == "bones":
-		_skeletal_arm(ci, base, tip, ang, closed, f)
+		_skeletal_arm(ci, base, tip, ang, closed, f, with_hand)
 	else:
-		_troll_arm(ci, base, tip, ang, closed, COL_HAND.lerp(COL_HAND_WARN, f))
+		_troll_arm(ci, base, tip, ang, closed, COL_HAND.lerp(COL_HAND_WARN, f), with_hand)
 
 
 ## The fist closed around a held rider, drawn over the rider. `side`: where the arm comes from.
@@ -91,10 +92,12 @@ static func _lava(ci: CanvasItem, y: float, time: float, w: float, h: float) -> 
 	ci.draw_polyline(pts.slice(1, pts.size() - 1), COL_LAVA_HI, 1.0)
 
 
-static func _troll_arm(ci: CanvasItem, base: Vector2, tip: Vector2, ang: float, closed: bool, col: Color) -> void:
+static func _troll_arm(ci: CanvasItem, base: Vector2, tip: Vector2, ang: float, closed: bool, col: Color, with_hand: bool) -> void:
 	var n := (tip - base).normalized().orthogonal()
 	ci.draw_colored_polygon(PackedVector2Array([base + n * 8.0, tip + n * 6.0, tip - n * 6.0, base - n * 8.0]), col)
 	ci.draw_line(base + n * 4.0, tip + n * 3.0, col.lightened(0.15), 1.0)
+	if not with_hand:
+		return
 	ci.draw_set_transform(tip, ang, Vector2.ONE)
 	if closed:
 		ci.draw_rect(Rect2(-9, -10, 18, 10), col.lightened(0.15))
@@ -196,7 +199,7 @@ static func _skull(ci: CanvasItem, at: Vector2, a: float, seed: int) -> void:
 
 ## A skeleton's forearm (radius and ulna) and hand, the Grave Grip hand art, leaning along
 ## the arm. Glows green and its ripples brighten as the grab nears.
-static func _skeletal_arm(ci: CanvasItem, base: Vector2, tip: Vector2, ang: float, closed: bool, f: float) -> void:
+static func _skeletal_arm(ci: CanvasItem, base: Vector2, tip: Vector2, ang: float, closed: bool, f: float, with_hand: bool) -> void:
 	var d := (tip - base).normalized()
 	var n := d.orthogonal()
 	for side in [-1.0, 1.0]:
@@ -205,6 +208,8 @@ static func _skeletal_arm(ci: CanvasItem, base: Vector2, tip: Vector2, ang: floa
 		ci.draw_line(a, b, BONE_DARK, 4.0)
 		ci.draw_line(a, b, BONE, 2.2)
 	ci.draw_circle(tip, 3.0, BONE)  # wrist knob
+	if not with_hand:
+		return
 	var tex := _hand_tex(closed)
 	if tex != null:
 		var sc := BONE_HAND_SCALE * (1.1 if closed else 1.0)
@@ -224,3 +229,56 @@ static func draw_ripples(ci: CanvasItem, x: float, y: float, f: float) -> void:
 		ci.draw_arc(Vector2(x, y + 0.5), 6.0 + u * 12.0, PI * 1.05, TAU * 0.975, 16,
 			Color(col, (0.5 + 0.4 * f) * (1.0 - u)), 1.0)
 	ci.draw_line(Vector2(x - 9, y), Vector2(x + 9, y), Color(col, 0.35 + 0.4 * f), 1.0)
+
+
+const SPLASH_TICKS := 45  ## how long a splash lasts
+const SPLASH_G := 0.11  ## px/tick² on the droplets and debris
+
+
+## A splash where the hand breaks the surface at `at`, thrown along `dir` (the way the arm
+## is moving: out of the floor, or straight up as it sinks back). `age` in ticks. `debris`:
+## also fling out a couple of bones and a skull (bone river) or fat blobs (lava).
+static func draw_splash(ci: CanvasItem, at: Vector2, dir: Vector2, age: float, seed: int, debris: bool) -> void:
+	if age < 0.0 or age > SPLASH_TICKS:
+		return
+	var bones := kind() == "bones"
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed
+	var aim := atan2(dir.x, -dir.y)
+	var col_a := Color(0.62, 0.92, 0.62) if bones else COL_LAVA_HI
+	var col_b := Color(0.28, 0.50, 0.32) if bones else COL_LAVA
+	var fade := clampf(1.3 - age / SPLASH_TICKS, 0.0, 1.0)
+	# Droplets in a fan along the throw, falling back under gravity.
+	for i in 16:
+		var ang := aim + rng.randf_range(-0.6, 0.6)
+		var v := Vector2(sin(ang), -cos(ang)) * rng.randf_range(0.9, 2.5)
+		var p := at + v * age + Vector2(0, 0.5 * SPLASH_G * age * age)
+		if p.y > at.y + 1.0:
+			continue
+		var sz := 3.0 if i % 4 == 0 else 2.0
+		ci.draw_rect(Rect2((p - Vector2(sz, sz) * 0.5).round(), Vector2(sz, sz)), Color(col_a if i % 2 else col_b, fade))
+	# The surface jumps up in a little crown, then settles.
+	if age < 12.0:
+		var u := age / 12.0
+		var hgt := sin(u * PI) * 5.0
+		for k in [-1.0, 1.0]:
+			ci.draw_line(at + Vector2(k * 3.0, 0), at + Vector2(k * (4.0 + u * 5.0), -hgt), Color(col_a, 1.0 - u), 1.0)
+	if not debris:
+		return
+	# A couple of bones and a skull (or fat lava blobs), heavier, spinning as they fly.
+	var tex := _bone_tex() if bones else null
+	for i in 3:
+		var ang := aim + rng.randf_range(-0.45, 0.45)
+		var v := Vector2(sin(ang), -cos(ang)) * rng.randf_range(1.5, 2.3)
+		var p := at + v * age + Vector2(0, 0.5 * SPLASH_G * 1.2 * age * age)
+		if p.y > at.y + 2.0:
+			continue
+		if not bones:
+			ci.draw_circle(p, 2.5, Color(COL_LAVA_HI, fade))
+		elif i == 2:
+			_skull(ci, p, 1.0, seed)
+		elif tex != null:
+			var spin := rng.randf_range(-0.35, 0.35) * age + rng.randf() * TAU
+			ci.draw_set_transform(p, spin, Vector2(0.4, 0.4))
+			ci.draw_texture(tex, -tex.get_size() * 0.5)
+			ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)

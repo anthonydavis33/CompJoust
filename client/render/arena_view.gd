@@ -162,14 +162,10 @@ func _draw() -> void:
 
 	# The hands' arms first: the floor drawn over them hides what is still under the surface.
 	var hands_on := SimStep.hand_active(s, t)
-	if hands_on:
-		for p in 2:
-			_draw_hand_for(s, t, p, lava_y)
+	_draw_arms(s, t, lava_y, hands_on)
 	# The death floor (lava, or the background's own theme), then the ground above it.
 	DeathFloor.draw_floor(self, lava_y, _time, W, H)
-	if hands_on:
-		for p in 2:
-			_draw_ripples_for(s, t, p, lava_y)
+	_draw_hand_surface(s, lava_y)
 
 	# Ground slab: only the part above the lava is drawn, so it visibly sinks in.
 	var gt := s.ground_top * PX
@@ -200,25 +196,80 @@ func _hand_base(r: RiderState, pos: Vector2, lava_y: float) -> Vector2:
 	return Vector2(pos.x + side * 26.0, lava_y + 4.0)
 
 
-## Reaching for a rider in its reach, or holding one (the fist itself is drawn by FxView,
-## over the rider).
-func _draw_hand_for(s: MatchState, t: SimTunables, p: int, lava_y: float) -> void:
-	var r := s.riders[p]
-	if r.lives <= 0 or game.is_over():
-		return
-	var pos := game.render_pos(p)
-	var base := _hand_base(r, pos, lava_y)
-	var feet := pos + Vector2(0, t.rider_h * PX * 0.5)
-	if r.grabbed != 0:
-		DeathFloor.draw_arm(self, base, feet + Vector2(0, 2), false, 1.0)
-	elif r.hand_timer > 0:
-		var f := clampf(float(r.hand_timer) / maxf(1.0, t.hand_delay), 0.0, 1.0)
-		DeathFloor.draw_arm(self, base, base.lerp(feet, 0.2 + 0.8 * f), false, f)
+## Each hand's look (view only, the sim just says reaching / holding): it bursts out of the
+## floor with a splash, reaches, holds (bare arm: the fist is drawn over the rider by FxView),
+## and once let go (escape, or the rider left its reach) the open hand comes back and sinks,
+## with a splash going up where it goes under.
+const ARM_NONE := 0
+const ARM_REACH := 1
+const ARM_HOLD := 2
+const ARM_SINK := 3
+const ARM_SINK_TICKS := 26
+var _arm_mode := [ARM_NONE, ARM_NONE]
+var _arm_base := [Vector2.ZERO, Vector2.ZERO]
+var _arm_tip := [Vector2.ZERO, Vector2.ZERO]
+var _arm_f := [0.0, 0.0]
+var _arm_since := [0, 0]
+var _splashes: Array = []  ## [surface point, direction, tick, seed, debris]
+var _arm_tick := -1
 
 
-func _draw_ripples_for(s: MatchState, t: SimTunables, p: int, lava_y: float) -> void:
-	var r := s.riders[p]
-	if r.lives <= 0 or game.is_over() or (r.grabbed == 0 and r.hand_timer <= 0):
-		return
-	var f := 1.0 if r.grabbed != 0 else clampf(float(r.hand_timer) / maxf(1.0, t.hand_delay), 0.0, 1.0)
-	DeathFloor.draw_ripples(self, _hand_base(r, game.render_pos(p), lava_y).x, lava_y, f)
+func _draw_arms(s: MatchState, t: SimTunables, lava_y: float, hands_on: bool) -> void:
+	if s.tick < _arm_tick:  # a replay restarted or seeked back
+		_arm_mode = [ARM_NONE, ARM_NONE]
+		_splashes.clear()
+	_arm_tick = s.tick
+	for p in 2:
+		var r := s.riders[p]
+		var mode := ARM_NONE
+		if hands_on and r.lives > 0 and not game.is_over():
+			if r.grabbed != 0:
+				mode = ARM_HOLD
+			elif r.hand_timer > 0:
+				mode = ARM_REACH
+		var prev: int = _arm_mode[p]
+		if mode != ARM_NONE:
+			var pos := game.render_pos(p)
+			var feet := pos + Vector2(0, t.rider_h * PX * 0.5)
+			var base := _hand_base(r, pos, lava_y)
+			var tip := feet + Vector2(0, 2)
+			var f := 1.0
+			if mode == ARM_REACH:
+				f = clampf(float(r.hand_timer) / maxf(1.0, t.hand_delay), 0.0, 1.0)
+				tip = base.lerp(feet, 0.2 + 0.8 * f)
+			if prev == ARM_NONE or prev == ARM_SINK:
+				_splashes.append([Vector2(base.x, lava_y), (feet - base).normalized(), s.tick, s.tick * 7 + p, true])
+			_arm_mode[p] = mode
+			_arm_base[p] = base
+			_arm_tip[p] = tip
+			_arm_f[p] = f
+			DeathFloor.draw_arm(self, base, tip, false, f, mode == ARM_REACH)
+		elif prev == ARM_REACH or prev == ARM_HOLD:
+			# Let go. If the rider is gone (dragged under, match over) the hand goes with them.
+			var alive := r.lives > 0 and not game.is_over()
+			_arm_mode[p] = ARM_SINK if alive else ARM_NONE
+			_arm_since[p] = s.tick
+		if _arm_mode[p] == ARM_SINK:
+			var age := s.tick - int(_arm_since[p])
+			var base: Vector2 = _arm_base[p]
+			if age >= ARM_SINK_TICKS:
+				_arm_mode[p] = ARM_NONE
+				_splashes.append([Vector2(base.x, lava_y), Vector2.UP, s.tick, s.tick * 7 + p + 3, false])
+			else:
+				var k := clampf((age - 6.0) / (ARM_SINK_TICKS - 6.0), 0.0, 1.0)  # a beat, then down
+				DeathFloor.draw_arm(self, base, (_arm_tip[p] as Vector2).lerp(base, k * k), false,
+					float(_arm_f[p]) * (1.0 - k), true)
+
+
+## In front of the floor: ripples where an arm is in the water, and the splashes.
+func _draw_hand_surface(s: MatchState, lava_y: float) -> void:
+	for p in 2:
+		if _arm_mode[p] != ARM_NONE:
+			DeathFloor.draw_ripples(self, (_arm_base[p] as Vector2).x, lava_y, float(_arm_f[p]))
+	var keep: Array = []
+	for sp in _splashes:
+		var age := s.tick - int(sp[2])
+		if age <= DeathFloor.SPLASH_TICKS:
+			DeathFloor.draw_splash(self, sp[0], sp[1], age, sp[3], sp[4])
+			keep.append(sp)
+	_splashes = keep

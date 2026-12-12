@@ -101,7 +101,10 @@ Living record of every decision and tunable. Update it in the same commit as the
   - **A held rider loses every clash** (user choice), like a dazed one: getting grabbed while the opponent is near is the danger.
   - Dragged into the hazard: the match is lost (above).
   - Feel: about 10 taps a second escapes in ~1.3 s, 12 in ~0.6 s; 8.6 or slower is dragged under in about 1 s.
-  - Look: the arm comes out of the floor on the side of the arena the rider is on (left half: from the left, about 26 px off to that side), reaching up at a slant as the grab nears, with ripples that brighten. Holding, the arm runs from there to the rider and the fist closes over the mount's legs (drawn over the rider). `RiderState.grabbed`, `grab_side` (visual), `grab_y` (the catch point).
+  - Look: the arm comes out of the floor on the side of the arena the rider is on (left half: from the left, about 26 px off to that side), reaching up at a slant as the grab nears, with ripples that brighten. Holding, the arm runs from there to the rider and the fist closes over the mount's legs (drawn over the rider). Look sequence (user direction 2026-12-12), view only, in `ArenaView._draw_arms`:
+    - Bursting out: a splash thrown the way the arm comes out (droplets in a fan, a crown on the surface), plus a couple of bones and a skull flung out of the bone river (fat blobs from lava). `DeathFloor.draw_splash`.
+    - Holding: only the bare arm under the fist; the open hand is not drawn behind the rider.
+    - Let go (escape, or the rider leaves its reach): the fist disappears, the open hand comes back where it held, waits a beat, sinks, and a small splash goes straight up where it goes under. Dragged under: the hand goes down with the rider, no sink. `RiderState.grabbed`, `grab_side` (visual), `grab_y` (the catch point).
   - Bots mash when held (Easy 8.6, Medium 10, Hard 12 taps/s, so Easy usually gets dragged) and go for a held opponent like a dazed one.
   - Test: `_check_hand_grab` (idle rider dragged under and loses the match; mashing every 6 ticks breaks free; a held rider loses a clash it would win on height).
 - **Ledges in sudden death:** they stay until the lava reaches them, then stop being solid.
