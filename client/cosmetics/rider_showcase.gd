@@ -249,6 +249,9 @@ func _draw_back() -> void:
 	if bg != null:
 		var src := Rect2(bg.get_width() * 0.5 - _w() * 0.5, bg.get_height() * 0.62 - _h() * 0.5, _w(), _h())
 		_back.draw_texture_rect_region(bg, Rect2(0, 0, _w(), _h()), src, Color(0.75, 0.75, 0.8))
+		_back.draw_set_transform(-src.position, 0.0, Vector2.ONE)  # same motion as in the arena
+		ArenaAmbient.draw(_back, Cosmetics.item(-1, "background"), _tick / 60.0)
+		_back.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	# Landing platform from the selected arena, centred at the bottom.
 	var plat := Cosmetics.item(-1, "platform")
 	var tex := Cosmetics.tex(plat, "platform.png")

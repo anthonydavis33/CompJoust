@@ -179,30 +179,42 @@ static func _void_ribbon(ci: CanvasItem, pts: PackedVector2Array, normals: Packe
 				ci.draw_rect(Rect2(sp + Vector2(0, -1), Vector2(1, 3)), Color(col, a * 0.6))
 
 
-## Bone Trail: a bone drops out the back every few ticks, tumbles where it was dropped and
-## fades over the same distance as the other trails.
+## Bone Trail: bones drop out the back, tumble where they were dropped and fade over the same
+## distance as the other trails. One big bone every BONE_EVERY ticks (it fades on an ease-out,
+## staying solid most of the way), plus three smaller streams off to the sides at other phases.
 const BONE_EVERY := 7
+const BONE_STREAMS := [  # [scale, side offset px, phase ticks, fade power]
+	[0.45, 0.0, 0, 3.0],
+	[0.3, -5.0, 2, 1.2],
+	[0.26, 4.0, 4, 1.2],
+	[0.2, -1.5, 5, 1.0],
+]
 static func _bone_trail(ci: CanvasItem, pts: PackedVector2Array, it: Dictionary, now: int, p: int,
 		vis: float) -> void:
 	var tex := Cosmetics.tex(it, "bone.png")
 	var n := pts.size()
-	var age := now % BONE_EVERY
-	while age < n:
-		var u := float(age) / (n - 1)
-		var born := now - age
-		var spin := FxView.hash01(born * 7 + p) * TAU + age * (0.12 + 0.1 * FxView.hash01(born))
-		var drift := Vector2(0, age * age * 0.006)  # a little drop as it falls behind
-		var at := pts[age] + drift + Vector2(0, (FxView.hash01(born * 3) - 0.5) * 6.0)
-		var a := vis * (1.0 - u) * minf(1.0, age / 2.0)
-		if tex != null:
-			var sc := 0.45 * (1.0 - 0.3 * u)
-			ci.draw_set_transform(at, spin, Vector2(sc, sc))
-			ci.draw_texture(tex, -tex.get_size() * 0.5, Color(1, 1, 1, a))
-			ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-		else:
-			var d := Vector2.from_angle(spin) * 4.0
-			ci.draw_line(at - d, at + d, Color(0.95, 0.92, 0.8, a), 2.0)
-		age += BONE_EVERY
+	for si in BONE_STREAMS.size():
+		var st: Array = BONE_STREAMS[si]
+		var age := posmod(now - int(st[2]), BONE_EVERY)
+		while age < n:
+			var u := float(age) / (n - 1)
+			var born := now - age
+			var h := FxView.hash01(born * 7 + p * 3 + si * 101)
+			var spin := h * TAU + age * (0.12 + 0.1 * FxView.hash01(born + si))
+			var i0 := mini(age, n - 1)
+			var d := pts[maxi(i0 - 1, 0)] - pts[mini(i0 + 1, n - 1)]
+			var nrm := Vector2(-d.y, d.x).normalized() if d.length() > 0.01 else Vector2.UP
+			var at := pts[i0] + nrm * float(st[1]) + Vector2(0, age * age * 0.006 + (h - 0.5) * 4.0)
+			var a := vis * (1.0 - pow(u, float(st[3]))) * minf(1.0, age / 2.0)
+			var sc := float(st[0]) * (1.0 - 0.25 * u)
+			if tex != null:
+				ci.draw_set_transform(at, spin, Vector2(sc, sc))
+				ci.draw_texture(tex, -tex.get_size() * 0.5, Color(1, 1, 1, a))
+				ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+			else:
+				var v := Vector2.from_angle(spin) * 9.0 * sc
+				ci.draw_line(at - v, at + v, Color(0.95, 0.92, 0.8, a), 2.0)
+			age += BONE_EVERY
 
 
 static func _strip(ci: CanvasItem, pts: PackedVector2Array, normals: PackedVector2Array, widths: PackedFloat32Array,

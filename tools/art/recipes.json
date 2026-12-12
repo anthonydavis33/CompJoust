@@ -292,13 +292,43 @@
       "id": "dusk_peaks",
       "name": "Dusk Peaks",
       "seed": 73,
-      "desc": "2D side view game background, wide open landscape view with no frame, no border, no walls and no window: dusk sky with soft purple and orange gradient, distant dark blue mountain silhouettes and a small castle far away, muted low contrast colors, no characters, no foreground ground"
+      "desc": "2D side view game background, wide open landscape view with no frame, no border, no walls and no window: dusk sky with soft purple and orange gradient, distant dark blue mountain silhouettes and a small castle far away, muted low contrast colors, no characters, no foreground ground",
+      "ambient": "leaves"
     },
     {
       "id": "storm_sea",
       "name": "Storm Sea",
-      "seed": 72,
-      "desc": "2D side view game background: dark stormy night sky with heavy clouds and a faint moon over a distant sea and cliffs, muted low contrast blue-grey colors, no characters, no foreground ground"
+      "seed": 172,
+      "desc": "2D side view game background: stormy night over a distant sea and cliffs, heavy rolling clouds lit in deep purple, teal and magenta tones, a glowing moon breaking through the clouds, turquoise waves with white foam, a distant lighthouse on the cliffs, rich but soft colors, no characters, no foreground ground",
+      "ambient": "lightning"
+    },
+    {
+      "id": "aztec_necro",
+      "name": "Necropolis Temple",
+      "premium": true,
+      "seed": 174,
+      "ambient": "necro",
+      "desc": "2D side view game background: a huge ancient aztec stepped pyramid temple in the distance under a dark green night sky, a small robed necromancer on top of the temple raising his arms and casting a beam of glowing green magic up into the sky, jungle silhouettes, skull carvings, muted desaturated colors, no foreground ground",
+      "focus": [
+        145,
+        135
+      ],
+      "post": {
+        "saturation": 0.6
+      }
+    },
+    {
+      "id": "deep_space",
+      "name": "Deep Space",
+      "premium": true,
+      "seed": 175,
+      "ambient": "space",
+      "desc": "2D side view game background: deep outer space, a dark purple and blue nebula, scattered bright stars, a large ringed planet and a small moon in the distance, soft muted colors, no characters, no ground",
+      "post": {
+        "saturation": 0.8,
+        "contrast": 0.8,
+        "brightness": 0.85
+      }
     }
   ],
   "ground": [
@@ -320,7 +350,12 @@
       "id": "mossy_stone",
       "name": "Mossy Stone",
       "seed": 91,
-      "desc": "wide flat floating stone ledge platform with a flat mossy top and rocky underside, side view, spans the full width of the image, pixel art game platform"
+      "desc": "wide flat floating stone ledge platform with a flat mossy top, varied grey and brown stones, small ferns and tiny flowers on top, roots and vines hanging from the rocky underside, side view, spans the full width of the image, pixel art game platform",
+      "variants": [
+        93,
+        94,
+        95
+      ]
     },
     {
       "id": "timber",

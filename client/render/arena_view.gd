@@ -130,17 +130,21 @@ func rider_view(p: int) -> RiderView:
 func _draw() -> void:
 	var s := game.state
 	var t := game.tunables
-	var bg_tex := Cosmetics.tex(Cosmetics.item(-1, "background"), "background.png")
+	var bg := Cosmetics.item(-1, "background")
+	var bg_tex := Cosmetics.tex(bg, "background.png")
 	if bg_tex != null:
 		draw_texture_rect(bg_tex, Rect2(0, 0, W, H), false, BG_DIM)
 	else:
 		draw_rect(Rect2(0, 0, W, H), COL_BG)
+	ArenaAmbient.draw(self, bg, _time)
 	draw_rect(Rect2(0, 0, W, 2), Color(0.55, 0.55, 0.65))
 
 	var lava_y := s.lava_y * PX
 	var plat := Cosmetics.item(-1, "platform")
 	var plat_tex := Cosmetics.tex(plat, "platform.png")
-	for ledge in SimConst.LEDGES:
+	var nvar: int = plat.get("variants", 1)
+	for li in SimConst.LEDGES.size():
+		var ledge: Array = SimConst.LEDGES[li]
 		var top: int = ledge[2]
 		if top >= s.lava_y:
 			continue
@@ -149,8 +153,13 @@ func _draw() -> void:
 		if plat_tex != null:
 			# Art is authored 1:1 at the ledge width; its walkable top row sits on the ledge top.
 			var sy: float = plat.get("surface_y", 0)
-			var pw := float(plat_tex.get_width())
-			draw_texture(plat_tex, Vector2(round((x0 + x1 - pw) * 0.5), top * PX - sy))
+			var ptex := plat_tex
+			if nvar > 1 and li % nvar > 0:  # each ledge gets its own variant
+				ptex = Cosmetics.tex(plat, "platform_%d.png" % (li % nvar))
+				if ptex == null:
+					ptex = plat_tex
+			var pw := float(ptex.get_width())
+			draw_texture(ptex, Vector2(round((x0 + x1 - pw) * 0.5), top * PX - sy))
 		else:
 			draw_rect(Rect2(x0, top * PX, x1 - x0, SimConst.LEDGE_THICKNESS * PX), COL_LEDGE)
 			draw_rect(Rect2(x0, top * PX, x1 - x0, 1), COL_LEDGE_TOP)

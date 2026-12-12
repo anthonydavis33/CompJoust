@@ -1,0 +1,11 @@
+{
+  "name": "Deep Space",
+  "recipe": {
+    "id": "deep_space",
+    "name": "Deep Space",
+    "premium": true,
+    "seed": 175,
+    "ambient": "space",
+    "desc": "2D side view game background: deep outer space, a dark purple and blue nebula, scattered bright stars, a large ringed planet and a small moon in the distance, soft muted colors, no characters, no ground"
+  }
+}

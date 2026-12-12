@@ -1,0 +1,11 @@
+{
+  "name": "Necropolis Temple",
+  "recipe": {
+    "id": "aztec_necro",
+    "name": "Necropolis Temple",
+    "premium": true,
+    "seed": 174,
+    "ambient": "necro",
+    "desc": "2D side view game background: a huge ancient aztec stepped pyramid temple in the distance under a dark green night sky, a small robed necromancer on top of the temple raising his arms and casting a beam of glowing green magic up into the sky, jungle silhouettes, skull carvings, muted desaturated colors, no foreground ground"
+  }
+}

@@ -3,7 +3,8 @@
   "recipe": {
     "id": "storm_sea",
     "name": "Storm Sea",
-    "seed": 72,
-    "desc": "2D side view game background: dark stormy night sky with heavy clouds and a faint moon over a distant sea and cliffs, muted low contrast blue-grey colors, no characters, no foreground ground"
+    "seed": 172,
+    "desc": "2D side view game background: stormy night over a distant sea and cliffs, heavy rolling clouds lit in deep purple, teal and magenta tones, a glowing moon breaking through the clouds, turquoise waves with white foam, a distant lighthouse on the cliffs, rich but soft colors, no characters, no foreground ground",
+    "ambient": "lightning"
   }
 }

@@ -938,13 +938,33 @@
   "background": [
    {
     "name": "Dusk Peaks",
+    "ambient": "leaves",
     "id": "dusk_peaks",
     "dir": "res://art/cosmetics/background/dusk_peaks/"
    },
    {
     "name": "Storm Sea",
+    "ambient": "lightning",
     "id": "storm_sea",
     "dir": "res://art/cosmetics/background/storm_sea/"
+   },
+   {
+    "name": "Necropolis Temple",
+    "premium": true,
+    "ambient": "necro",
+    "focus": [
+     145,
+     135
+    ],
+    "id": "aztec_necro",
+    "dir": "res://art/cosmetics/background/aztec_necro/"
+   },
+   {
+    "name": "Deep Space",
+    "premium": true,
+    "ambient": "space",
+    "id": "deep_space",
+    "dir": "res://art/cosmetics/background/deep_space/"
    }
   ],
   "ground": [
@@ -964,7 +984,8 @@
   "platform": [
    {
     "name": "Mossy Stone",
-    "surface_y": 9,
+    "surface_y": 7,
+    "variants": 3,
     "id": "mossy_stone",
     "dir": "res://art/cosmetics/platform/mossy_stone/"
    },

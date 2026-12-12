@@ -151,6 +151,10 @@ static func cmdline_fixed(p: int) -> bool:
 ## (never saved), so recordings can show any combination.
 static func _cmdline_loadouts() -> void:
 	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--arena="):
+			for pair in arg.substr(8).split(","):
+				if pair.contains(":"):
+					arena[pair.get_slice(":", 0)] = pair.get_slice(":", 1)
 		for p in 2:
 			var key := "--p%d=" % (p + 1)
 			if arg.begins_with(key):

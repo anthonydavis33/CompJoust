@@ -804,6 +804,12 @@ class Gen:
             if self.want("background", it["id"]):
                 print(f"background/{it['id']}")
                 im = pixen(it["desc"], ARENA_W, ARENA_H, it["seed"], no_bg=False)
+                # "post": tone a busy background down so it never competes with the riders.
+                from PIL import ImageEnhance
+                for k, cls in (("saturation", ImageEnhance.Color), ("contrast", ImageEnhance.Contrast),
+                               ("brightness", ImageEnhance.Brightness)):
+                    if k in it.get("post", {}):
+                        im = cls(im.convert("RGB")).enhance(it["post"][k]).convert("RGBA")
                 self.save_item("background", it["id"], {"name": it["name"], "recipe": it}, {"background.png": im})
         for it in self.r["ground"]:
             if self.want("ground", it["id"]):
@@ -814,11 +820,24 @@ class Gen:
         for it in self.r["platform"]:
             if self.want("platform", it["id"]):
                 print(f"platform/{it['id']}")
-                im = pixen(it["desc"], LEDGE_W, 36, it["seed"], no_bg=True)
-                bb = im.getbbox()
-                im = clean(im.crop((0, bb[1], im.width, bb[3])))
-                self.save_item("platform", it["id"], {"name": it["name"], "surface_y": surface_row(im), "recipe": it},
-                               {"platform.png": im})
+                # "variants": one image per seed, so each ledge in the arena looks different.
+                seeds = it.get("variants") or [it["seed"]]
+                imgs, surf = {}, 0
+                for k, seed in enumerate(seeds):
+                    im = pixen(it["desc"], LEDGE_W, 36, seed, no_bg=True)
+                    bb = im.getbbox()
+                    im = clean(im.crop((0, bb[1], im.width, bb[3])))
+                    imgs["platform.png" if k == 0 else f"platform_{k}.png"] = im
+                    if k == 0:
+                        surf = surface_row(im)
+                    else:  # align every variant's walkable top row with the first one's
+                        pad = surf - surface_row(im)
+                        if pad != 0:
+                            c = Image.new("RGBA", (im.width, im.height + abs(pad)), (0, 0, 0, 0))
+                            c.alpha_composite(im, (0, max(0, pad)))
+                            imgs[f"platform_{k}.png"] = c.crop((0, max(0, -pad), c.width, c.height))
+                self.save_item("platform", it["id"], {"name": it["name"], "surface_y": surf,
+                                                      "variants": len(seeds), "recipe": it}, imgs)
 
     def run(self) -> None:
         self.mounts()
@@ -997,7 +1016,7 @@ def write_catalog() -> Path:
             else:
                 meta = json.loads((d / "item.json").read_text())
             meta.pop("recipe", None)
-            for k in ("premium", "shader", "procedural", "hides_trail", "tint"):
+            for k in ("premium", "shader", "procedural", "hides_trail", "tint", "ambient", "focus"):
                 if k in rec:
                     meta[k] = rec[k]
             meta["id"] = rec["id"]

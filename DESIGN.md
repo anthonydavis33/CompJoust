@@ -208,6 +208,18 @@ Everything visible about a rider or the arena is a swappable cosmetic. Cosmetics
 - Death: Grave Grip. A torn hole rips open in the background, a giant bone hand reaches out, closes around the rider, pulls back through, and the rip seals (~1.2 s).
 - Moving shaders are `CosmeticShaders`; procedural effects are `PremiumFx`, shared by the game and the Profile preview. Sprites a procedural effect needs (bone hand, bone) are generated from the recipe's `"art"` map into the item folder.
 
+**Arena.**
+- Backgrounds: Dusk Peaks (falling leaves from the big tree), Storm Sea (recoloured in purple, teal and magenta; distant lightning over the sea now and then, kept far back with a glow in the clouds rather than a screen flash, user note), ★Necropolis Temple (aztec pyramids, a necromancer casting; desaturated to 60% so it stays behind the gameplay; souls rise up his beam), ★Deep Space (ringed planet and nebula, toned down; twinkling stars and shooting stars).
+- The motion is `ArenaAmbient`, picked by the background's `"ambient"` key. It runs on wall-clock time, never the sim, and is drawn right over the background, behind everything else. The Profile preview shows it too.
+- `"post"` in a background recipe tones the generated image down (saturation, contrast, brightness). `"focus"` is where the necromancer's hands are.
+- Platforms can have `"variants"`: one image per seed, all aligned on the same walkable row, and each ledge uses a different one. Mossy Stone has three (user: it lacked variation).
+
+**Full bodies** (user: the Void Walker on the dragon had no lower half). Riders were cut out of a horse image, so the hips and thighs that matched the saddle were missing; on other mounts there was a hole. `tools/art/fill_body.py` has the editor redraw each rider alone with the whole body and adds only its pixels below the torso. Every rider is whole on every mount, even when wings or armor cover parts of it.
+
+**Void Walker face:** the all-white head was a blank; it now has a dark opening at the front, like a hood, where the starfield shows through.
+
+**Bone Trail:** four streams of bones at slight side offsets and different sizes. The biggest fades on an ease-out curve (stays solid most of the way); the smaller ones fade faster.
+
 **Bots wear random gear** (user rule): every rider slot is picked at random, premium included, new for every match (`Cosmetics.random_loadout`, `Game._dress_bots`). The player's saved loadouts are untouched and restored when the match screen closes. The Profile's second loadout is now only the local 2-player look.
 - **Arena:** background, ground, platforms. Arena slots are a single shared selection, not per player. For online play this will need a rule; host's choice is the default idea.
 
@@ -394,7 +406,7 @@ Other dev flags:
 - `-- --nointro` skips the "VS" intro.
 - `-- --profile` opens the Profile screen. `--name=X` (with `--online`) plays under name X for that run only.
 - `-- --online=auto|HOST[:PORT] [--bot] [--netsim=lat,jit,loss] [--delay=N] [--overlay]` joins a server straight away. With `--bot` a bot plays your side, and the client prints a `NETRESULT` line and quits when the match is settled.
-- `-- --p1=slot:id,slot:id --p2=...` overrides the loadouts for that run only (never saved), e.g. `--p1=mount:baby_dragon,wings:bat,death:black_hole,dash:sonic`. Used to record premium items.
+- `-- --p1=slot:id,slot:id --p2=...` overrides the loadouts for that run only (never saved); `--arena=background:storm_sea,platform:timber` does the same for the arena, e.g. `--p1=mount:baby_dragon,wings:bat,death:black_hole,dash:sonic`. Used to record premium items.
 - `-- --fxlog` prints a line per hit and dash (tick, player, lives, position), and the match-end tick (the victory sequence starts the frame after). Use it to find frames when checking effects with `--write-movie`.
 
 ## Open tuning questions

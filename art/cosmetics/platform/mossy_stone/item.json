@@ -1,10 +1,16 @@
 {
   "name": "Mossy Stone",
-  "surface_y": 9,
+  "surface_y": 7,
+  "variants": 3,
   "recipe": {
     "id": "mossy_stone",
     "name": "Mossy Stone",
     "seed": 91,
-    "desc": "wide flat floating stone ledge platform with a flat mossy top and rocky underside, side view, spans the full width of the image, pixel art game platform"
+    "desc": "wide flat floating stone ledge platform with a flat mossy top, varied grey and brown stones, small ferns and tiny flowers on top, roots and vines hanging from the rocky underside, side view, spans the full width of the image, pixel art game platform",
+    "variants": [
+      93,
+      94,
+      95
+    ]
   }
 }
