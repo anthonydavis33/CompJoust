@@ -1,0 +1,251 @@
+class_name HomeScreen
+extends Control
+## The app's home: a bottom tab bar (Home, Profile, Replays, Settings) round a content
+## area. The Home tab shows your rider big in the middle over your arena's background,
+## and a game-mode picker with one large PLAY button (the usual layout of mobile
+## competitive games: Brawl Stars, Clash Royale, Marvel Snap). Other tabs are built into
+## `content` by main.gd. Visual and navigation only.
+
+signal play_pressed(mode: String)  ## "online" or "bot" (bot level: `bot_level`)
+signal tab_selected(tab: String)
+
+const TABS := [["home", "HOME"], ["profile", "PROFILE"], ["replays", "REPLAYS"], ["settings", "SETTINGS"]]
+const TOP_H := 30.0
+const TAB_H := 36.0
+const MENU_CFG := "user://menu.cfg"
+## Modes on the picker: [id, title, subtitle, enabled].
+const MODES := [
+	["online", "QUICK MATCH", "Online 1v1, casual", true],
+	["ranked", "RANKED", "Coming soon", false],
+	["bot", "VS BOTS", "Practice offline", true],
+]
+const HERO_SCALE := 3.0  ## the rider at 3x: the highest-detail view of it outside the intro
+
+var tunables: SimTunables
+var bot_level := BotInputSource.MEDIUM
+var content: Control  ## where the current tab builds its page
+var tab := "home"
+var mode := "online"
+
+var _tab_buttons := {}
+var _bg: TextureRect
+var _hero: Node2D
+var _view: RiderView
+var _r := RiderState.new()
+var _tick := 0
+var _acc := 0.0
+var _mode_buttons := {}
+var _level_row: HBoxContainer
+var _level_buttons := {}
+
+
+func _ready() -> void:
+	size = Vector2(ArenaView.W, ArenaView.H)
+	theme = UiStyle.theme()  # (a Window's theme doesn't reach Controls under a CanvasLayer)
+	var cf := ConfigFile.new()
+	if cf.load(MENU_CFG) == OK:
+		mode = str(cf.get_value("menu", "mode", mode))
+	Cosmetics.ensure_loaded()
+	var dark := ColorRect.new()
+	dark.color = UiStyle.NAVY
+	dark.size = size
+	add_child(dark)
+	_bg = TextureRect.new()
+	_bg.size = size
+	_bg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_bg.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	_bg.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_bg.texture = Cosmetics.tex(Cosmetics.item(-1, "background"), "background.png")
+	add_child(_bg)
+	content = Control.new()
+	content.position = Vector2(0, TOP_H)
+	content.size = Vector2(ArenaView.W, ArenaView.H - TOP_H - TAB_H)
+	add_child(content)
+	_build_top_bar()
+	_build_tab_bar()
+	select_tab(tab)
+
+
+func _build_top_bar() -> void:
+	var bar := ColorRect.new()
+	bar.color = Color(0.04, 0.05, 0.10, 0.85)
+	bar.size = Vector2(ArenaView.W, TOP_H)
+	add_child(bar)
+	var who := Button.new()
+	who.text = "  %s  " % (Profile.player_name if Profile.has_name() else "PLAYER")
+	who.position = Vector2(6, 4)
+	who.size = Vector2(0, TOP_H - 8)
+	who.add_theme_font_size_override("font_size", 12)
+	who.pressed.connect(func() -> void: select_tab("profile"))
+	add_child(who)
+	var title := Label.new()
+	title.text = "COMPJOUST"
+	title.add_theme_font_size_override("font_size", 18)
+	title.add_theme_color_override("font_color", UiStyle.GOLD)
+	title.add_theme_constant_override("outline_size", 5)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	title.position = Vector2(ArenaView.W - 210, 2)
+	title.size = Vector2(200, TOP_H - 4)
+	add_child(title)
+
+
+func _build_tab_bar() -> void:
+	var bar := HBoxContainer.new()
+	bar.add_theme_constant_override("separation", 0)
+	bar.position = Vector2(0, ArenaView.H - TAB_H)
+	bar.size = Vector2(ArenaView.W, TAB_H)
+	add_child(bar)
+	for t in TABS:
+		var b := Button.new()
+		b.text = t[1]
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.custom_minimum_size = Vector2(0, TAB_H)
+		var id: String = t[0]
+		b.pressed.connect(func() -> void: select_tab(id))
+		bar.add_child(b)
+		_tab_buttons[id] = b
+
+
+## Show a tab: Home is built here; the rest by main.gd (tab_selected) into `content`.
+func select_tab(id: String) -> void:
+	tab = id
+	for k in _tab_buttons:
+		UiStyle.tab(_tab_buttons[k], k == id)
+	for c in content.get_children():
+		c.queue_free()
+	_hero = null
+	_view = null
+	_bg.modulate = Color(0.5, 0.5, 0.58) if id == "home" else Color(0.28, 0.28, 0.34)
+	if id == "home":
+		_build_home()
+	tab_selected.emit(id)
+
+
+# ---------------------------------------------------------------- home tab
+
+func _build_home() -> void:
+	var h := content.size.y
+	# The stage: a soft spotlight and your rider, hovering.
+	_hero = Node2D.new()
+	_hero.position = Vector2(220, h * 0.50)
+	_hero.draw.connect(_draw_stage)
+	content.add_child(_hero)
+	_view = RiderView.new()
+	_view.player = 0
+	_view.scale = Vector2(HERO_SCALE, HERO_SCALE)
+	_hero.add_child(_view)
+	_r.facing = 1
+	_r.lives = 3
+	_r.grounded = 0
+	_r.vx = 256
+	var caption := Label.new()
+	var rider: String = Cosmetics.item(0, "rider").get("name", "")
+	var mount: String = Cosmetics.item(0, "mount").get("name", "")
+	caption.text = ("%s on a %s" % [rider, mount]) if rider != "" and mount != "" else ""
+	caption.add_theme_font_size_override("font_size", 12)
+	caption.add_theme_color_override("font_color", UiStyle.MUTED)
+	caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	caption.position = Vector2(80, h - 44)
+	caption.size = Vector2(280, 16)
+	content.add_child(caption)
+	var look := Button.new()
+	look.text = "Change look"
+	look.add_theme_font_size_override("font_size", 11)
+	look.position = Vector2(175, h - 26)
+	look.size = Vector2(90, 20)
+	look.pressed.connect(func() -> void: select_tab("profile"))
+	content.add_child(look)
+
+	# The mode picker and PLAY.
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 5)
+	col.position = Vector2(420, 10)
+	col.size = Vector2(206, h - 16)
+	content.add_child(col)
+	var head := Label.new()
+	head.text = "GAME MODE"
+	head.add_theme_font_size_override("font_size", 11)
+	head.add_theme_color_override("font_color", UiStyle.MUTED)
+	col.add_child(head)
+	for m in MODES:
+		var b := Button.new()
+		b.text = "%s\n%s" % [m[1], m[2]]
+		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		b.custom_minimum_size = Vector2(0, 40)
+		b.add_theme_font_size_override("font_size", 12)
+		b.disabled = not m[3]
+		if not m[3]:
+			b.text = "%s   LOCKED\n%s" % [m[1], m[2]]
+		var id: String = m[0]
+		b.pressed.connect(func() -> void: _set_mode(id))
+		col.add_child(b)
+		_mode_buttons[id] = b
+	_level_row = HBoxContainer.new()
+	_level_row.add_theme_constant_override("separation", 4)
+	col.add_child(_level_row)
+	for lv in [BotInputSource.EASY, BotInputSource.MEDIUM, BotInputSource.HARD]:
+		var b := Button.new()
+		b.text = BotInputSource.NAMES[lv]
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.custom_minimum_size = Vector2(0, 24)
+		b.add_theme_font_size_override("font_size", 11)
+		b.pressed.connect(func() -> void:
+			bot_level = lv
+			_refresh_modes())
+		_level_row.add_child(b)
+		_level_buttons[lv] = b
+	var spacer := Control.new()
+	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	col.add_child(spacer)
+	var play := Button.new()
+	play.text = "PLAY"
+	play.custom_minimum_size = Vector2(0, 56)
+	UiStyle.hero_button(play)
+	play.pressed.connect(func() -> void: play_pressed.emit(mode))
+	col.add_child(play)
+	_refresh_modes()
+
+
+func _set_mode(id: String) -> void:
+	mode = id
+	var cf := ConfigFile.new()
+	cf.set_value("menu", "mode", mode)
+	cf.save(MENU_CFG)
+	_refresh_modes()
+
+
+func _refresh_modes() -> void:
+	for id in _mode_buttons:
+		UiStyle.chip(_mode_buttons[id], id == mode)
+	_level_row.visible = mode == "bot"
+	for lv in _level_buttons:
+		UiStyle.chip(_level_buttons[lv], lv == bot_level)
+
+
+func _process(delta: float) -> void:
+	if _view == null:
+		return
+	_acc += delta
+	while _acc >= 1.0 / 60.0:
+		_acc -= 1.0 / 60.0
+		_tick += 1
+		if _tick % 40 == 0:  # an easy wing beat, rising a little after each
+			_r.ev_flap = _tick + 1
+	var since := float(_tick - maxi(_r.ev_flap, 0))
+	_r.vy = -200 if since < 10 else 120
+	_view.position = Vector2(0, sin(_tick * 0.05) * 3.0).round()
+	_view.show_frame(_r, _tick, tunables)
+	_hero.queue_redraw()
+
+
+## A spotlight cone and a glowing disc under the rider.
+func _draw_stage() -> void:
+	var top := Vector2(0, -content.size.y * 0.5)
+	var base_y := 16.0 * HERO_SCALE + 10.0
+	var cone := PackedVector2Array([top + Vector2(-20, 0), top + Vector2(20, 0), Vector2(110, base_y), Vector2(-110, base_y)])
+	_hero.draw_colored_polygon(cone, Color(1.0, 0.92, 0.7, 0.07))
+	for k in 4:
+		var r := 100.0 - k * 22.0
+		_hero.draw_set_transform(Vector2(0, base_y), 0.0, Vector2(1.0, 0.22))
+		_hero.draw_circle(Vector2.ZERO, r, Color(1.0, 0.85, 0.5, 0.05 + k * 0.04))
+	_hero.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)

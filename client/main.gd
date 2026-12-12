@@ -26,9 +26,7 @@ const BOT_BLURBS := [
 
 
 func _ready() -> void:
-	var th := Theme.new()
-	th.default_font_size = 13
-	get_tree().root.theme = th
+	get_tree().root.theme = UiStyle.theme()
 	tunables = _load_tunables()
 	_ui = CanvasLayer.new()
 	add_child(_ui)
@@ -97,6 +95,10 @@ func _ready() -> void:
 			add_child(fp)
 			_screen = fp
 			return
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--home="):  # dev: open the home screen on a tab (screenshots)
+			show_home(arg.get_slice("=", 1))
+			return
 	if OS.get_cmdline_user_args().has("--cosmetics"):
 		show_cosmetics()
 		return
@@ -132,10 +134,11 @@ func _make_screen(title: String) -> VBoxContainer:
 	_clear()
 	var root := Control.new()
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root.theme = UiStyle.theme()
 	_ui.add_child(root)
 	_screen = root
 	var bg := ColorRect.new()
-	bg.color = Color(0.06, 0.06, 0.12)
+	bg.color = UiStyle.NAVY
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	root.add_child(bg)
 	var center := CenterContainer.new()
@@ -164,26 +167,123 @@ func _button(parent: Control, text: String, cb: Callable) -> Button:
 # ---------------------------------------------------------------- screens
 
 func show_main_menu() -> void:
-	var box := _make_screen("COMPJOUST  (prototype)")
-	_button(box, "Play Online", show_online)
-	_button(box, "Play vs Bot", func() -> void: show_bot_select("bot"))
-	_button(box, "Local 2P (keyboard)", func() -> void: start_game("local2p"))
-	_button(box, "Watch Bot vs Bot", func() -> void: show_bot_select("botbot"))
-	_button(box, "Profile: %s" % Profile.player_name, show_profile)
-	_button(box, "Replays", show_replays)
-	_button(box, "Determinism tests", show_tests)
+	show_home("home")
+
+
+## The home screen (client/ui/home_screen.gd) on tab `t`: home, profile, replays or settings.
+func show_home(t := "home") -> void:
+	if _screen is HomeScreen:
+		(_screen as HomeScreen).select_tab(t)
+		return
+	_clear()
+	var home := HomeScreen.new()
+	home.tunables = tunables
+	home.bot_level = bot_level
+	home.tab = t
+	home.tab_selected.connect(_on_tab)
+	home.play_pressed.connect(func(m: String) -> void:
+		if m == "online":
+			show_online()
+		elif m == "bot":
+			_pick_bot("bot", home.bot_level))
+	_ui.add_child(home)
+	_screen = home
+
+
+func _on_tab(t: String) -> void:
+	match t:
+		"profile":
+			_profile_page(_page(""), false)
+		"replays":
+			_replays_page(_page(""))
+		"settings":
+			_settings_page(_page(""))
+
+
+## A scrolling, centred column inside the home screen's tab area.
+func _page(title: String) -> VBoxContainer:
+	var home := _screen as HomeScreen
+	if home == null:  # the signal fires from HomeScreen._ready, before _screen is set
+		home = _ui.get_child(_ui.get_child_count() - 1) as HomeScreen
+	var scroll := ScrollContainer.new()
+	scroll.size = home.content.size
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	home.content.add_child(scroll)
+	var center := CenterContainer.new()
+	center.custom_minimum_size = home.content.size
+	scroll.add_child(center)
+	var box := VBoxContainer.new()
+	box.custom_minimum_size = Vector2(300, 0)
+	center.add_child(box)
+	if title != "":
+		var lbl := Label.new()
+		lbl.text = title
+		lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		lbl.add_theme_font_size_override("font_size", 18)
+		box.add_child(lbl)
+	return box
+
+
+func _section(box: Control, text: String) -> void:
+	var l := Label.new()
+	l.text = text
+	l.add_theme_font_size_override("font_size", 12)
+	l.add_theme_color_override("font_color", UiStyle.GOLD)
+	box.add_child(l)
+
+
+## Settings tab: online options, controls, and the developer tools that used to be on the menu.
+func _settings_page(box: VBoxContainer) -> void:
+	box.custom_minimum_size = Vector2(460, 0)
+	box.add_theme_constant_override("separation", 4)
+	_section(box, "ONLINE")
+	var grid := GridContainer.new()
+	grid.columns = 2
+	box.add_child(grid)
+	var host := LineEdit.new()
+	host.text = str(net_cfg["server"])
+	host.placeholder_text = "automatic"
+	host.custom_minimum_size = Vector2(220, 0)
+	_grid_row(grid, "Server (blank = automatic)", host)
+	var delay := _choice([0, 1, 2, 3, 4], int(net_cfg["delay"]), "%d ticks")
+	_grid_row(grid, "Input delay", delay)
+	var lat := _choice([0, 25, 50, 100, 150, 250], int(net_cfg["latency"]), "+%d ms")
+	_grid_row(grid, "Sim latency (each way)", lat)
+	var jit := _choice([0, 5, 15, 30, 60], int(net_cfg["jitter"]), "±%d ms")
+	_grid_row(grid, "Sim jitter", jit)
+	var loss := _choice([0, 1, 3, 5, 10, 20], int(net_cfg["loss"]), "%d%% loss")
+	_grid_row(grid, "Sim packet loss", loss)
+	var save := func(_x = null) -> void:
+		net_cfg["server"] = host.text.strip_edges()
+		net_cfg["delay"] = [0, 1, 2, 3, 4][delay.selected]
+		net_cfg["latency"] = [0, 25, 50, 100, 150, 250][lat.selected]
+		net_cfg["jitter"] = [0, 5, 15, 30, 60][jit.selected]
+		net_cfg["loss"] = [0, 1, 3, 5, 10, 20][loss.selected]
+		_save_net_cfg()
+	host.text_changed.connect(save)
+	for ob in [delay, lat, jit, loss]:
+		(ob as OptionButton).item_selected.connect(save)
+	_section(box, "CONTROLS")
 	var help := Label.new()
-	help.add_theme_font_size_override("font_size", 9)
+	help.add_theme_font_size_override("font_size", 10)
 	help.text = ("Touch: tap left/right half = flap, swipe = dash\n"
 		+ "P1: A/D flap, L-Shift+A/D or Q/E dash   P2: arrows, R-Shift+arrows dash\n"
 		+ "F1 overlay  F2 tunables  F3 pause  F4 step  F5 restart  Esc menu")
-	help.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(help)
+	_section(box, "DEVELOPER")
+	var row1 := HBoxContainer.new()
+	box.add_child(row1)
+	_button(row1, "Local 2P (keyboard)", func() -> void: start_game("local2p"))
+	_button(row1, "Watch Bot vs Bot", func() -> void: show_bot_select("botbot"))
+	_button(row1, "Aggressive bot", func() -> void: _pick_bot("bot", BotInputSource.AGGRESSIVE))
+	var row2 := HBoxContainer.new()
+	box.add_child(row2)
+	_button(row2, "Determinism tests", show_tests)
+	_button(row2, "Player 2 look (local 2P)", show_cosmetics)
 	if ResourceLoader.exists(DebugMenu.TUNABLES_PATH):
 		var note := Label.new()
 		note.add_theme_font_size_override("font_size", 9)
 		note.text = "Using saved tunables (user://tunables.tres)"
-		note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		box.add_child(note)
 
 
@@ -203,7 +303,7 @@ func show_bot_select(mode: String) -> void:
 		func() -> void: _pick_bot(mode, BotInputSource.AGGRESSIVE))
 	test.add_theme_font_size_override("font_size", 9)
 	test.custom_minimum_size = Vector2(0, 22)
-	_button(box, "Back", show_main_menu)
+	_button(box, "Back", func() -> void: show_home("settings"))
 
 
 func _pick_bot(mode: String, lv: int) -> void:
@@ -229,7 +329,7 @@ func show_online(status := "", auto_search := true) -> void:
 	if net != null:
 		net.leave()
 	finder.stop()
-	var box := _make_screen("Play Online")
+	var box := _make_screen("Quick Match")
 	box.custom_minimum_size = Vector2(420, 0)
 	var status_lbl := Label.new()
 	status_lbl.text = status
@@ -248,36 +348,7 @@ func show_online(status := "", auto_search := true) -> void:
 		net.leave()
 		show_main_menu())
 	back.custom_minimum_size = Vector2(90, 30)
-	var more := _button(row, "Settings", func() -> void: pass)
-	more.custom_minimum_size = Vector2(90, 30)
-
-	# Settings (hidden): a fixed server address, input delay, and the bad-network simulator.
-	var grid := GridContainer.new()
-	grid.columns = 2
-	grid.visible = false
-	box.add_child(grid)
-	var host := LineEdit.new()
-	host.text = str(net_cfg["server"])
-	host.placeholder_text = "automatic"
-	host.custom_minimum_size = Vector2(240, 0)
-	_grid_row(grid, "Server (blank = automatic)", host)
-	var delay := _choice([0, 1, 2, 3, 4], int(net_cfg["delay"]), "%d ticks")
-	_grid_row(grid, "Input delay", delay)
-	var lat := _choice([0, 25, 50, 100, 150, 250], int(net_cfg["latency"]), "+%d ms")
-	_grid_row(grid, "Sim latency (each way)", lat)
-	var jit := _choice([0, 5, 15, 30, 60], int(net_cfg["jitter"]), "±%d ms")
-	_grid_row(grid, "Sim jitter", jit)
-	var loss := _choice([0, 1, 3, 5, 10, 20], int(net_cfg["loss"]), "%d%% loss")
-	_grid_row(grid, "Sim packet loss", loss)
-	more.pressed.connect(func() -> void: grid.visible = not grid.visible)
-
 	var search := func() -> void:
-		net_cfg["server"] = host.text.strip_edges()
-		net_cfg["delay"] = [0, 1, 2, 3, 4][delay.selected]
-		net_cfg["latency"] = [0, 25, 50, 100, 150, 250][lat.selected]
-		net_cfg["jitter"] = [0, 5, 15, 30, 60][jit.selected]
-		net_cfg["loss"] = [0, 1, 3, 5, 10, 20][loss.selected]
-		_save_net_cfg()
 		net.leave()
 		again.disabled = true
 		if net_cfg["server"] != "":
@@ -413,7 +484,13 @@ func _save_net_cfg() -> void:
 
 ## Your name and your rider's cosmetics (loadout P1). `first_time` = the launch prompt.
 func show_profile(first_time := false) -> void:
-	var box := _make_screen("Welcome! Pick a name" if first_time else "Profile")
+	if first_time:
+		_profile_page(_make_screen("Welcome! Pick a name"), true)
+	else:
+		show_home("profile")
+
+
+func _profile_page(box: VBoxContainer, first_time: bool) -> void:
 	box.custom_minimum_size = Vector2(420, 0)
 	box.add_theme_constant_override("separation", 4)
 	var row := VBoxContainer.new()
@@ -461,7 +538,7 @@ func show_profile(first_time := false) -> void:
 	scr.extra_buttons = [["Player 2 look (local 2P)", show_cosmetics]]
 	scr.back_requested.connect(func() -> void:
 		if save_name.call():
-			show_main_menu())
+			show_home("home"))
 	box.add_child(scr)
 	if first_time:
 		name_edit.grab_focus.call_deferred()
@@ -472,12 +549,15 @@ func show_cosmetics() -> void:
 	box.custom_minimum_size = Vector2(600, 0)
 	var scr := CosmeticsScreen.new()
 	scr.tunables = tunables
-	scr.back_requested.connect(func() -> void: show_profile())
+	scr.back_requested.connect(func() -> void: show_home("settings"))
 	box.add_child(scr)
 
 
 func show_replays() -> void:
-	var box := _make_screen("Replays")
+	show_home("replays")
+
+
+func _replays_page(box: VBoxContainer) -> void:
 	var files := DeterminismSuite.list_replays(Game.REPLAY_DIR)
 	files.reverse()  # newest first
 	files.append_array(DeterminismSuite.list_replays(DeterminismSuite.GOLDEN_DIR))
@@ -518,7 +598,6 @@ func show_replays() -> void:
 	_button(bottom, "Verify all", func() -> void:
 		for i in files.size():
 			status_labels[i].text = _verify_text(files[i]))
-	_button(bottom, "Back", show_main_menu)
 
 
 func _verify_text(path: String) -> String:
@@ -548,7 +627,7 @@ func show_tests() -> void:
 		out.text = "\n".join(suite.report)
 		save_test_report(suite.report)
 		print(out.text))
-	_button(row, "Back", show_main_menu)
+	_button(row, "Back", func() -> void: show_home("settings"))
 
 
 func save_test_report(lines: PackedStringArray) -> void:

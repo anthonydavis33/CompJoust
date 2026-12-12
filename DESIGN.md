@@ -342,6 +342,11 @@ Effects are PixelLab VFX spritesheets with per-frame durations and a pivot. Each
 
 A draw shatters both riders with no zoom. Tunables are constants at the top of `client/render/victory_view.gd`.
 
+**Home screen** (`client/ui/home_screen.gd`, user direction 2026-12-12: model it on other competitive games). The common mobile competitive layout (Brawl Stars, Clash Royale, Marvel Snap): a bottom tab bar (HOME, PROFILE, REPLAYS, SETTINGS), a top bar with your name (opens Profile) and the title.
+- HOME: your rider at 3x in a spotlight over your arena's background (dimmed), hovering with slow wing beats; "Knight on a Winged Warhorse" and a Change look button under it. On the right a mode picker and one big PLAY button. Modes: QUICK MATCH (online 1v1, casual), RANKED (locked, "Coming soon": ranking is a Later item), VS BOTS (Easy / Medium / Hard chips appear under it). The last mode is remembered in `user://menu.cfg`.
+- PROFILE: name and cosmetics (the old Profile screen). REPLAYS: the replay list. SETTINGS: online options (server, input delay, network simulator; moved off the Quick Match screen), controls, and DEVELOPER tools (Local 2P, Bot vs Bot, Aggressive bot, Determinism tests, Player 2 look).
+- Look: `client/ui/ui_style.gd` builds one theme (dark navy panels, blue-grey edges, gold for selected, outlined text, an orange PLAY button). Dev flag `-- --home=<tab>` opens a tab directly.
+
 **Match-start intro.** Before tick 0 a visual-only clock (`Game.intro_ticks`, 150 ticks = 2.5 s) runs `IntroView`'s "PLAYER 1 VS PLAYER 2" sequence. The sim doesn't start until it ends, so it can't affect a match; replays (and `--nointro`) skip it.
 
 | ticks | what happens |
