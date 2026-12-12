@@ -77,7 +77,12 @@ static func draw(ci: CanvasItem, p: int, u: float) -> void:
 			var ly := at.y - body_h * 0.4
 			ci.draw_line(Vector2(lx, ly), Vector2(lx, ly + 60.0 + 80.0 * j), Color(1, 1, 1, 0.35 * (1.0 - j)), 2.0)
 
-	_effect_front(ci, effect, k, u, feet, head, body_h, flip)
+	# The effect's hand (from the art, per frame; INF when the art has none).
+	var hand := Vector2.INF
+	var hands: Array = art.get("hand", [])
+	if frame < hands.size() and hands[frame] != null:
+		hand = feet + Vector2((float(hands[frame][0]) - foot.x) * sc * (-1.0 if flip else 1.0), (float(hands[frame][1]) - foot.y) * sc)
+	_effect_front(ci, effect, k, u, feet, head, body_h, flip, hand)
 
 
 ## The arena's background, zoomed and darkened, drifting slowly; a vignette and the
@@ -115,7 +120,14 @@ static func _effect_back(ci: CanvasItem, effect: String, k: float, u: float, fee
 				ci.draw_colored_polygon(PackedVector2Array([top + Vector2(-ww * 0.35, 0), top + Vector2(ww * 0.35, 0),
 					base + Vector2(ww, 0), base + Vector2(-ww, 0)]), Color(GOLD, 0.30 * on / (1 + i)))
 		"void":
-			pass
+			# A purple backlight so the black figure reads against dark backdrops; it swells
+			# while the void is in his hand.
+			var on := 0.6 + 0.4 * _ease_in_out(k, 0.15, 0.3) * (1.0 - _ease_in_out(k, 0.72, 0.8))
+			var c := feet + Vector2(0, -h * 0.5)
+			for i in 6:
+				ci.draw_set_transform(c, 0.0, Vector2(0.8, 1.0))
+				ci.draw_circle(Vector2.ZERO, h * (0.75 - i * 0.1), Color(VOID, 0.07 * on))
+			ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 		"storm":
 			# Dark clouds gather at the top of the shot.
 			var on := _ease_in_out(k, 0.05, 0.25) * (1.0 - _ease_in_out(k, 0.8, 1.0))
@@ -125,7 +137,7 @@ static func _effect_back(ci: CanvasItem, effect: String, k: float, u: float, fee
 
 
 ## Effect in front of the rider.
-static func _effect_front(ci: CanvasItem, effect: String, k: float, u: float, feet: Vector2, head: Vector2, h: float, flip: bool) -> void:
+static func _effect_front(ci: CanvasItem, effect: String, k: float, u: float, feet: Vector2, head: Vector2, h: float, flip: bool, art_hand: Vector2) -> void:
 	var dir := -1.0 if flip else 1.0
 	match effect:
 		"holy":
@@ -150,7 +162,7 @@ static func _effect_front(ci: CanvasItem, effect: String, k: float, u: float, fe
 		"storm":
 			# The bolt strikes the raised hand, then crackles round the arm.
 			var strike := k > 0.3 and k < 0.6
-			var hand := head + Vector2(6.0 * dir, -h * 0.25)
+			var hand := art_hand if art_hand.is_finite() else head + Vector2(6.0 * dir, -h * 0.25)
 			if strike:
 				var seed := int(u / 3.0)
 				var pts := PackedVector2Array([Vector2(hand.x + 40.0 * dir, 0)])
@@ -167,14 +179,14 @@ static func _effect_front(ci: CanvasItem, effect: String, k: float, u: float, fe
 				for i in 5:
 					var a := FxView.hash01(int(u / 2.0) * 7 + i) * TAU
 					var r := 8.0 + 14.0 * FxView.hash01(int(u / 2.0) * 3 + i)
-					var p0 := hand + Vector2(0, h * 0.15) + Vector2(cos(a), sin(a)) * r
+					var p0 := hand + Vector2(0, 6.0) + Vector2(cos(a), sin(a)) * r
 					ci.draw_line(p0, p0 + Vector2(cos(a + 1.3), sin(a + 1.3)) * 7.0, STORM, 1.0)
 		"void":
 			# A swirl of void and stars above the open palm, gone when the hand closes.
 			var on := _ease_in_out(k, 0.15, 0.3) * (1.0 - _ease_in_out(k, 0.72, 0.8))
 			if on <= 0.0:
 				return
-			var c := feet + Vector2(26.0 * dir, -h * 0.62)
+			var c := art_hand + Vector2(0, -18.0) if art_hand.is_finite() else feet + Vector2(26.0 * dir, -h * 0.62)
 			var r := 14.0 * on
 			ci.draw_circle(c, r * 1.6, Color(VOID, 0.12))
 			ci.draw_circle(c, r, Color(0.05, 0.02, 0.10, 0.95))

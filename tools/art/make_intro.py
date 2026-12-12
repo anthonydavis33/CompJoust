@@ -188,18 +188,27 @@ def cmd_export(rider: str) -> None:
     """Download the dressed animation's layers and write the game art: one horizontal strip per
     layer (bare body, then each item) in art/cosmetics/rider/<rider>/intro/, all cropped to one
     shared box so they stay aligned, and the "intro" entry in the rider's item.json."""
-    cid = load_state()[rider]["character_id"]
-    data = pl.download(f"{pl.BASE}/characters/{cid}/equipment/export")
-    (WORK / f"{rider}_export.zip").write_bytes(data)
-    z = zipfile.ZipFile(io.BytesIO(data))
-    outfit = json.loads(z.read("outfit.json"))
-    names = z.namelist()
+    st = load_state()[rider]
+    cid = st["character_id"]
+    try:
+        data = pl.download(f"{pl.BASE}/characters/{cid}/equipment/export")
+    except Exception as e:  # no equipment yet: 404; use the plain animation, bare only
+        print("no equipment export (%s): bare animation only" % e)
+        data = None
+    if data:
+        (WORK / f"{rider}_export.zip").write_bytes(data)
+        z = zipfile.ZipFile(io.BytesIO(data))
+        outfit = json.loads(z.read("outfit.json"))
+        names = z.namelist()
 
-    def anim_frames(prefix: str) -> list:
-        fs = sorted(n for n in names if n.startswith(prefix) and "/animations/intro" in n and "/east/" in n)
-        return [Image.open(io.BytesIO(z.read(n))).convert("RGBA") for n in fs]
+        def anim_frames(prefix: str) -> list:
+            fs = sorted(n for n in names if n.startswith(prefix) and "/animations/intro" in n and "/east/" in n)
+            return [Image.open(io.BytesIO(z.read(n))).convert("RGBA") for n in fs]
 
-    layers = {"bare": anim_frames("bare/")}
+        layers = {"bare": anim_frames("bare/")}
+    else:
+        outfit = {"items": []}
+        layers = {"bare": frames_of(rider, st["anims"][-1]["group"])}
     n = len(layers["bare"])
     for it in outfit["items"]:
         fr = anim_frames(it["folder"] + "/")
@@ -231,10 +240,43 @@ def cmd_export(rider: str) -> None:
     meta_p = ROOT / "art" / "cosmetics" / "rider" / rider / "item.json"
     meta = json.loads(meta_p.read_text())
     meta["intro"] = {"frames": n, "size": [w, h], "foot": foot, "effect": RIDERS[rider]["effect"], "items": items}
+    hands = [hand_of(f.crop(box), RIDERS[rider]["effect"]) for f in layers["bare"]]
+    if any(hands):
+        meta["intro"]["hand"] = hands
     meta_p.write_text(json.dumps(meta, indent=2) + "\n")
     import gen_cosmetics  # noqa: E402
     gen_cosmetics.write_catalog()
     print("intro", rider, meta["intro"])
+
+
+def hand_of(f: Image.Image, effect: str) -> list | None:
+    """Where the effect's hand is in a (cropped) frame, for IntroStage to aim at: storm, the
+    highest pixel in front of the face (the raised fist); void, the frontmost (rightmost) pixel between the
+    shoulders and the waist (the hand held out)."""
+    a = f.getchannel("A")
+    px = a.load()
+    W, H = f.size
+    bb = f.getbbox()
+    if not bb:
+        return None
+    if effect == "storm":  # in front of the face (past the body's middle + 12), the highest pixel
+        x0 = (bb[0] + bb[2]) // 2 + 12
+        for y in range(bb[1], bb[3]):
+            xs = [x for x in range(x0, W) if px[x, y] > 128]
+            if xs:
+                return [round(sum(xs) / len(xs), 1), y]
+        return None
+    if effect == "void":
+        top, bot = bb[1] + (bb[3] - bb[1]) * 0.2, bb[1] + (bb[3] - bb[1]) * 0.6
+        best = None
+        for y in range(int(top), int(bot)):
+            for x in range(W - 1, -1, -1):
+                if px[x, y] > 128:
+                    if best is None or x > best[0]:
+                        best = [x, y]
+                    break
+        return best
+    return None
 
 
 def sheet(frames: list, path: Path, scale: int = 3) -> None:

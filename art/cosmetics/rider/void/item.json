@@ -11,5 +11,88 @@
     "seed": 51,
     "shader": "void",
     "desc": "change the rider into a cosmic void being: his whole body and clothes are pure flat black like empty space, a smooth white featureless mask covers his face, keep the rider's exact pose, body shape, arm and hand gripping the lance, and size, keep the lance and the mount exactly the same"
+  },
+  "intro": {
+    "frames": 17,
+    "size": [
+      72,
+      98
+    ],
+    "foot": [
+      33.0,
+      98
+    ],
+    "effect": "void",
+    "items": [],
+    "hand": [
+      [
+        59,
+        22
+      ],
+      [
+        59,
+        22
+      ],
+      [
+        59,
+        57
+      ],
+      [
+        69,
+        45
+      ],
+      [
+        71,
+        41
+      ],
+      [
+        69,
+        39
+      ],
+      [
+        69,
+        39
+      ],
+      [
+        71,
+        41
+      ],
+      [
+        71,
+        43
+      ],
+      [
+        71,
+        47
+      ],
+      [
+        71,
+        43
+      ],
+      [
+        71,
+        41
+      ],
+      [
+        67,
+        37
+      ],
+      [
+        67,
+        29
+      ],
+      [
+        67,
+        24
+      ],
+      [
+        67,
+        22
+      ],
+      [
+        61,
+        53
+      ]
+    ]
   }
 }

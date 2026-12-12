@@ -364,7 +364,22 @@ Effects (`client/render/intro_stage.gd`, drawn in code so the armour layers stay
 
 Art: `tools/art/make_intro.py` (PixelLab characters and equipment). Per base rider: a standing side-view character styled on the in-game rider (`/create-character-pro`, 96 px, about 15 generations), one 17-frame `v3` animation facing east (about 5), each helmet and chest cosmetic as an equipment item (7 each; make them one at a time: an item that grows the canvas misplaces one made alongside it), then the items put on the animation (about 12 per item). `export` writes `art/cosmetics/rider/<id>/intro/bare.png` plus one strip per item (`helmet_<id>.png`, `chest_<id>.png`), aligned pixel for pixel and cropped to one shared box, and the `"intro"` entry (frames, size, feet, effect, items) in the rider's `item.json`, which reaches the catalog. The stage draws bare, chest, helmet for the player's equipped items; an item with no intro layer is left off.
 
-Status: Knight done with Great Helm and Steel Breastplate (pilot, 2026-12-12). Still to make: the other 8 items on the Knight, and the Squire (storm) and Void (void) characters with all 10 items each.
+Status (2026-12-12): all three riders have intro art.
+- The Knight (holy) has the Great Helm and Steel Breastplate layers.
+- The Squire (storm) and the Void (void) are bare only: no helmet or chest layers yet. For the MVP they appear on foot without the equipped armour.
+- Still to make, if wanted later: the other 8 items on the Knight, and all 10 on the Squire and the Void.
+
+Without items, PixelLab's equipment export returns 404. `make_intro.py export` then falls back to the plain animation frames, bare layer only.
+
+`export` also records `intro.hand`: one `[x, y]` per frame, in the cropped frame. IntroStage aims the effects there:
+- storm: the bolt and the sparks;
+- void: the orb, drawn 18 px above the palm.
+
+How the hand is found:
+- storm: the highest pixel in front of the face;
+- void: the frontmost pixel between the shoulders and the waist.
+
+With no hand data, IntroStage falls back to fixed offsets from the head and feet. The Void also gets a purple backlight, so the black figure reads against dark backgrounds.
 
 Decision (2026-12-12): for now, keep one intro per rider type (Knight holy, Squire storm, Void void). Hold off on more PixelLab spending. Not settled yet: weapon types and battlefield pickups may come later. If they do, intros may move to one per weapon type, with special items as variations of that weapon's intro, so wait before making many intro variants.
 
