@@ -63,10 +63,6 @@ func _draw() -> void:
 				if age < 18:
 					draw_arc(pos, 6.0 + age * 2.0, 0, TAU, 20, Color(1, 1, 1, 1.0 - age / 18.0), 2.0)
 		# Death (lava or hand grab) with the dying rider's own effect.
-		# Held by the hand: its fist closes over the rider (the arm is drawn by ArenaView).
-		if r.grabbed != 0 and r.lives > 0 and not game.is_over():
-			var hp := DeathFloor.hold_points(pos, game.tunables.rider_h * PX, r.grab_side, s.lava_y * PX)
-			DeathFloor.draw_fist(self, hp[0], hp[1])
 		var dt := r.ev_lava
 		age = last - dt
 		# (The match-ending death is shown by VictoryView's shatter instead.)

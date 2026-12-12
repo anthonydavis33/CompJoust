@@ -16,6 +16,7 @@ const BG_DIM := Color(0.45, 0.45, 0.52)
 var game: Game
 var rider_views: Array[RiderView] = []  ## [p1, p1 wrap ghost, p2, p2 wrap ghost]
 var fx: FxView
+var hand_front: HandFrontView
 var trails: TrailView
 var victory_back: VictoryView
 var intro: IntroView
@@ -40,6 +41,9 @@ func _ready() -> void:
 		v.player = i / 2
 		add_child(v)
 		rider_views.append(v)
+	hand_front = HandFrontView.new()
+	hand_front.arena = self
+	add_child(hand_front)  # after the riders: the hand closes over them
 	fx = FxView.new()
 	fx.game = game
 	add_child(fx)
@@ -71,6 +75,9 @@ func refresh() -> void:
 			ghost.position = Vector2(pos.x + (W if pos.x < W * 0.5 else -W), pos.y)
 			ghost.show_frame(r, game.view_tick(), game.tunables)
 	_apply_victory()
+	_update_arms(game.state, game.tunables)
+	hand_front.size = Vector2(W, game.state.lava_y * PX)
+	hand_front.queue_redraw()
 	fx.queue_redraw()
 	trails.queue_redraw()
 	victory_back.queue_redraw()
@@ -161,8 +168,11 @@ func _draw() -> void:
 			draw_rect(Rect2(x0, top * PX, x1 - x0, 1), COL_LEDGE_TOP)
 
 	# The hands' arms first: the floor drawn over them hides what is still under the surface.
+	# Fingers folded round behind a held rider (the rest of the hand is HandFrontView's).
+	for p in 2:
+		if arm_on[p]:
+			DeathFloor.draw_limb(self, arm_base[p], arm_tip[p], arm_fold[p], arm_f[p], DeathFloor.BACK)
 	var hands_on := SimStep.hand_active(s, t)
-	_draw_arms(s, t, lava_y, hands_on)
 	# The death floor (lava, or the background's own theme), then the ground above it.
 	DeathFloor.draw_floor(self, lava_y, _time, W, H)
 	_draw_hand_surface(s, lava_y)
@@ -197,24 +207,31 @@ func _hand_base(r: RiderState, pos: Vector2, lava_y: float) -> Vector2:
 
 
 ## Each hand's look (view only, the sim just says reaching / holding): it bursts out of the
-## floor with a splash, reaches, holds (bare arm: the fist is drawn over the rider by FxView),
-## and once let go (escape, or the rider left its reach) the open hand comes back and sinks,
-## with a splash going up where it goes under.
+## floor with a splash and reaches, open, in front of the rider; on the grab it closes in 3
+## frames, fingers curling round behind the rider; once let go (escape, or the rider left its
+## reach) it opens again, waits a beat and sinks, with a splash going up where it goes under.
+## Worked out once a frame in refresh(); drawn here (fingers behind) and by HandFrontView.
 const ARM_NONE := 0
 const ARM_REACH := 1
 const ARM_HOLD := 2
 const ARM_SINK := 3
 const ARM_SINK_TICKS := 26
+const FOLD_TICKS := 3  ## ticks per closing / opening frame
+var arm_on := [false, false]
+var arm_base := [Vector2.ZERO, Vector2.ZERO]
+var arm_tip := [Vector2.ZERO, Vector2.ZERO]
+var arm_f := [0.0, 0.0]
+var arm_fold := [0, 0]
 var _arm_mode := [ARM_NONE, ARM_NONE]
-var _arm_base := [Vector2.ZERO, Vector2.ZERO]
-var _arm_tip := [Vector2.ZERO, Vector2.ZERO]
-var _arm_f := [0.0, 0.0]
+var _arm_hold_tip := [Vector2.ZERO, Vector2.ZERO]
 var _arm_since := [0, 0]
 var _splashes: Array = []  ## [surface point, direction, tick, seed, debris]
 var _arm_tick := -1
 
 
-func _draw_arms(s: MatchState, t: SimTunables, lava_y: float, hands_on: bool) -> void:
+func _update_arms(s: MatchState, t: SimTunables) -> void:
+	var lava_y := s.lava_y * PX
+	var hands_on := SimStep.hand_active(s, t)
 	if s.tick < _arm_tick:  # a replay restarted or seeked back
 		_arm_mode = [ARM_NONE, ARM_NONE]
 		_splashes.clear()
@@ -228,44 +245,59 @@ func _draw_arms(s: MatchState, t: SimTunables, lava_y: float, hands_on: bool) ->
 			elif r.hand_timer > 0:
 				mode = ARM_REACH
 		var prev: int = _arm_mode[p]
+		arm_on[p] = false
 		if mode != ARM_NONE:
 			var pos := game.render_pos(p)
 			var feet := pos + Vector2(0, t.rider_h * PX * 0.5)
 			var base := _hand_base(r, pos, lava_y)
-			var tip: Vector2 = DeathFloor.hold_points(pos, t.rider_h * PX, r.grab_side, lava_y)[1]
+			var tip := Vector2.ZERO
 			var f := 1.0
+			var fold := 0
 			if mode == ARM_REACH:
 				f = clampf(float(r.hand_timer) / maxf(1.0, t.hand_delay), 0.0, 1.0)
 				tip = base.lerp(feet, 0.2 + 0.8 * f)
+			else:
+				tip = DeathFloor.hold_points(pos, t.rider_h * PX, r.grab_side, lava_y)[1]
+				fold = clampi(1 + (s.tick - r.ev_grab) / FOLD_TICKS, 1, 3)
 			if prev == ARM_NONE or prev == ARM_SINK:
 				_splashes.append([Vector2(base.x, lava_y), (feet - base).normalized(), s.tick, s.tick * 7 + p, true])
 			_arm_mode[p] = mode
-			_arm_base[p] = base
-			_arm_tip[p] = tip
-			_arm_f[p] = f
-			DeathFloor.draw_arm(self, base, tip, false, f, mode == ARM_REACH)
+			_arm_since[p] = s.tick
+			_set_arm(p, base, tip, f, fold)
+			_arm_hold_tip[p] = tip
 		elif prev == ARM_REACH or prev == ARM_HOLD:
 			# Let go. If the rider is gone (dragged under, match over) the hand goes with them.
 			var alive := r.lives > 0 and not game.is_over()
 			_arm_mode[p] = ARM_SINK if alive else ARM_NONE
 			_arm_since[p] = s.tick
+			_arm_hold_tip[p] = arm_tip[p]
+			arm_fold[p] = arm_fold[p] if prev == ARM_HOLD else 0
 		if _arm_mode[p] == ARM_SINK:
 			var age := s.tick - int(_arm_since[p])
-			var base: Vector2 = _arm_base[p]
+			var base: Vector2 = arm_base[p]
 			if age >= ARM_SINK_TICKS:
 				_arm_mode[p] = ARM_NONE
 				_splashes.append([Vector2(base.x, lava_y), Vector2.UP, s.tick, s.tick * 7 + p + 3, false])
 			else:
-				var k := clampf((age - 6.0) / (ARM_SINK_TICKS - 6.0), 0.0, 1.0)  # a beat, then down
-				DeathFloor.draw_arm(self, base, (_arm_tip[p] as Vector2).lerp(base, k * k), false,
-					float(_arm_f[p]) * (1.0 - k), true)
+				# Opens back up (reverse of the close), waits a beat, then goes down.
+				var fold := maxi(0, int(arm_fold[p]) - age / FOLD_TICKS) if age < 3 * FOLD_TICKS else 0
+				var k := clampf((age - 8.0) / (ARM_SINK_TICKS - 8.0), 0.0, 1.0)
+				_set_arm(p, base, (_arm_hold_tip[p] as Vector2).lerp(base, k * k), float(arm_f[p]) * (1.0 - k), fold)
+
+
+func _set_arm(p: int, base: Vector2, tip: Vector2, f: float, fold: int) -> void:
+	arm_on[p] = true
+	arm_base[p] = base
+	arm_tip[p] = tip
+	arm_f[p] = f
+	arm_fold[p] = fold
 
 
 ## In front of the floor: ripples where an arm is in the water, and the splashes.
 func _draw_hand_surface(s: MatchState, lava_y: float) -> void:
 	for p in 2:
-		if _arm_mode[p] != ARM_NONE:
-			DeathFloor.draw_ripples(self, (_arm_base[p] as Vector2).x, lava_y, float(_arm_f[p]))
+		if arm_on[p]:
+			DeathFloor.draw_ripples(self, (arm_base[p] as Vector2).x, lava_y, float(arm_f[p]))
 	var keep: Array = []
 	for sp in _splashes:
 		var age := s.tick - int(sp[2])

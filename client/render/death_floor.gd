@@ -17,7 +17,6 @@ const BONE := Color(0.86, 0.82, 0.70)
 const BONE_DARK := Color(0.45, 0.40, 0.32)
 const BONE_DEBRIS := 36  ## bones and skulls drifting in the river
 const BONE_HAND_SCALE := 0.42
-const FIST_SCALE := 0.36  ## the fist around a held rider
 ## The Grave Grip hand art's own colours, so the forearm bones read as the same skeleton.
 const ART_BONE := Color8(250, 244, 228)
 const ART_BONE_SHADE := Color8(226, 212, 178)
@@ -39,58 +38,85 @@ static func draw_floor(ci: CanvasItem, y: float, time: float, w: float, h: float
 		_lava(ci, y, time, w, h)
 
 
-## The hand's arm from `base` (on or under the floor surface) to `tip`, with the hand at
-## the tip, leaning along the arm. Draw it BEFORE draw_floor: the floor hides whatever is
-## still under the surface. `closed`: a fist (holding a rider). `f` 0..1: how close it is
-## to grabbing (warning colour). `with_hand` false: the bare arm (the fist holding a rider
-## is drawn separately, over the rider).
-static func draw_arm(ci: CanvasItem, base: Vector2, tip: Vector2, closed: bool, f: float, with_hand := true) -> void:
-	var d := tip - base
-	if d.length() < 1.0:
+## The hand is drawn in two layers around the rider it reaches for:
+const FRONT := 0  ## arm, palm, thumb, open fingers and the wrist wrap, in front of the rider
+const BACK := 1  ## fingers folded round behind the rider (closing / closed)
+## Closing frames (0 open .. 3 closed): finger length, finger shade, thumb length.
+const FOLD_FINGER := [1.0, 0.66, 0.5, 0.44]
+const FOLD_SHADE := [1.0, 0.86, 0.62, 0.52]
+const FOLD_THUMB := [1.0, 0.72, 0.5, 0.4]
+const FOLD_SCALE := [1.0, 1.12, 1.24, 1.3]  ## the hand lunges onto the rider as it closes
+## Hand art regions (texture px): the four fingers above the knuckle row, the thumb out to
+## the right, the palm and wrist below. The art's wrist is centred at 48% of its width.
+const KNUCKLE_Y := 49.0
+const THUMB_X := 62.0
+
+
+## The hand's limb from `base` (under the floor surface) to the wrist at `tip`, the hand on
+## the wrist leaning along the arm. `fold`: closing frame 0 (open) .. 3 (closed round a
+## rider). `f` 0..1: how close it is to grabbing (warning glow). `layer`: FRONT or BACK.
+## The FRONT layer must be clipped at the surface (HandFrontView does).
+static func draw_limb(ci: CanvasItem, base: Vector2, tip: Vector2, fold: int, f: float, layer: int) -> void:
+	var dv := tip - base
+	if dv.length() < 1.0:
 		return
-	var ang := atan2(d.x, -d.y)  # 0 = straight up
+	var ang := atan2(dv.x, -dv.y)  # 0 = straight up
 	if kind() == "bones":
-		_skeletal_arm(ci, base, tip, ang, closed, f, with_hand)
-	else:
-		_troll_arm(ci, base, tip, ang, closed, COL_HAND.lerp(COL_HAND_WARN, f), with_hand)
+		var tint := Color(1, 1, 1).lerp(Color(0.9, 1.0, 0.88), f)  # the same faint glow on hand and arm
+		if layer == FRONT:
+			_arm_bones(ci, base, tip, tint)
+		_bone_hand(ci, tip, ang, fold, tint, layer)
+		if layer == FRONT:
+			_wrist_rag(ci, tip, dv.normalized(), 12.0 * FOLD_SCALE[clampi(fold, 0, 3)], 5)
+	elif layer == FRONT:
+		_troll_arm(ci, base, tip, ang, fold >= 2, COL_HAND.lerp(COL_HAND_WARN, f), true)
 
 
-## Where the holding hand goes for a rider at `pos`: [fist centre (on the mount's legs),
-## wrist (where the arm ends), base (where it leaves the floor)]. ArenaView draws the arm to
-## the wrist, FxView the fist over the rider, so both use this.
+## Where the holding hand goes for a rider at `pos`: [knuckles (a little above the rider's
+## middle, so the curled fingertips peek over their back), wrist (where the arm ends, under
+## the rider), base (where it leaves the floor)].
 static func hold_points(pos: Vector2, rider_h_px: float, side: int, lava_y: float) -> Array:
 	var base := Vector2(pos.x + side * 26.0, lava_y + 4.0)
-	var fist := pos + Vector2(0, rider_h_px * 0.38)
-	var d := (fist - base).normalized()
-	var reach := 10.0
-	if kind() == "bones":
-		var tex := _hand_tex(true)
-		if tex != null:
-			reach = tex.get_height() * FIST_SCALE * 0.5 - 1.0
-	return [fist, fist - d * reach, base]
+	var knuckles := pos + Vector2(0, -rider_h_px * 0.12)
+	var d := (knuckles - base).normalized()
+	var palm := 30.0
+	var tex := _hand_tex(false)
+	if tex != null and kind() == "bones":
+		palm = (tex.get_height() - 4.0 - KNUCKLE_Y) * BONE_HAND_SCALE * FOLD_SCALE[3]
+	return [knuckles, knuckles - d * palm, base]
 
 
-## The fist closed around a held rider, drawn over the rider, leaning along the arm (from
-## `wrist` to `at`).
-static func draw_fist(ci: CanvasItem, at: Vector2, wrist: Vector2) -> void:
-	var d := (at - wrist).normalized()
-	var ang := atan2(d.x, -d.y)
-	if kind() == "bones":
-		var tex := _hand_tex(true)
-		if tex != null:
-			# Small enough to wrap the mount's legs and belly, not hide the rider.
-			var sc := FIST_SCALE
-			ci.draw_set_transform(at, ang, Vector2(sc, sc))
-			ci.draw_texture(tex, -tex.get_size() * 0.5, Color(0.9, 1.0, 0.88))
-			ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-			_wrist_rag(ci, wrist, d, 11.0, 17)
-			return
-	ci.draw_set_transform(at, ang, Vector2.ONE)
-	var col := COL_HAND_WARN.lerp(COL_HAND, 0.3)
-	ci.draw_rect(Rect2(-8, -2, 16, 10), col)
-	for i in 4:
-		ci.draw_rect(Rect2(-7 + i * 4.0, -4, 3, 3), col.lightened(0.2))  # knuckles
-	ci.draw_rect(Rect2(-10, 0, 3, 6), col.lightened(0.1))  # thumb
+## The open-hand art cut at the knuckles: the fingers fold away from the camera (shorter and
+## darker, frame by frame) and from frame 2 they are behind the rider, curled round them;
+## the thumb tucks in. The back of the hand stays in front.
+static func _bone_hand(ci: CanvasItem, tip: Vector2, ang: float, fold: int, tint: Color, layer: int) -> void:
+	var tex := _hand_tex(false)
+	if tex == null:
+		return
+	fold = clampi(fold, 0, 3)
+	var w := float(tex.get_width())
+	var h := float(tex.get_height())
+	var sc: float = BONE_HAND_SCALE * FOLD_SCALE[fold]
+	ci.draw_set_transform(tip, ang, Vector2(sc, sc))
+	var o := Vector2(-w * 0.48, -h + 4.0)  # texture origin, so the art's wrist sits on the tip
+	var fingers_behind := fold >= 2
+	if layer == FRONT:
+		# Palm and wrist (below the knuckle row, left of the thumb).
+		ci.draw_texture_rect_region(tex, Rect2(o + Vector2(0, KNUCKLE_Y), Vector2(THUMB_X, h - KNUCKLE_Y)),
+			Rect2(0, KNUCKLE_Y, THUMB_X, h - KNUCKLE_Y), tint)
+		# Thumb, tucking in towards the palm.
+		var tl: float = FOLD_THUMB[fold]
+		var tw := (w - THUMB_X) * tl
+		var tv: float = FOLD_SHADE[mini(fold, 2)]
+		ci.draw_texture_rect_region(tex, Rect2(o + Vector2(THUMB_X, 40.0 + 30.0 * (1.0 - tl) * 0.5), Vector2(tw, 30.0 * (0.6 + 0.4 * tl))),
+			Rect2(THUMB_X, 40.0, w - THUMB_X, 30.0), tint * Color(tv, tv, tv))
+	if (layer == FRONT) != fingers_behind:
+		# Fingers, anchored on the knuckle row, shortening as they curl away.
+		var fl: float = FOLD_FINGER[fold]
+		var fv: float = FOLD_SHADE[fold]
+		var fh := KNUCKLE_Y * fl
+		ci.draw_texture_rect_region(tex, Rect2(o + Vector2(0, KNUCKLE_Y - fh + 1.0), Vector2(THUMB_X, fh)),
+			Rect2(0, 0, THUMB_X, KNUCKLE_Y + 1.0), tint * Color(fv, fv, fv))
 	ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
@@ -222,14 +248,11 @@ static func _skull(ci: CanvasItem, at: Vector2, a: float, seed: int) -> void:
 	ci.draw_rect(Rect2(p + Vector2(0, 2), Vector2(1, 1)), dark)  # teeth gap
 
 
-## A skeleton's forearm (radius and ulna) and hand, the Grave Grip hand art, leaning along
-## the arm. Glows green and its ripples brighten as the grab nears.
-static func _skeletal_arm(ci: CanvasItem, base: Vector2, tip: Vector2, ang: float, closed: bool, f: float, with_hand: bool) -> void:
+## Radius and ulna, in the hand art's colours and black outline, spaced to meet the two
+## forearm stubs at the bottom of the art. Outlines first so the pair reads as one shape.
+static func _arm_bones(ci: CanvasItem, base: Vector2, tip: Vector2, tint: Color) -> void:
 	var d := (tip - base).normalized()
 	var n := d.orthogonal()
-	var tint := Color(1, 1, 1).lerp(Color(0.9, 1.0, 0.88), f)  # the same faint glow on hand and arm
-	# Radius and ulna, in the hand art's colours and black outline, spaced to meet the two
-	# forearm stubs at the bottom of the hand art. Outlines first so the pair reads as one shape.
 	var ends: Array = []
 	for side in [-1.0, 1.0]:
 		ends.append([base + n * side * 2.4, tip + n * side * 2.7])
@@ -240,16 +263,6 @@ static func _skeletal_arm(ci: CanvasItem, base: Vector2, tip: Vector2, ang: floa
 		ci.draw_line(e[0], e[1], ART_BONE * tint, 3.0)
 		ci.draw_circle(e[1], 1.6, ART_BONE * tint)
 		ci.draw_line(e[0] + n * 0.9, e[1] + n * 0.9, ART_BONE_SHADE * tint, 1.0)  # shaded side
-	if not with_hand:
-		return
-	var tex := _hand_tex(closed)
-	if tex != null:
-		var sc := BONE_HAND_SCALE * (1.1 if closed else 1.0)
-		ci.draw_set_transform(tip, ang, Vector2(sc, sc))
-		# The art's wrist (bottom edge, centred at 48% of its width) sits on the arm's end.
-		ci.draw_texture(tex, Vector2(-tex.get_width() * 0.48, -tex.get_height() + 4.0), tint)
-		ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-	_wrist_rag(ci, tip, d, 12.0, 5)
 
 
 ## A strip of rotted burial linen wound round the wrist (two turns, ragged edges) with a

@@ -16,20 +16,25 @@ func _draw() -> void:
 	var bg := Cosmetics.tex(Cosmetics.item(-1, "background"), "background.png")
 	if bg != null:
 		draw_texture_rect(bg, Rect2(0, 0, 640, 360), false, ArenaView.BG_DIM)
-	# Reaching (from the left, then the right) and holding, with a stand-in rider box.
-	var stages := [[110.0, -1, 0.15, false], [250.0, -1, 0.6, false], [390.0, 1, 1.0, false], [530.0, 1, 1.0, true]]
+	# Reaching (from the left, then the right), then the 3 closing frames round a rider.
+	# The preview has no clip, so it draws the floor last over the arms' roots.
+	var stages := [[70.0, -1, 0.15, -1], [170.0, -1, 0.6, -1], [270.0, 1, 1.0, -1], [370.0, 1, 1.0, 1], [470.0, 1, 1.0, 2], [570.0, 1, 1.0, 3]]
+	var limbs: Array = []
 	for st in stages:
 		var feet := Vector2(st[0], Y - 34.0)
 		var base := Vector2(st[0] + st[1] * 26.0, Y + 4.0)
-		if st[3]:
-			var hp := DeathFloor.hold_points(Vector2(st[0], Y - 50.0), 32.0, st[1], Y)
-			DeathFloor.draw_arm(self, hp[2], hp[1], false, 1.0, false)
+		if st[3] < 0:
+			limbs.append([base, base.lerp(feet, 0.2 + 0.8 * st[2]), 0, st[2]])
 		else:
-			DeathFloor.draw_arm(self, base, base.lerp(feet, 0.2 + 0.8 * st[2]), false, st[2])
+			var hp := DeathFloor.hold_points(Vector2(st[0], Y - 50.0), 32.0, st[1], Y)
+			limbs.append([hp[2], hp[1], st[3], 1.0])
+	for l in limbs:
+		DeathFloor.draw_limb(self, l[0], l[1], l[2], l[3], DeathFloor.BACK)
+	for st in stages:
+		draw_rect(Rect2(st[0] - 12, Y - 66, 24, 32), Color(0.5, 0.6, 0.9, 0.85))  # rider stand-in
+	for l in limbs:
+		DeathFloor.draw_limb(self, l[0], l[1], l[2], l[3], DeathFloor.FRONT)
 	DeathFloor.draw_floor(self, Y, _time, 640, 360)
 	DeathFloor.draw_zone_line(self, Y - 40.0, 640)
-	for st in stages:
-		DeathFloor.draw_ripples(self, st[0] + st[1] * 26.0, Y, st[2])
-		draw_rect(Rect2(st[0] - 12, Y - 66, 24, 32), Color(0.5, 0.6, 0.9, 0.5))  # rider stand-in
-	var hp := DeathFloor.hold_points(Vector2(530, Y - 50), 32.0, 1, Y)
-	DeathFloor.draw_fist(self, hp[0], hp[1])
+	for l in limbs:
+		DeathFloor.draw_ripples(self, (l[0] as Vector2).x, Y, l[3])
