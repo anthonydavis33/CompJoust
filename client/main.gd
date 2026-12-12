@@ -5,7 +5,7 @@ const AUTOTEST_TRIGGER := "user://autotest"
 const TEST_REPORT_PATH := "user://determinism_report.txt"
 
 var tunables: SimTunables
-var bot_level := 3  ## aggressive while playtesting; see BotInputSource.AGGRESSIVE
+var bot_level := BotInputSource.MEDIUM  ## chosen on the bot picker; remembered in BOT_CFG_PATH
 
 var _screen: Node = null
 var _ui: CanvasLayer
@@ -17,6 +17,12 @@ var _net_bot := false  ## dev: a bot plays our side online
 var _net_auto := false  ## dev: quit after the match (tools/net_test)
 
 const NET_CFG_PATH := "user://net.cfg"
+const BOT_CFG_PATH := "user://bot.cfg"
+const BOT_BLURBS := [
+	"Slow to react, taps gently, makes mistakes.",
+	"A fair fight: reacts, climbs, takes openings.",
+	"Quick, precise, punishes every opening.",
+]
 
 
 func _ready() -> void:
@@ -64,6 +70,12 @@ func _ready() -> void:
 			print("CJTEST ", line)
 		get_tree().quit(0 if ok else 1)
 		return
+	var cf := ConfigFile.new()
+	if cf.load(BOT_CFG_PATH) == OK:
+		bot_level = clampi(int(cf.get_value("bot", "level", bot_level)), 0, BotInputSource.NAMES.size() - 1)
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--botlevel="):  # dev: 0 easy, 1 medium, 2 hard, 3 aggressive
+			bot_level = int(arg.get_slice("=", 1))
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--autostart="):
 			start_game(arg.get_slice("=", 1))
@@ -139,18 +151,9 @@ func _button(parent: Control, text: String, cb: Callable) -> Button:
 func show_main_menu() -> void:
 	var box := _make_screen("COMPJOUST  (prototype)")
 	_button(box, "Play Online", show_online)
-	_button(box, "Play vs Bot", func() -> void: start_game("bot"))
+	_button(box, "Play vs Bot", func() -> void: show_bot_select("bot"))
 	_button(box, "Local 2P (keyboard)", func() -> void: start_game("local2p"))
-	var row := HBoxContainer.new()
-	box.add_child(row)
-	var watch := _button(row, "Watch Bot vs Bot", func() -> void: start_game("botbot"))
-	watch.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var lvl := OptionButton.new()
-	for n in ["Bot: easy", "Bot: normal", "Bot: hard", "Bot: aggressive"]:
-		lvl.add_item(n)
-	lvl.selected = bot_level
-	lvl.item_selected.connect(func(i: int) -> void: bot_level = i)
-	row.add_child(lvl)
+	_button(box, "Watch Bot vs Bot", func() -> void: show_bot_select("botbot"))
 	_button(box, "Profile: %s" % Profile.player_name, show_profile)
 	_button(box, "Replays", show_replays)
 	_button(box, "Determinism tests", show_tests)
@@ -167,6 +170,33 @@ func show_main_menu() -> void:
 		note.text = "Using saved tunables (user://tunables.tres)"
 		note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		box.add_child(note)
+
+
+## Pick the bot's difficulty before a vs-Bot (or bot-vs-bot) game. The last pick is remembered.
+func show_bot_select(mode: String) -> void:
+	var box := _make_screen("Choose your opponent" if mode == "bot" else "Bot vs Bot: difficulty")
+	for lv in [BotInputSource.EASY, BotInputSource.MEDIUM, BotInputSource.HARD]:
+		var b := _button(box, "%s%s" % [BotInputSource.NAMES[lv], "   (last pick)" if lv == bot_level else ""],
+			func() -> void: _pick_bot(mode, lv))
+		b.custom_minimum_size = Vector2(0, 40)
+		var d := Label.new()
+		d.text = BOT_BLURBS[lv]
+		d.add_theme_font_size_override("font_size", 9)
+		d.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		box.add_child(d)
+	var test := _button(box, "Aggressive (test bot: relentless, not human-like)",
+		func() -> void: _pick_bot(mode, BotInputSource.AGGRESSIVE))
+	test.add_theme_font_size_override("font_size", 9)
+	test.custom_minimum_size = Vector2(0, 22)
+	_button(box, "Back", show_main_menu)
+
+
+func _pick_bot(mode: String, lv: int) -> void:
+	bot_level = lv
+	var cf := ConfigFile.new()
+	cf.set_value("bot", "level", lv)
+	cf.save(BOT_CFG_PATH)
+	start_game(mode)
 
 
 func start_game(mode: String, playback: Replay = null) -> void:

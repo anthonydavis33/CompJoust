@@ -177,11 +177,26 @@ On Android:
 
 ## Bot
 
-`BotInputSource` reads state like a player and emits inputs, which are recorded in replays.
+`BotInputSource` reads state like a player and emits inputs, which are recorded in replays. It is integer-only with its own seeded RNG, so bot matches are reproducible. The golden replays store their inputs, so changing the bot never breaks them; only `-Record` would regenerate them with the new bot.
 
-- **Strategy:** stays above the opponent, approaches when higher and retreats when lower. It avoids the ceiling and the hand zone, and dashes when it is slightly above and close.
-- **Levels:** easy, normal and hard, which change its reaction interval and dash eagerness. The golden replays in `tests/determinism_suite.gd` use these three, so changing them changes the goldens.
-- **Aggressive** (level 3, user direction 2026-12-12: "these bots need to be more aggressive for testing"): never regroups, climbs to just above the opponent (stopping its flaps in time to stay off the ceiling), charges straight at them and dashes as soon as they are within 150 px at a winning height, or at any height if they are dazed; it only peels away when it is underneath at close range. It is the default in the menu and for `--autostart` while playtesting. Two of them finish a match in seconds.
+**Human-like levels: Easy, Medium, Hard** (user direction 2026-12-12: "mimic player behaviour instead of tapping a bunch to get to the top. They should react to you a bit."). Each level plays like a person:
+
+| Per level (easy / medium / hard) | Value | What it does |
+|---|---|---|
+| REACT | 24 / 15 / 9 ticks | reaction delay: it acts on where you were that long ago |
+| THINK | 22 / 14 / 9 ticks (+ up to half again) | how often it rethinks its plan |
+| TAP_GAP + TAP_JITTER | 13+0..8 / 9+0..5 / 7+0..3 ticks | minimum time between taps, so it taps at a human rate |
+| AIM | ±20 / ±11 / ±5 px | how far off its height judgement is, per plan |
+| AGGRO | 45 / 70 / 90 % | chance a plan update chooses to attack rather than patrol |
+| DASH_CHANCE | 1 in 4 / 2 / 1 | takes a dash opening (a little above you, within DASH_REACH 60 / 90 / 115 px) |
+| DODGE_CHANCE | never / sometimes / often | dashes away when you're above it and close |
+| CEILING_MARGIN | 44 / 32 / 24 px | it never plans to fly higher than this |
+| BLUNDER | 1 in 4 / 1 in 10 / never | attacks from underneath anyway (a mistake) |
+
+- **Plans:** ATTACK (aim just above where it saw you, charge, dive or dash in), EVADE (you are above it and close: break away sideways and climb), PATROL (cruise at a mid height, sometimes perch on a ledge for a moment), REGROUP (while anyone is invulnerable). A dazed opponent is always attacked.
+- **Difficulty picker:** "Play vs Bot" and "Watch Bot vs Bot" open a "Choose your opponent" screen: Easy, Medium, Hard (each with a one-line description), plus the aggressive test bot in small print. The last pick is remembered in `user://bot.cfg`; Medium by default. Dev flag `--botlevel=0..3` for `--autostart`.
+- **Measured** (`tools/bot_league.gd`, 20 matches per pairing): Medium beats Easy 19–1, Hard beats Medium 19–1, Hard beats Aggressive 15–5. Taps per second: 3.4 / 3.9 / 4.0 (a human in the 2026-12-12 phone replay: 4.3). Time within 40 px of the ceiling: 0% / 0% / 11%. Matches last about 15 s.
+- **Aggressive (level 3, test bot)** (user direction 2026-12-12: "these bots need to be more aggressive for testing"): no reaction delay, taps as fast as it likes (32/s), never regroups, climbs to just above the opponent (stopping its flaps in time to stay off the ceiling), charges and dashes as soon as they are within 150 px at a winning height, or at any height if they are dazed. It exposed the ceiling camping that led to the ceiling daze. It still dazes itself about 33 times a minute.
 
 ## Rendering
 
