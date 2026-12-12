@@ -23,6 +23,13 @@ extends Resource
 @export var air_drag_div: int = 128  ## lose vx/div per tick in air (0 = off)
 @export var ground_friction_div: int = 16  ## lose vx/div per tick on ground (0 = off)
 @export var ceiling_restitution_pct: int = 80  ## % of upward speed reflected down
+## Anti ceiling-camping: ceiling bounces less than `ceiling_streak_window` ticks apart form a
+## streak; the `ceiling_streak_max`-th one slams the rider down at `ceiling_slam_vy` and
+## ignores their flaps for `ceiling_slam_lock` ticks. 0 max = off.
+@export var ceiling_streak_window: int = 40
+@export var ceiling_streak_max: int = 3
+@export var ceiling_slam_vy: int = 1280  ## 5 px/tick down (max fall)
+@export var ceiling_slam_lock: int = 24  ## 0.4 s: falls about 80 px before it can flap again
 
 # --- Dash ---
 @export var dash_speed: int = 1536  ## 6.0 px/tick
@@ -64,6 +71,7 @@ const SIM_KEYS := [
 	"rider_w", "rider_h", "lance_tip_offset_y",
 	"gravity", "flap_impulse_y", "flap_push_x", "reverse_brake_x", "max_speed_x",
 	"max_rise", "max_fall", "air_drag_div", "ground_friction_div", "ceiling_restitution_pct",
+	"ceiling_streak_window", "ceiling_streak_max", "ceiling_slam_vy", "ceiling_slam_lock",
 	"dash_speed", "dash_ticks", "dash_cooldown", "flap_cancels_dash",
 	"equal_height_threshold", "back_hits", "hit_invuln", "hit_dash_lock", "hit_knockback_x", "hit_knockback_y",
 	"hit_winner_recoil_x", "bounce_base_x", "bounce_offset_y", "lives",
@@ -79,7 +87,8 @@ const RANGES := {
 	"gravity": [0, 256], "flap_impulse_y": [0, 2048], "flap_push_x": [0, 1024],
 	"reverse_brake_x": [0, 1024], "max_speed_x": [64, 4096], "max_rise": [64, 4096],
 	"max_fall": [64, 4096], "air_drag_div": [0, 4096], "ground_friction_div": [0, 256],
-	"ceiling_restitution_pct": [0, 150], "dash_speed": [0, 4096], "dash_ticks": [0, 60],
+	"ceiling_restitution_pct": [0, 150], "ceiling_streak_window": [0, 600],
+	"ceiling_streak_max": [0, 20], "ceiling_slam_vy": [0, 4096], "ceiling_slam_lock": [0, 300], "dash_speed": [0, 4096], "dash_ticks": [0, 60],
 	"dash_cooldown": [0, 600], "flap_cancels_dash": [0, 1], "equal_height_threshold": [0, 8192], "back_hits": [0, 1],
 	"hit_invuln": [0, 300], "hit_dash_lock": [0, 600], "hit_knockback_x": [0, 4096], "hit_knockback_y": [0, 4096],
 	"hit_winner_recoil_x": [0, 4096], "bounce_base_x": [0, 4096], "bounce_offset_y": [0, 4096],

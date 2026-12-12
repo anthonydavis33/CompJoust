@@ -2,7 +2,7 @@ class_name RiderState
 extends RefCounted
 ## One rider. Plain integers only; order in write_to/read_from is the snapshot format.
 
-const FIELD_COUNT := 20
+const FIELD_COUNT := 22
 
 var x := 0  ## centre, subpixels
 var y := 0  ## centre, subpixels
@@ -26,6 +26,8 @@ var ev_lava := -1
 var ev_grab := -1
 var ev_respawn := -1
 var death_x := 0  ## x where the last lava touch / hand grab happened (for effects)
+var ceiling_streak := 0  ## ceiling bounces in quick succession (anti ceiling-camping)
+var flap_lock := 0  ## ticks of ignored flaps left after a ceiling slam
 
 
 func write_to(a: PackedInt64Array) -> void:
@@ -49,6 +51,8 @@ func write_to(a: PackedInt64Array) -> void:
 	a.append(ev_grab)
 	a.append(ev_respawn)
 	a.append(death_x)
+	a.append(ceiling_streak)
+	a.append(flap_lock)
 
 
 ## Returns the offset just past this rider's fields.
@@ -73,6 +77,8 @@ func read_from(a: PackedInt64Array, o: int) -> int:
 	ev_grab = a[o + 17]
 	ev_respawn = a[o + 18]
 	death_x = a[o + 19]
+	ceiling_streak = a[o + 20]
+	flap_lock = a[o + 21]
 	return o + FIELD_COUNT
 
 
@@ -97,3 +103,5 @@ func copy_from(o: RiderState) -> void:
 	ev_grab = o.ev_grab
 	ev_respawn = o.ev_respawn
 	death_x = o.death_x
+	ceiling_streak = o.ceiling_streak
+	flap_lock = o.flap_lock

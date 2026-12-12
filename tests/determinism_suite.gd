@@ -28,6 +28,7 @@ func run_all(record := false) -> bool:
 	_check_types()
 	_check_snapshot_roundtrip()
 	_check_joust_rules()
+	_check_ceiling_camping()
 	_check_repeatability()
 	_check_rollback()
 	_check_netplay()
@@ -142,6 +143,32 @@ func _check_types() -> void:
 		_pass("all state + tunable fields are int")
 	else:
 		_fail("non-int fields: " + ", ".join(bad))
+
+
+## Anti ceiling-camping: a rider tapping as fast as possible at the ceiling must not stay
+## pinned there. Flapping every 2 ticks for 3 s, it has to be slammed well clear of the
+## ceiling (40 px) at least once, and spend most of the time out of the top band.
+func _check_ceiling_camping() -> void:
+	var t := SimTunables.new()
+	var s := SimStep.new_match(t, 1)
+	var a := s.riders[0]
+	a.invuln = 0
+	a.x = 100 * SimConst.SUB
+	a.y = 20 * SimConst.SUB
+	var deepest := 0
+	var pinned := 0
+	for i in 180:
+		var input := SimInput.flap(1) if i % 2 == 0 else SimInput.NONE
+		SimStep.step(s, t, input, SimInput.NONE)
+		var top := (a.y - t.rider_h / 2) / SimConst.SUB
+		if i > 30:
+			deepest = maxi(deepest, top)
+			if top < 6:
+				pinned += 1
+	if deepest >= 40 and pinned < 90:
+		_pass("ceiling camping: slammed down to %d px, pinned %d / 149 ticks" % [deepest, pinned])
+	else:
+		_fail("ceiling camping: deepest %d px, pinned %d / 149 ticks (rapid taps keep you at the top)" % [deepest, pinned])
 
 
 ## Contact rules on hand-placed riders: height decides face-to-face; a back hit

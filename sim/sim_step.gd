@@ -84,6 +84,8 @@ static func _apply_input(s: MatchState, t: SimTunables, r: RiderState, input: in
 		return
 	var fd := SimInput.flap_dir(input)
 	var dd := SimInput.dash_dir(input)
+	if r.flap_lock > 0:
+		fd = 0  # slammed off the ceiling for camping it
 
 	# Flap first, so a flap+dash on the same tick still dashes.
 	if fd != 0 and r.dash_ticks > 0:
@@ -149,6 +151,16 @@ static func _move(s: MatchState, t: SimTunables, r: RiderState) -> void:
 		r.y = SimConst.CEILING_Y + hh
 		if r.vy < 0:
 			r.vy = -r.vy * t.ceiling_restitution_pct / 100
+			# Camping the ceiling (rapid taps pinning you there) is punished: a quick streak of
+			# bounces ends in a slam down with flaps locked for a moment.
+			if r.ev_ceiling >= 0 and s.tick - r.ev_ceiling < t.ceiling_streak_window:
+				r.ceiling_streak += 1
+			else:
+				r.ceiling_streak = 1
+			if t.ceiling_streak_max > 0 and r.ceiling_streak >= t.ceiling_streak_max:
+				r.vy = maxi(r.vy, t.ceiling_slam_vy)
+				r.flap_lock = t.ceiling_slam_lock
+				r.ceiling_streak = 0
 			r.ev_ceiling = s.tick
 
 	# Landing (one-way surfaces, only while moving down or level).
@@ -310,6 +322,8 @@ static func _lose_and_respawn(t: SimTunables, r: RiderState, idx: int, tick: int
 	r.lives -= 1
 	r.hand_timer = 0
 	r.dash_ticks = 0
+	r.ceiling_streak = 0
+	r.flap_lock = 0
 	r.vx = 0
 	r.vy = 0
 	r.grounded = 0
@@ -329,6 +343,8 @@ static func _tick_timers(r: RiderState) -> void:
 		r.invuln -= 1
 	if r.dash_cd > 0:
 		r.dash_cd -= 1
+	if r.flap_lock > 0:
+		r.flap_lock -= 1
 
 
 static func _check_end(s: MatchState, t: SimTunables) -> void:
