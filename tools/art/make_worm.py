@@ -16,38 +16,40 @@ d.mkdir(parents=True, exist_ok=True)
 saddle = gen.calibrate(body)
 gen.save_item("mount", "void_worm", {"name": rec["name"], "saddle_offset": saddle, "dash_frame": "dash.png",
                                      "recipe": rec}, {"body.png": body, "dash.png": dash})
-gen.gallop()
 
 
-def clean_splash() -> None:
-    """The animator adds white splash/dust around a slithering body. Teeth are the only white
-    on the worm and are small specks, so white clusters over 12 px and white below the teeth
-    line are dropped."""
+
+SLITHER_FRAMES = 8
+SLITHER_AMP = 3.0      # art px of wave at the tail tip
+SLITHER_WAVELEN = 40.0  # art px
+
+
+def slither() -> None:
+    """Slither loop made from the worm's own sprite (the AI animator, asked to slither,
+    drew a walking creature with legs). Each column of pixels is shifted up/down by a wave
+    that travels toward the tail: full height at the tail tip, none from the saddle forward,
+    so the head, mouth and saddle never move. bob stays 0: the rider sits still."""
+    from PIL import Image
     body = g.load(d / "body.png")
     bp = body.load()
-    low = max(y for y in range(128) for x in range(70, 128) if bp[x, y][3] > 8 and min(bp[x, y][:3]) > 180)
-    white = lambda c: c[3] > 8 and min(c[:3]) > 140
-    for i in range(8):
-        f = g.load(d / f"run_{i}.png")
-        px = f.load()
-        seen = set()
-        for y in range(128):
-            for x in range(128):
-                if (x, y) in seen or not white(px[x, y]):
-                    continue
-                comp, st = [(x, y)], [(x, y)]
-                seen.add((x, y))
-                while st:
-                    cx, cy = st.pop()
-                    for nx, ny in ((cx + 1, cy), (cx - 1, cy), (cx, cy + 1), (cx, cy - 1)):
-                        if 0 <= nx < 128 and 0 <= ny < 128 and (nx, ny) not in seen and white(px[nx, ny]):
-                            seen.add((nx, ny))
-                            comp.append((nx, ny))
-                            st.append((nx, ny))
-                if len(comp) > 12 or y > low + 2:
-                    for p in comp:
-                        px[p] = (0, 0, 0, 0)
-        g.keep_major(g.clean(f), frac=0.15).save(d / f"run_{i}.png")
+    cols = [x for x in range(128) if any(bp[x, y][3] > 8 for y in range(128))]
+    tail, head = min(cols), max(cols)
+    still = tail + int((head - tail) * 0.55)  # from about the saddle forward nothing moves
+    import math
+    for i in range(SLITHER_FRAMES):
+        f = Image.new("RGBA", body.size, (0, 0, 0, 0))
+        fp = f.load()
+        for x in range(128):
+            k = max(0.0, (still - x) / max(1, still - tail))  # 1 at the tail tip, 0 at `still`
+            dy = round(SLITHER_AMP * k * math.sin(2 * math.pi * (x / SLITHER_WAVELEN + i / SLITHER_FRAMES)))
+            for y in range(128):
+                c = bp[x, y]
+                if c[3] > 8 and 0 <= y + dy < 128:
+                    fp[x, y + dy] = c
+        f.save(d / f"run_{i}.png")
+    meta = json.loads((d / "item.json").read_text())
+    meta.update({"run_frames": SLITHER_FRAMES, "bob": [0] * SLITHER_FRAMES})
+    (d / "item.json").write_text(json.dumps(meta, indent=2) + "\n")
 
 
-clean_splash()
+slither()
