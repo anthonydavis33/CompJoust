@@ -53,6 +53,16 @@ extends Resource
 @export var sink_depth: int = 6144  ## ground sinks 24 px (ends below the lava surface)
 @export var hand_zone: int = 10240  ## 40 px above lava
 @export var hand_delay: int = 30  ## 0.5 s in zone before the grab
+## The grab (Joust-style): the hand holds the rider and pulls them down. While held, flaps
+## are grab_flap_pct % strength, the pull adds grab_pull to gravity, horizontal speed bleeds
+## off, dashes are ignored and every clash is lost. The hand catches the rider (their fall
+## stops); climbing grab_escape above that point breaks free (then no new grab for
+## grab_regrab_ticks). Dragged into the hazard: the match is lost.
+@export var grab_flap_pct: int = 50
+@export var grab_pull: int = 4
+@export var grab_escape: int = 10240  ## 40 px above where the hand caught you
+@export var grab_regrab_ticks: int = 60
+@export var grab_hold_vx_div: int = 4  ## lose vx/div per tick while held
 @export var respawn_invuln: int = 90  ## 1.5 s after lava/hand respawn
 @export var invuln_protects_env: int = 0  ## 1 = invulnerable riders are safe from lava/hand
 @export var sudden_death_tick: int = 7200  ## 120 s
@@ -73,7 +83,7 @@ const SIM_KEYS := [
 	"dash_speed", "dash_ticks", "dash_cooldown", "flap_cancels_dash",
 	"equal_height_threshold", "back_hits", "hit_invuln", "hit_dash_lock", "hit_knockback_x", "hit_knockback_y",
 	"hit_winner_recoil_x", "bounce_base_x", "bounce_offset_y", "lives",
-	"normal_ticks", "sink_ticks", "sink_depth", "hand_zone", "hand_delay", "respawn_invuln",
+	"normal_ticks", "sink_ticks", "sink_depth", "hand_zone", "hand_delay", "grab_flap_pct", "grab_pull", "grab_escape", "grab_regrab_ticks", "grab_hold_vx_div", "respawn_invuln",
 	"invuln_protects_env", "sudden_death_tick", "lava_rise_interval", "lava_rise_step",
 	"lava_min_y", "hard_cap_tick",
 ]
@@ -90,7 +100,8 @@ const RANGES := {
 	"hit_invuln": [0, 300], "hit_dash_lock": [0, 600], "hit_knockback_x": [0, 4096], "hit_knockback_y": [0, 4096],
 	"hit_winner_recoil_x": [0, 4096], "bounce_base_x": [0, 4096], "bounce_offset_y": [0, 4096],
 	"lives": [1, 9], "normal_ticks": [60, 36000], "sink_ticks": [1, 1200],
-	"sink_depth": [0, 32768], "hand_zone": [0, 40960], "hand_delay": [1, 600],
+	"sink_depth": [0, 32768], "hand_zone": [0, 40960], "hand_delay": [1, 600], "grab_flap_pct": [0, 100], "grab_pull": [0, 256],
+	"grab_escape": [0, 40960], "grab_regrab_ticks": [0, 600], "grab_hold_vx_div": [1, 64],
 	"respawn_invuln": [0, 600], "invuln_protects_env": [0, 1], "sudden_death_tick": [60, 36000],
 	"lava_rise_interval": [1, 600], "lava_rise_step": [0, 4096], "lava_min_y": [0, 92160],
 	"hard_cap_tick": [60, 54000], "swipe_min_px": [4, 320], "swipe_max_ms": [16, 1000],

@@ -86,6 +86,13 @@ static func _apply_input(s: MatchState, t: SimTunables, r: RiderState, input: in
 	var dd := SimInput.dash_dir(input)
 	if r.dazed > 0:
 		return  # dazed off the ceiling: no flaps, no dashes - the rider just falls
+	if r.grabbed != 0:
+		# Held by the hand: no dash, and flaps only half lift you (struggling free).
+		if fd != 0:
+			r.facing = fd
+			r.vy -= t.flap_impulse_y * t.grab_flap_pct / 100
+			r.ev_flap = s.tick
+		return
 
 	# Flap first, so a flap+dash on the same tick still dashes.
 	if fd != 0 and r.dash_ticks > 0:
@@ -128,6 +135,9 @@ static func _move(s: MatchState, t: SimTunables, r: RiderState) -> void:
 		r.vy = 0
 	else:
 		r.vy += t.gravity
+		if r.grabbed != 0:
+			r.vy += t.grab_pull  # the hand drags you down
+			r.vx -= r.vx / maxi(1, t.grab_hold_vx_div)
 		if r.grounded != 0:
 			if t.ground_friction_div > 0:
 				r.vx -= r.vx / t.ground_friction_div
@@ -158,7 +168,7 @@ static func _move(s: MatchState, t: SimTunables, r: RiderState) -> void:
 
 	# Landing (one-way surfaces, only while moving down or level).
 	r.grounded = 0
-	if r.vy >= 0:
+	if r.vy >= 0 and r.grabbed == 0:  # a held rider is dragged through ledges
 		var top := _landing_surface(s, t, r, prev_bottom, r.y + hh)
 		if top != NO_SURFACE:
 			r.y = top - hh
@@ -204,8 +214,10 @@ static func _collide(s: MatchState, t: SimTunables) -> void:
 	# other's back. It wins whatever the heights - but only if its lance tip is level
 	# with the victim's body (not passing over or under it). Otherwise: height.
 	var a_wins := diff > 0
-	if (a.dazed > 0) != (b.dazed > 0):
-		a_wins = b.dazed > 0  # dazed off the ceiling: loses whatever the heights
+	var a_weak := a.dazed > 0 or a.grabbed != 0
+	var b_weak := b.dazed > 0 or b.grabbed != 0
+	if a_weak != b_weak:
+		a_wins = b_weak  # dazed off the ceiling or held by the hand: loses whatever the heights
 	elif is_back_hit(a, b, sx, t):
 		a_wins = a.facing == sx  # a faces toward b: a is behind b
 	elif absi(diff) <= t.equal_height_threshold:
@@ -297,20 +309,39 @@ static func _environment(s: MatchState, t: SimTunables, r: RiderState, idx: int)
 			r.grounded = 1
 			r.dazed = 0
 		else:
+			# Into the hazard (fell, burned on the sinking ground, or dragged under by the
+			# hand): the match is lost. `grabbed` stays set so views know it was a drag.
 			r.ev_lava = s.tick
 			r.death_x = r.x
-			_lose_and_respawn(t, r, idx, s.tick)
+			r.lives = 0
+			r.vx = 0
+			r.vy = 0
+			r.dash_ticks = 0
 			return
 
+	if r.grabbed != 0:
+		if r.y < r.grab_y - t.grab_escape:
+			r.grabbed = 0  # flapped free
+			r.hand_timer = -t.grab_regrab_ticks
+		return
+	if r.hand_timer < 0:
+		r.hand_timer += 1  # just escaped: the hand can't grab again yet
+		return
 	if hand_active(s, t) and bottom > s.lava_y - t.hand_zone:
 		r.hand_timer += 1
 		if r.hand_timer >= t.hand_delay:
 			if shielded:
 				r.hand_timer = t.hand_delay
 			else:
+				# The hand reaches in from the side of the arena the rider is on, and holds.
+				r.grabbed = 1
+				r.grab_side = -1 if r.x < SimConst.ARENA_W / 2 else 1
+				r.hand_timer = 0
+				r.dash_ticks = 0
+				r.vy = mini(r.vy, 0)  # it catches you: your fall stops, then it pulls
+				r.grab_y = r.y
 				r.ev_grab = s.tick
 				r.death_x = r.x
-				_lose_and_respawn(t, r, idx, s.tick)
 	else:
 		r.hand_timer = 0
 
@@ -320,6 +351,7 @@ static func _lose_and_respawn(t: SimTunables, r: RiderState, idx: int, tick: int
 	r.hand_timer = 0
 	r.dash_ticks = 0
 	r.dazed = 0
+	r.grabbed = 0
 	r.vx = 0
 	r.vy = 0
 	r.grounded = 0

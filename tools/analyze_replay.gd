@@ -27,7 +27,7 @@ func _init() -> void:
 			if r.lives < prev_lives[p]:
 				var o := s.riders[1 - p]
 				print("  t%5d P%d lost a life (now %d)  %s;  P%d top at %d px" % [s.tick, p + 1, r.lives,
-					("HIT (dazed)" if r.dazed > 0 else "HIT") if r.ev_hit == s.tick - 1 else "lava/hand", 2 - p, (o.y - hh) / SUB])
+					("HIT (dazed)" if r.dazed > 0 else "HIT") if r.ev_hit == s.tick - 1 else ("DRAGGED UNDER" if r.grabbed != 0 else "HAZARD"), 2 - p, (o.y - hh) / SUB])
 			prev_lives[p] = r.lives
 			if r.lives <= 0:
 				continue

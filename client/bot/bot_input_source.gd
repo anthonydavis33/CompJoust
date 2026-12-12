@@ -33,6 +33,7 @@ const DODGE_CHANCE := [0, 3, 1]  ## 1-in-N: dashes away when threatened (0 = nev
 const DASH_REACH := [60, 90, 115]  ## px: how far away it starts a dash attack
 const CEILING_MARGIN := [44, 32, 24]  ## px: never plans to have its top above this
 const BLUNDER := [4, 10, 0]  ## 1-in-N: a plan update attacks from below anyway (0 = never)
+const MASH_GAP := [7, 6, 5]  ## ticks between taps when the hand holds it (8.6 / 10 / 12 per second)
 const HISTORY := 32
 
 enum Plan { PATROL, ATTACK, EVADE, REGROUP }
@@ -74,9 +75,15 @@ func poll(s: MatchState, t: SimTunables, idx: int) -> int:
 	var slot := s.tick % HISTORY
 	_hx[slot] = op.x
 	_hy[slot] = op.y
-	_hd[slot] = op.dazed
+	_hd[slot] = 1 if op.dazed > 0 or op.grabbed != 0 else 0  # helpless: loses any clash
 	_hi[slot] = op.invuln
 	if me.lives <= 0 or me.dazed > 0:
+		return SimInput.NONE
+	if me.grabbed != 0:
+		# Held by the hand: mash to break free, like a person would.
+		if s.tick >= _next_tap:
+			_next_tap = s.tick + MASH_GAP[level] + _rand(2)
+			return SimInput.flap(me.facing)
 		return SimInput.NONE
 	var seen := posmod(s.tick - mini(REACT[level], s.tick), HISTORY)
 	var ox: int = _hx[seen]
@@ -185,6 +192,8 @@ func _floor_y(s: MatchState, t: SimTunables) -> int:
 func _poll_aggressive(s: MatchState, t: SimTunables, me: RiderState, op: RiderState) -> int:
 	if me.lives <= 0:
 		return SimInput.NONE
+	if me.grabbed != 0:
+		return SimInput.flap(me.facing) if s.tick % 4 == 0 else SimInput.NONE
 	var dx := SimConst.wrap_delta(op.x - me.x)
 	var toward := signi(dx) if dx != 0 else me.facing
 	var floor_y := s.ground_top - 30 * SUB
@@ -193,8 +202,8 @@ func _poll_aggressive(s: MatchState, t: SimTunables, me: RiderState, op: RiderSt
 	var target_y := clampi(op.y - (12 + _rand(5)) * SUB, 46 * SUB, maxi(46 * SUB, floor_y))
 	var above := me.y < op.y - 4 * SUB
 	var hdir := toward
-	if op.dazed > 0 and me.dazed == 0:
-		target_y = op.y  # a dazed rider loses any clash: go straight for them
+	if (op.dazed > 0 or op.grabbed != 0) and me.dazed == 0:
+		target_y = op.y  # a dazed or held rider loses any clash: go straight for them
 	elif not above and absi(dx) < 50 * SUB:
 		hdir = -toward  # underneath and close: peel off to climb over them
 	var input := SimInput.NONE
@@ -206,6 +215,6 @@ func _poll_aggressive(s: MatchState, t: SimTunables, me: RiderState, op: RiderSt
 	if need_lift or (me.vx * hdir < 384 and not near_ceiling):
 		input |= SimInput.flap(hdir)
 	var reach := absi(dx) < 150 * SUB and absi(op.y - me.y) < 30 * SUB
-	if me.dash_cd == 0 and reach and (above or absi(op.y - me.y) < 8 * SUB or (op.dazed > 0 and me.dazed == 0)):
+	if me.dash_cd == 0 and reach and (above or absi(op.y - me.y) < 8 * SUB or ((op.dazed > 0 or op.grabbed != 0) and me.dazed == 0)):
 		input |= SimInput.dash(toward)
 	return input

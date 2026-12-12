@@ -17,6 +17,7 @@ const BONE := Color(0.86, 0.82, 0.70)
 const BONE_DARK := Color(0.45, 0.40, 0.32)
 const BONE_DEBRIS := 36  ## bones and skulls drifting in the river
 const BONE_HAND_SCALE := 0.42
+const FIST_SCALE := 0.27  ## the fist around a held rider
 
 
 static func kind() -> String:
@@ -31,13 +32,40 @@ static func draw_floor(ci: CanvasItem, y: float, time: float, w: float, h: float
 		_lava(ci, y, time, w, h)
 
 
-## The hand reaching up from the floor to `height` px above it. `f` 0..1: how close it is
-## to grabbing (the warning colour); `closed`: the grab itself.
-static func draw_hand(ci: CanvasItem, cx: float, base_y: float, height: float, closed: bool, f: float) -> void:
+## The hand's arm from `base` (on or under the floor surface) to `tip`, with the hand at
+## the tip, leaning along the arm. Draw it BEFORE draw_floor: the floor hides whatever is
+## still under the surface. `closed`: a fist (holding a rider). `f` 0..1: how close it is
+## to grabbing (warning colour).
+static func draw_arm(ci: CanvasItem, base: Vector2, tip: Vector2, closed: bool, f: float) -> void:
+	var d := tip - base
+	if d.length() < 1.0:
+		return
+	var ang := atan2(d.x, -d.y)  # 0 = straight up
 	if kind() == "bones":
-		_skeletal_hand(ci, cx, base_y, height, closed, f)
+		_skeletal_arm(ci, base, tip, ang, closed, f)
 	else:
-		_troll_hand(ci, cx, base_y, height, closed, COL_HAND_WARN if closed else COL_HAND.lerp(COL_HAND_WARN, f))
+		_troll_arm(ci, base, tip, ang, closed, COL_HAND.lerp(COL_HAND_WARN, f))
+
+
+## The fist closed around a held rider, drawn over the rider. `side`: where the arm comes from.
+static func draw_fist(ci: CanvasItem, at: Vector2, side: int) -> void:
+	var ang := -0.35 * side
+	if kind() == "bones":
+		var tex := _hand_tex(true)
+		if tex != null:
+			# Small enough to wrap the mount's legs and belly, not hide the rider.
+			var sc := FIST_SCALE
+			ci.draw_set_transform(at, ang, Vector2(sc, sc))
+			ci.draw_texture(tex, -tex.get_size() * Vector2(0.5, 0.35), Color(0.9, 1.0, 0.9))
+			ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+			return
+	ci.draw_set_transform(at, ang, Vector2.ONE)
+	var col := COL_HAND_WARN.lerp(COL_HAND, 0.3)
+	ci.draw_rect(Rect2(-8, -2, 16, 10), col)
+	for i in 4:
+		ci.draw_rect(Rect2(-7 + i * 4.0, -4, 3, 3), col.lightened(0.2))  # knuckles
+	ci.draw_rect(Rect2(-10, 0, 3, 6), col.lightened(0.1))  # thumb
+	ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
 ## The dashed line marking the hand's reach.
@@ -63,15 +91,19 @@ static func _lava(ci: CanvasItem, y: float, time: float, w: float, h: float) -> 
 	ci.draw_polyline(pts.slice(1, pts.size() - 1), COL_LAVA_HI, 1.0)
 
 
-static func _troll_hand(ci: CanvasItem, cx: float, base_y: float, height: float, closed: bool, col: Color) -> void:
-	var top := base_y - height
-	ci.draw_rect(Rect2(cx - 7, top + 6, 14, height - 6), col)  # arm/palm
+static func _troll_arm(ci: CanvasItem, base: Vector2, tip: Vector2, ang: float, closed: bool, col: Color) -> void:
+	var n := (tip - base).normalized().orthogonal()
+	ci.draw_colored_polygon(PackedVector2Array([base + n * 8.0, tip + n * 6.0, tip - n * 6.0, base - n * 8.0]), col)
+	ci.draw_line(base + n * 4.0, tip + n * 3.0, col.lightened(0.15), 1.0)
+	ci.draw_set_transform(tip, ang, Vector2.ONE)
 	if closed:
-		ci.draw_rect(Rect2(cx - 9, top, 18, 10), col.lightened(0.15))
-		return
-	for i in 4:
-		ci.draw_rect(Rect2(cx - 7 + i * 4.0, top, 2.5, 8), col.lightened(0.15))  # fingers
-	ci.draw_rect(Rect2(cx + 7, top + 6, 3, 6), col.lightened(0.15))  # thumb
+		ci.draw_rect(Rect2(-9, -10, 18, 10), col.lightened(0.15))
+	else:
+		ci.draw_rect(Rect2(-7, -6, 14, 7), col)  # palm
+		for i in 4:
+			ci.draw_rect(Rect2(-7 + i * 4.0, -14, 2.5, 8), col.lightened(0.15))  # fingers
+		ci.draw_rect(Rect2(7, -8, 3, 6), col.lightened(0.15))  # thumb
+	ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
 # ---------------------------------------------------------------- river of bones
@@ -162,41 +194,33 @@ static func _skull(ci: CanvasItem, at: Vector2, a: float, seed: int) -> void:
 	ci.draw_rect(Rect2(p + Vector2(0, 2), Vector2(1, 1)), dark)  # teeth gap
 
 
-## A skeleton's forearm and hand rising out of the river: the hand art from the Grave Grip
-## death, open and reaching, then a fist for the grab. Fingertips reach `height` above the
-## surface; anything below the surface is hidden by the water. Glows green as it gets close.
-static func _skeletal_hand(ci: CanvasItem, cx: float, base_y: float, height: float, closed: bool, f: float) -> void:
+## A skeleton's forearm (radius and ulna) and hand, the Grave Grip hand art, leaning along
+## the arm. Glows green and its ripples brighten as the grab nears.
+static func _skeletal_arm(ci: CanvasItem, base: Vector2, tip: Vector2, ang: float, closed: bool, f: float) -> void:
+	var d := (tip - base).normalized()
+	var n := d.orthogonal()
+	for side in [-1.0, 1.0]:
+		var a: Vector2 = base + n * side * 3.5
+		var b: Vector2 = tip - d * 2.0 - n * side * 1.5
+		ci.draw_line(a, b, BONE_DARK, 4.0)
+		ci.draw_line(a, b, BONE, 2.2)
+	ci.draw_circle(tip, 3.0, BONE)  # wrist knob
 	var tex := _hand_tex(closed)
-	var sc := BONE_HAND_SCALE * (1.15 if closed else 1.0)
-	var hand_h: float = (tex.get_height() if tex != null else 40.0) * sc
-	var tip_y := base_y - height
-	var wrist := Vector2(cx, tip_y + hand_h * 0.92)
-	# Forearm: radius and ulna, slightly crossed, from deep in the river up to the wrist.
-	if wrist.y < base_y + 2.0:
-		for side in [-1.0, 1.0]:
-			var a := Vector2(cx + side * 3.5, base_y + 1.0)  # where it leaves the water
-			var b := Vector2(cx - side * 1.5, wrist.y - 1.0)
-			ci.draw_line(a, b, BONE_DARK, 4.0)
-			ci.draw_line(a, b, BONE, 2.2)
-			ci.draw_line(a + Vector2(-0.5, 0), b + Vector2(-0.5, 0), Color(1, 1, 0.95, 0.6), 0.8)
-		ci.draw_circle(Vector2(cx, wrist.y), 3.0, BONE)  # wrist knob
 	if tex != null:
-		# Only the part above the waterline is drawn: the rest is still under the river.
+		var sc := BONE_HAND_SCALE * (1.1 if closed else 1.0)
 		var tint := Color(1, 1, 1).lerp(Color(0.82, 1.0, 0.8), f)
-		var tw := tex.get_width() * sc
-		var top_left := Vector2(cx - tw * 0.5, tip_y)
-		var vis := minf(hand_h, base_y + 1.0 - tip_y)
-		if vis > 0.0:
-			ci.draw_texture_rect_region(tex, Rect2(top_left, Vector2(tw, vis)),
-				Rect2(0, 0, tex.get_width(), vis / sc), tint)
-	else:
-		_troll_hand(ci, cx, base_y, height, closed, BONE)
-	# Ripples where it breaks the surface, brighter (and greener) as the grab nears.
+		ci.draw_set_transform(tip, ang, Vector2(sc, sc))
+		ci.draw_texture(tex, Vector2(-tex.get_width() * 0.5, -tex.get_height() * 0.92), tint)
+		ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+## Ripples where an arm breaks the surface at `x`; brighter and greener as `f` nears 1.
+static func draw_ripples(ci: CanvasItem, x: float, y: float, f: float) -> void:
+	var green := kind() == "bones"
+	var col := Color(0.55, 1.0, 0.6) if green else Color(1.0, 0.8, 0.3)
 	var ring := Time.get_ticks_msec() * 0.004
 	for k in 2:
 		var u := fposmod(ring + k * 0.5, 1.0)
-		ci.draw_arc(Vector2(cx, base_y + 0.5), 6.0 + u * 12.0, PI * 1.05, TAU * 0.975, 16,
-			Color(0.55, 1.0, 0.6, (0.5 + 0.4 * f) * (1.0 - u)), 1.0)
-	ci.draw_line(Vector2(cx - 9, base_y), Vector2(cx + 9, base_y), Color(0.7, 1.0, 0.7, 0.35 + 0.4 * f), 1.0)
-	if f > 0.3:  # sickly glow on the water under it
-		ci.draw_rect(Rect2(cx - 14, base_y - 1, 28, 3), Color(0.4, 1.0, 0.5, 0.15 * f))
+		ci.draw_arc(Vector2(x, y + 0.5), 6.0 + u * 12.0, PI * 1.05, TAU * 0.975, 16,
+			Color(col, (0.5 + 0.4 * f) * (1.0 - u)), 1.0)
+	ci.draw_line(Vector2(x - 9, y), Vector2(x + 9, y), Color(col, 0.35 + 0.4 * f), 1.0)

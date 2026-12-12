@@ -16,9 +16,15 @@ func _draw() -> void:
 	var bg := Cosmetics.tex(Cosmetics.item(-1, "background"), "background.png")
 	if bg != null:
 		draw_texture_rect(bg, Rect2(0, 0, 640, 360), false, ArenaView.BG_DIM)
+	# Reaching (from the left, then the right) and holding, with a stand-in rider box.
+	var stages := [[110.0, -1, 0.15, false], [250.0, -1, 0.6, false], [390.0, 1, 1.0, false], [530.0, 1, 1.0, true]]
+	for st in stages:
+		var feet := Vector2(st[0], Y - 34.0)
+		var base := Vector2(st[0] + st[1] * 26.0, Y + 4.0)
+		DeathFloor.draw_arm(self, base, base.lerp(feet, 0.2 + 0.8 * st[2]) if not st[3] else feet, false, st[2])
 	DeathFloor.draw_floor(self, Y, _time, 640, 360)
 	DeathFloor.draw_zone_line(self, Y - 40.0, 640)
-	DeathFloor.draw_hand(self, 110, Y, 12.0, false, 0.0)
-	DeathFloor.draw_hand(self, 250, Y, 26.0, false, 0.5)
-	DeathFloor.draw_hand(self, 390, Y, 40.0, false, 1.0)
-	DeathFloor.draw_hand(self, 530, Y, 60.0, true, 1.0)
+	for st in stages:
+		DeathFloor.draw_ripples(self, st[0] + st[1] * 26.0, Y, st[2])
+		draw_rect(Rect2(st[0] - 12, Y - 66, 24, 32), Color(0.5, 0.6, 0.9, 0.5))  # rider stand-in
+	DeathFloor.draw_fist(self, Vector2(530, Y - 44), 1)

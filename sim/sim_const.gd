@@ -3,7 +3,7 @@ extends RefCounted
 ## Fixed units and arena layout. Not tunable at runtime: changing anything here
 ## changes simulation results, so bump SIM_VERSION and re-record golden replays.
 
-const SIM_VERSION := 6
+const SIM_VERSION := 7
 
 ## 1 px = 256 subpixel units. All sim positions/velocities are in subpixels.
 const SUB := 256

@@ -160,8 +160,16 @@ func _draw() -> void:
 			draw_rect(Rect2(x0, top * PX, x1 - x0, SimConst.LEDGE_THICKNESS * PX), COL_LEDGE)
 			draw_rect(Rect2(x0, top * PX, x1 - x0, 1), COL_LEDGE_TOP)
 
+	# The hands' arms first: the floor drawn over them hides what is still under the surface.
+	var hands_on := SimStep.hand_active(s, t)
+	if hands_on:
+		for p in 2:
+			_draw_hand_for(s, t, p, lava_y)
 	# The death floor (lava, or the background's own theme), then the ground above it.
 	DeathFloor.draw_floor(self, lava_y, _time, W, H)
+	if hands_on:
+		for p in 2:
+			_draw_ripples_for(s, t, p, lava_y)
 
 	# Ground slab: only the part above the lava is drawn, so it visibly sinks in.
 	var gt := s.ground_top * PX
@@ -181,22 +189,36 @@ func _draw() -> void:
 			draw_rect(Rect2(0, gt, W, lava_y - gt + 2), COL_GROUND)
 			draw_rect(Rect2(0, gt, W, 1), COL_LEDGE_TOP)
 
-	if SimStep.hand_active(s, t):
+	if hands_on:
 		DeathFloor.draw_zone_line(self, lava_y - t.hand_zone * PX, W)
-		for p in 2:
-			_draw_hand_for(s, t, p, lava_y)
 
 
+## Where the hand's arm leaves the floor for player p: on the side of the arena they are
+## on (the side it holds them from, once grabbed), a little off to that side.
+func _hand_base(r: RiderState, pos: Vector2, lava_y: float) -> Vector2:
+	var side := r.grab_side if r.grabbed != 0 else (-1 if pos.x < W * 0.5 else 1)
+	return Vector2(pos.x + side * 26.0, lava_y + 4.0)
+
+
+## Reaching for a rider in its reach, or holding one (the fist itself is drawn by FxView,
+## over the rider).
 func _draw_hand_for(s: MatchState, t: SimTunables, p: int, lava_y: float) -> void:
 	var r := s.riders[p]
-	var last := game.view_tick() - 1
-	var grab_age := last - r.ev_grab
-	if r.ev_grab >= 0 and grab_age < 40:
-		# Grab animation: a big closed fist rising then sinking at the grab spot.
-		var k := 1.0 - absf(grab_age - 12.0) / 28.0
-		DeathFloor.draw_hand(self, r.death_x * PX, lava_y, 20.0 + 50.0 * maxf(k, 0.0), true, 1.0)
+	if r.lives <= 0 or game.is_over():
 		return
-	if r.lives <= 0 or r.hand_timer <= 0 or game.is_over():
+	var pos := game.render_pos(p)
+	var base := _hand_base(r, pos, lava_y)
+	var feet := pos + Vector2(0, t.rider_h * PX * 0.5)
+	if r.grabbed != 0:
+		DeathFloor.draw_arm(self, base, feet + Vector2(0, 2), false, 1.0)
+	elif r.hand_timer > 0:
+		var f := clampf(float(r.hand_timer) / maxf(1.0, t.hand_delay), 0.0, 1.0)
+		DeathFloor.draw_arm(self, base, base.lerp(feet, 0.2 + 0.8 * f), false, f)
+
+
+func _draw_ripples_for(s: MatchState, t: SimTunables, p: int, lava_y: float) -> void:
+	var r := s.riders[p]
+	if r.lives <= 0 or game.is_over() or (r.grabbed == 0 and r.hand_timer <= 0):
 		return
-	var f := clampf(float(r.hand_timer) / maxf(1.0, t.hand_delay), 0.0, 1.0)
-	DeathFloor.draw_hand(self, game.render_pos(p).x, lava_y, 6.0 + f * (t.hand_zone * PX - 6.0), false, f)
+	var f := 1.0 if r.grabbed != 0 else clampf(float(r.hand_timer) / maxf(1.0, t.hand_delay), 0.0, 1.0)
+	DeathFloor.draw_ripples(self, _hand_base(r, game.render_pos(p), lava_y).x, lava_y, f)

@@ -29,6 +29,7 @@ func run_all(record := false) -> bool:
 	_check_snapshot_roundtrip()
 	_check_joust_rules()
 	_check_ceiling_camping()
+	_check_hand_grab()
 	_check_repeatability()
 	_check_rollback()
 	_check_netplay()
@@ -143,6 +144,62 @@ func _check_types() -> void:
 		_pass("all state + tunable fields are int")
 	else:
 		_fail("non-int fields: " + ", ".join(bad))
+
+
+## The hand (overtime): it grabs a rider who stays in its reach, then drags them down.
+## Idle: dragged into the hazard, which loses the match. Mashing 10 taps a second: breaks
+## free. Held: loses a clash even from above.
+func _check_hand_grab() -> void:
+	var t := SimTunables.new()
+	var results := []
+	for mash in [0, 6]:
+		var s := SimStep.new_match(t, 1)
+		s.tick = t.normal_ticks + t.sink_ticks + 10
+		var a := s.riders[0]
+		a.x = 320 * SimConst.SUB
+		a.y = SimConst.LAVA_Y - t.hand_zone / 2 - t.rider_h / 2
+		a.grounded = 0
+		a.invuln = 0
+		s.riders[1].y = 140 * SimConst.SUB - t.rider_h / 2  # parked on the middle ledge, out of reach
+		s.riders[1].grounded = 1
+		var grab_tick := -1
+		for i in 600:
+			var input := SimInput.NONE
+			if mash > 0 and grab_tick >= 0 and (s.tick - grab_tick) % mash == 0:
+				input = SimInput.flap(1)
+			elif grab_tick < 0 and a.vy > 128:
+				input = SimInput.flap(1)  # hover inside the hand's reach until it grabs
+			SimStep.step(s, t, input, SimInput.NONE)
+			if a.grabbed != 0 and grab_tick < 0:
+				grab_tick = s.tick
+			if s.result != MatchState.RESULT_NONE or (grab_tick >= 0 and a.grabbed == 0):
+				break
+		results.append([grab_tick >= 0, s.result, a.lives, a.grabbed])
+	# Held rider above an opponent still loses the clash.
+	var s2 := SimStep.new_match(t, 1)
+	var h := s2.riders[0]
+	var o := s2.riders[1]
+	for r in [h, o]:
+		r.invuln = 0
+		r.grounded = 0
+		r.vx = 0
+		r.vy = 0
+	h.x = 200 * SimConst.SUB
+	o.x = h.x + t.rider_w / 2
+	h.y = 200 * SimConst.SUB
+	o.y = h.y + t.rider_h / 3
+	h.facing = 1
+	o.facing = -1
+	h.grabbed = 1
+	SimStep._collide(s2, t)
+	var held_lost := h.lives < t.lives and o.lives == t.lives
+	var idle: Array = results[0]
+	var mashed: Array = results[1]
+	if idle[0] and idle[1] == MatchState.RESULT_P2 and idle[2] == 0 and mashed[0] \
+			and mashed[1] == MatchState.RESULT_NONE and mashed[3] == 0 and mashed[2] == t.lives and held_lost:
+		_pass("hand grab: idle rider dragged under (match lost), mashing breaks free, held rider loses clashes")
+	else:
+		_fail("hand grab: idle %s, mashing %s, held rider lost the clash: %s" % [str(idle), str(mashed), held_lost])
 
 
 ## Anti ceiling-camping: a rider tapping as fast as possible at the ceiling must not stay

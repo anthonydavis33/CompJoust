@@ -69,7 +69,7 @@ Living record of every decision and tunable. Update it in the same commit as the
   7. Landing.
 - **Ceiling:** reflects upward speed downward at `ceiling_restitution_pct`, with an impact flash and sound.
 - **Ceiling daze** (sim v6, user direction 2026-12-12: "Ranked games should be about skill, not cheating the top of the map"). Height wins a clash and nobody can get above a rider at the ceiling, so the top band was the safest place in the arena: tapping fast pinned you there, and the aggressive bot spent 56% of a match within 40 px of the top (phone replay 2026-12-12_09-43-55). Touching the ceiling now dazes you **until you land on a platform or the ground**: all your inputs are ignored (you fall) and you lose every clash with an undazed rider, whatever the heights or a back hit. Stars circle the dazed rider's helmet. It's brutal on purpose: falling through a gap once the lava has risen is fatal. Hovering just under the ceiling without touching is still allowed; it takes control. `RiderState.dazed` (1 = dazed); landing and respawn clear it. Tests: two daze cases in `_check_joust_rules`, and `_check_ceiling_camping` (flapping every 2 ticks at the ceiling for 3 s must drop at least 40 px and stay out of the top 6 px most of the time; it drops 208 px). History: sim v5 tried a slam after 3 quick bounces; the bot just climbed back within a second.
-- **Replay analysis:** `godot --headless --path . -s tools/analyze_replay.gd -- <file.cjr> [--trace]` prints each rider's time near the ceiling, flaps per second, ceiling bounces and dazes, and every life lost (hit, dazed hit, or lava/hand).
+- **Replay analysis:** `godot --headless --path . -s tools/analyze_replay.gd -- <file.cjr> [--trace]` prints each rider's time near the ceiling, flaps per second, ceiling bounces and dazes, and every life lost (hit, dazed hit, hazard, or dragged under by the hand). `tools/make_grab_replay.gd` writes a scripted grab-escape-drag replay; watch any replay with the dev flag `--playreplay=<file.cjr>`.
 - **Landing:** one-way surfaces, only while vy ≥ 0. Landing stops vy. Ground friction removes vx/16 per tick and snaps below 1/16 px.
 - **Dash:**
   - 8 ticks at 6 px/tick with vy held at 0 (true horizontal line). At the end, vx clamps to the max.
@@ -85,15 +85,25 @@ Living record of every decision and tunable. Update it in the same commit as the
   - If the loser is already invulnerable, the contact is a bounce instead.
   - Both riders are then separated so the overlap is resolved.
   - Invulnerable riders can still score hits (tuning item).
-- **Lives:** 3. Armor, then helmet, then round lost. Lava touch and hand grab also cost a tier and respawn the rider at the top centre (x 280 for P1, x 360 for P2) with 90 ticks of invulnerability.
-  - `invuln_protects_env=0`: invulnerability does **not** protect from lava or the hand (tuning item).
+- **Lives:** 3. Armor, then helmet, then round lost; a hit respawns the rider at the top centre (x 280 for P1, x 360 for P2) with 90 ticks of invulnerability.
+- **The hazard ends the match** (sim v7, user decision 2026-12-12): touching the lava (or the background's own death floor), including burning on the sinking ground or being dragged in by the hand, loses the match on the spot, whatever the lives. The victory screen goes to the rider who isn't in it.
+  - `invuln_protects_env=0`: invulnerability does **not** protect from the hazard or the hand (tuning item).
 - **Timeline (ticks):**
   - 0–3599 NORMAL.
   - 3600–3779 SINKING: the ground sinks 24 px linearly. It is removed once its top reaches the lava, about 1 s in, so riders left standing on it get burned.
   - 3780–7199 OVERTIME: the hand is active.
   - From 7200 SUDDEN_DEATH: lava rises 1 px every 6 ticks, never above y=60.
   - At 9000, hard cap: more lives wins, otherwise a draw.
-- **Troll hand:** one per rider, so it is fair when both are low. It counts consecutive ticks with the rider's bottom inside `hand_zone` above the lava. At `hand_delay` it grabs. The telegraph is the hand rising under the rider and turning red, plus a dashed zone line.
+- **The hand** (sim v7, Joust-style; user direction 2026-12-12: "you can flap your way back up and if you get far enough up then you're free. While you're grasped though you can be hit, which is the dangerous part"). One per rider, so it is fair when both are low. It counts consecutive ticks with the rider's bottom inside `hand_zone` above the hazard; at `hand_delay` it **grabs**:
+  - The catch stops the rider's fall, then it pulls down (`grab_pull` extra gravity) and drags sideways speed (`grab_hold_vx_div`).
+  - While held, only flaps work, at `grab_flap_pct` strength; no dashing, and the rider passes through ledges.
+  - Climbing `grab_escape` above where it caught you breaks free; then no new grab for `grab_regrab_ticks`.
+  - **A held rider loses every clash** (user choice), like a dazed one: getting grabbed while the opponent is near is the danger.
+  - Dragged into the hazard: the match is lost (above).
+  - Feel: about 10 taps a second escapes in ~1.3 s, 12 in ~0.6 s; 8.6 or slower is dragged under in about 1 s.
+  - Look: the arm comes out of the floor on the side of the arena the rider is on (left half: from the left, about 26 px off to that side), reaching up at a slant as the grab nears, with ripples that brighten. Holding, the arm runs from there to the rider and the fist closes over the mount's legs (drawn over the rider). `RiderState.grabbed`, `grab_side` (visual), `grab_y` (the catch point).
+  - Bots mash when held (Easy 8.6, Medium 10, Hard 12 taps/s, so Easy usually gets dragged) and go for a held opponent like a dazed one.
+  - Test: `_check_hand_grab` (idle rider dragged under and loses the match; mashing every 6 ticks breaks free; a held rider loses a clash it would win on height).
 - **Ledges in sudden death:** they stay until the lava reaches them, then stop being solid.
 - **Match end:** checked after each tick. Both riders out on the same tick is a draw.
 
@@ -123,6 +133,7 @@ Living record of every decision and tunable. Update it in the same commit as the
 | lives | 3 | |
 | normal_ticks / sink_ticks / sink_depth | 3600 / 180 / 6144 | 60 s / 3 s / 24 px |
 | hand_zone / hand_delay | 10240 / 30 | 40 px / 0.5 s |
+| grab_flap_pct / grab_pull / grab_escape / grab_regrab_ticks / grab_hold_vx_div | 50 / 4 / 10240 / 60 / 4 | half-strength flaps, +4 gravity, free 40 px above the catch, 1 s before a new grab |
 | respawn_invuln / invuln_protects_env | 90 / 0 | |
 | sudden_death_tick / lava_rise_interval / lava_rise_step / lava_min_y | 7200 / 6 / 256 / 15360 | 120 s, 1 px per 6 ticks, cap at y=60 |
 | hard_cap_tick | 9000 | 150 s |
@@ -293,7 +304,7 @@ Effects are PixelLab VFX spritesheets with per-frame durations and a pivot. Each
 |---|---|---|---|
 | hit | `ev_hit` on the victim | the **attacker's** (a kill-effect style reward) | on the victim |
 | bounce | `ev_bounce` (equal-height clash) | each rider's own | on their side of the contact; also used for ceiling bounces |
-| death | `ev_lava` / `ev_grab` | the dying rider's own | at `death_x` on the lava line |
+| death | `ev_lava` (hazard touch, including a drag) | the dying rider's own | at `death_x` on the lava line |
 | movement trail | a tapered ribbon along the last 28 ticks of the rider's path, fading with speed (user asked for a beam/ribbon instead of puffs) | the rider's own: colours + style in item.json `ribbon` (`wind`: streak lines; `sparkle`: twinkling stars) | behind the rider |
 | dash trail | the whole dash, then a 10-tick fade (from when the dash really ended, including flap-cancels) | the rider's own | behind the rider |
 | armor burst | a hit that costs the chest (lives 3→2) or the helmet (2→1) | the victim's own piece | where the piece was |

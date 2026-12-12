@@ -2,7 +2,7 @@ class_name RiderState
 extends RefCounted
 ## One rider. Plain integers only; order in write_to/read_from is the snapshot format.
 
-const FIELD_COUNT := 21
+const FIELD_COUNT := 24
 
 var x := 0  ## centre, subpixels
 var y := 0  ## centre, subpixels
@@ -15,7 +15,10 @@ var dash_ticks := 0  ## ticks of dash remaining
 var dash_dir := 0
 var dash_cd := 0  ## ticks until a dash is allowed
 var grounded := 0  ## 1 if standing on ground or a ledge after this tick
-var hand_timer := 0  ## consecutive ticks inside the troll hand's grab zone
+var hand_timer := 0  ## ticks inside the hand's reach (it grabs at hand_delay); < 0: just escaped, it can't grab again yet
+var grabbed := 0  ## 1 = held by the hand: pulled down, weak flaps, loses every clash
+var grab_side := 0  ## which side the hand reached in from (-1 left, +1 right): visual only
+var grab_y := 0  ## rider y where the hand caught them: climbing grab_escape above it breaks free
 # Event ticks: the tick on which the event last happened (-1 = never).
 # Rendering and audio read these to trigger effects; they never feed back into rules.
 var ev_flap := -1
@@ -51,6 +54,9 @@ func write_to(a: PackedInt64Array) -> void:
 	a.append(ev_respawn)
 	a.append(death_x)
 	a.append(dazed)
+	a.append(grabbed)
+	a.append(grab_side)
+	a.append(grab_y)
 
 
 ## Returns the offset just past this rider's fields.
@@ -76,6 +82,9 @@ func read_from(a: PackedInt64Array, o: int) -> int:
 	ev_respawn = a[o + 18]
 	death_x = a[o + 19]
 	dazed = a[o + 20]
+	grabbed = a[o + 21]
+	grab_side = a[o + 22]
+	grab_y = a[o + 23]
 	return o + FIELD_COUNT
 
 
@@ -101,3 +110,6 @@ func copy_from(o: RiderState) -> void:
 	ev_respawn = o.ev_respawn
 	death_x = o.death_x
 	dazed = o.dazed
+	grabbed = o.grabbed
+	grab_side = o.grab_side
+	grab_y = o.grab_y

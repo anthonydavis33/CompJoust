@@ -83,6 +83,12 @@ func _ready() -> void:
 				(_screen as Game).overlay.visible = true
 			return
 	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--playreplay="):  # dev: watch a replay file (e.g. tools/make_grab_replay.gd)
+			var rp := Replay.load_file(arg.get_slice("=", 1))
+			if rp != null:
+				start_game("replay", rp)
+				return
+	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--floorpreview="):  # dev: review a background's death floor and hand
 			Cosmetics.ensure_loaded()
 			Cosmetics.arena["background"] = arg.get_slice("=", 1)
