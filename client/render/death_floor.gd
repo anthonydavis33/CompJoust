@@ -17,7 +17,7 @@ const BONE := Color(0.86, 0.82, 0.70)
 const BONE_DARK := Color(0.45, 0.40, 0.32)
 const BONE_DEBRIS := 36  ## bones and skulls drifting in the river
 const BONE_HAND_SCALE := 0.42
-const FIST_SCALE := 0.27  ## the fist around a held rider
+const FIST_SCALE := 0.36  ## the fist around a held rider
 ## The Grave Grip hand art's own colours, so the forearm bones read as the same skeleton.
 const ART_BONE := Color8(250, 244, 228)
 const ART_BONE_SHADE := Color8(226, 212, 178)
@@ -83,7 +83,7 @@ static func draw_fist(ci: CanvasItem, at: Vector2, wrist: Vector2) -> void:
 			ci.draw_set_transform(at, ang, Vector2(sc, sc))
 			ci.draw_texture(tex, -tex.get_size() * 0.5, Color(0.9, 1.0, 0.88))
 			ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-			_wrist_rag(ci, wrist, d, 9.0, 17)
+			_wrist_rag(ci, wrist, d, 11.0, 17)
 			return
 	ci.draw_set_transform(at, ang, Vector2.ONE)
 	var col := COL_HAND_WARN.lerp(COL_HAND, 0.3)
