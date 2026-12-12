@@ -15,4 +15,4 @@ func _ready() -> void:
 func _draw() -> void:
 	for p in 2:
 		if arena.arm_on[p]:
-			DeathFloor.draw_limb(self, arena.arm_base[p], arena.arm_tip[p], arena.arm_fold[p], arena.arm_f[p], DeathFloor.FRONT)
+			DeathFloor.draw_limb(self, arena.arm_base[p], arena.arm_tip[p], arena.arm_fold[p], arena.arm_f[p], DeathFloor.FRONT, arena.arm_side[p])

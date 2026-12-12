@@ -24,16 +24,16 @@ func _draw() -> void:
 		var feet := Vector2(st[0], Y - 34.0)
 		var base := Vector2(st[0] + st[1] * 26.0, Y + 4.0)
 		if st[3] < 0:
-			limbs.append([base, base.lerp(feet, 0.2 + 0.8 * st[2]), 0, st[2]])
+			limbs.append([base, base.lerp(feet, 0.2 + 0.8 * st[2]), 0, st[2], st[1]])
 		else:
 			var hp := DeathFloor.hold_points(Vector2(st[0], Y - 50.0), 32.0, st[1], Y)
-			limbs.append([hp[2], hp[1], st[3], 1.0])
+			limbs.append([hp[2], hp[1], st[3], 1.0, st[1]])
 	for l in limbs:
-		DeathFloor.draw_limb(self, l[0], l[1], l[2], l[3], DeathFloor.BACK)
+		DeathFloor.draw_limb(self, l[0], l[1], l[2], l[3], DeathFloor.BACK, l[4])
 	for st in stages:
-		draw_rect(Rect2(st[0] - 12, Y - 66, 24, 32), Color(0.5, 0.6, 0.9, 0.85))  # rider stand-in
+		draw_rect(Rect2(st[0] - 16, Y - 66, 32, 32), Color(0.5, 0.6, 0.9, 0.85))  # rider stand-in
 	for l in limbs:
-		DeathFloor.draw_limb(self, l[0], l[1], l[2], l[3], DeathFloor.FRONT)
+		DeathFloor.draw_limb(self, l[0], l[1], l[2], l[3], DeathFloor.FRONT, l[4])
 	DeathFloor.draw_floor(self, Y, _time, 640, 360)
 	DeathFloor.draw_zone_line(self, Y - 40.0, 640)
 	for l in limbs:

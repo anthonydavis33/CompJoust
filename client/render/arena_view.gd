@@ -171,7 +171,7 @@ func _draw() -> void:
 	# Fingers folded round behind a held rider (the rest of the hand is HandFrontView's).
 	for p in 2:
 		if arm_on[p]:
-			DeathFloor.draw_limb(self, arm_base[p], arm_tip[p], arm_fold[p], arm_f[p], DeathFloor.BACK)
+			DeathFloor.draw_limb(self, arm_base[p], arm_tip[p], arm_fold[p], arm_f[p], DeathFloor.BACK, arm_side[p])
 	var hands_on := SimStep.hand_active(s, t)
 	# The death floor (lava, or the background's own theme), then the ground above it.
 	DeathFloor.draw_floor(self, lava_y, _time, W, H)
@@ -222,6 +222,7 @@ var arm_base := [Vector2.ZERO, Vector2.ZERO]
 var arm_tip := [Vector2.ZERO, Vector2.ZERO]
 var arm_f := [0.0, 0.0]
 var arm_fold := [0, 0]
+var arm_side := [1, 1]
 var _arm_mode := [ARM_NONE, ARM_NONE]
 var _arm_hold_tip := [Vector2.ZERO, Vector2.ZERO]
 var _arm_since := [0, 0]
@@ -250,6 +251,7 @@ func _update_arms(s: MatchState, t: SimTunables) -> void:
 			var pos := game.render_pos(p)
 			var feet := pos + Vector2(0, t.rider_h * PX * 0.5)
 			var base := _hand_base(r, pos, lava_y)
+			arm_side[p] = 1 if base.x > pos.x else -1
 			var tip := Vector2.ZERO
 			var f := 1.0
 			var fold := 0
