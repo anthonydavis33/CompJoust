@@ -1,0 +1,11 @@
+{
+  "name": "Temple Stone",
+  "surface_y": 0,
+  "recipe": {
+    "id": "temple_stone",
+    "name": "Temple Stone",
+    "premium": true,
+    "seed": 83,
+    "desc": "seamless horizontal strip of carved aztec temple stone ground seen from the side, flat top of large worn stone blocks with carved glyphs and small skulls, moss in the cracks, side view game terrain"
+  }
+}

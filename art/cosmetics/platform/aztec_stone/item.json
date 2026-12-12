@@ -1,0 +1,17 @@
+{
+  "name": "Temple Ledge",
+  "surface_y": 9,
+  "variants": 3,
+  "recipe": {
+    "id": "aztec_stone",
+    "name": "Temple Ledge",
+    "premium": true,
+    "seed": 96,
+    "variants": [
+      96,
+      97,
+      98
+    ],
+    "desc": "wide flat floating platform of carved aztec temple stone blocks with glyph carvings and a small stone skull, flat top, crumbling underside, side view, spans the full width of the image, pixel art game platform"
+  }
+}

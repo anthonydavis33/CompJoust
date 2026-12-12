@@ -139,6 +139,25 @@ static func random_loadout() -> Dictionary:
 	return d
 
 
+## A random background, ground and platform: the arena of a bot match. Visual only.
+static func random_arena() -> Dictionary:
+	ensure_loaded()
+	var d := {}
+	for slot in ARENA_SLOTS:
+		var list := items(slot)
+		if not list.is_empty():
+			d[slot] = list[randi() % list.size()]["id"]
+	return d
+
+
+## True when a dev flag (--arena=) fixed the arena for this run.
+static func cmdline_arena() -> bool:
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--arena="):
+			return true
+	return false
+
+
 ## True when a dev flag (--p1= / --p2=) fixed player p's loadout for this run.
 static func cmdline_fixed(p: int) -> bool:
 	for arg in OS.get_cmdline_user_args():

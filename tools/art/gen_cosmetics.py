@@ -537,8 +537,8 @@ class Gen:
         standing body into a gallop, then ask for one stride that starts and ends on a
         mid-gallop frame so it loops. Frames are pinned horizontally to the body; their
         vertical motion is kept as "bob" (art px, per frame) so the rider rides along."""
-        g = self.r["gallop"]
         for it in self.r["mount"]:
+            g = it.get("gallop") or self.r["gallop"]  # e.g. the Void Worm slithers
             d = OUT / "mount" / it["id"]
             if self.only and self.only not in ("mount", f"mount/{it['id']}", "gallop"):
                 continue

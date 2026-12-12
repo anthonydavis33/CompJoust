@@ -24,6 +24,21 @@
       "premium": true,
       "seed": 322,
       "desc": "baby dragon mount in side view facing right, walking on all four legs with a long body like a horse, emerald green scales, pale yellow belly, two small curved horns, short snout, a long spiked tail behind, an empty brown leather saddle on its back, no wings"
+    },
+    {
+      "id": "void_worm",
+      "name": "Void Worm",
+      "premium": true,
+      "seed": 623,
+      "shader": "void",
+      "desc": "giant void worm mount in side view facing right, a long thick legless serpent body resting on the ground in a low S curve, deep black and dark purple skin with faint violet glow, no eyes at all, a huge round mouth at the front, partly open, ringed with rows of sharp white teeth, an empty dark leather saddle on its back",
+      "_made": "pixen seed 623, edited to eyeless (seed 685, kept as dash.png: mouth wide open), then to a toothy grin (seed 701, body.png); see tools/art/make_worm.py",
+      "gallop": {
+        "start": "slithering forward in place, the body undulating in waves, the head and saddle stay level, the body stays in place",
+        "loop": "one complete slither cycle, the body undulates and returns to the starting pose, the head and saddle stay level, the body stays in place",
+        "start_frame": 6,
+        "frames": 8
+      }
     }
   ],
   "rider": [
@@ -225,6 +240,18 @@
       "id": "arc",
       "name": "Arc Flash",
       "desc": "electric clash for two jousters bouncing off each other in a 2D side view game: a small cyan lightning ring flash with zig-zag arcs, 6 frames, no loop, about 40 pixels across"
+    },
+    {
+      "id": "spring",
+      "name": "Boing Spring",
+      "premium": true,
+      "procedural": "spring"
+    },
+    {
+      "id": "parry",
+      "name": "Parry Cut",
+      "premium": true,
+      "procedural": "parry"
     }
   ],
   "hit": [
@@ -343,6 +370,20 @@
       "name": "Meadow",
       "seed": 82,
       "desc": "seamless horizontal strip of earth ground seen from the side, flat grassy top edge over brown soil and stones, side view game terrain"
+    },
+    {
+      "id": "temple_stone",
+      "name": "Temple Stone",
+      "premium": true,
+      "seed": 83,
+      "desc": "seamless horizontal strip of carved aztec temple stone ground seen from the side, flat top of large worn stone blocks with carved glyphs and small skulls, moss in the cracks, side view game terrain"
+    },
+    {
+      "id": "asteroid",
+      "name": "Asteroid Rock",
+      "premium": true,
+      "seed": 184,
+      "desc": "seamless horizontal strip of ground seen from the side: one flat continuous layer of grey cratered moon rock with a level top edge, small glowing violet crystals poking out of the top, darker rock below, side view game terrain"
     }
   ],
   "platform": [
@@ -362,6 +403,30 @@
       "name": "Timber",
       "seed": 92,
       "desc": "wide flat floating wooden plank platform with dark iron brackets underneath, flat top, side view, spans the full width of the image, pixel art game platform"
+    },
+    {
+      "id": "aztec_stone",
+      "name": "Temple Ledge",
+      "premium": true,
+      "seed": 96,
+      "variants": [
+        96,
+        97,
+        98
+      ],
+      "desc": "wide flat floating platform of carved aztec temple stone blocks with glyph carvings and a small stone skull, flat top, crumbling underside, side view, spans the full width of the image, pixel art game platform"
+    },
+    {
+      "id": "asteroid",
+      "name": "Asteroid",
+      "premium": true,
+      "seed": 99,
+      "variants": [
+        99,
+        100,
+        101
+      ],
+      "desc": "wide flat floating asteroid rock platform, flat cratered grey top with small glowing violet crystals, jagged rocky underside, side view, spans the full width of the image, pixel art game platform"
     }
   ],
   "gallop": {

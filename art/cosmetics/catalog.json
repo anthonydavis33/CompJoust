@@ -62,6 +62,29 @@
     "premium": true,
     "id": "baby_dragon",
     "dir": "res://art/cosmetics/mount/baby_dragon/"
+   },
+   {
+    "name": "Void Worm",
+    "saddle_offset": [
+     0,
+     0
+    ],
+    "dash_frame": "dash.png",
+    "run_frames": 8,
+    "bob": [
+     0,
+     0,
+     0,
+     0,
+     -1,
+     -2,
+     -1,
+     0
+    ],
+    "premium": true,
+    "shader": "void",
+    "id": "void_worm",
+    "dir": "res://art/cosmetics/mount/void_worm/"
    }
   ],
   "wings": [
@@ -533,6 +556,20 @@
     ],
     "id": "arc",
     "dir": "res://art/cosmetics/bounce/arc/"
+   },
+   {
+    "name": "Boing Spring",
+    "premium": true,
+    "procedural": "spring",
+    "id": "spring",
+    "dir": "res://art/cosmetics/bounce/spring/"
+   },
+   {
+    "name": "Parry Cut",
+    "premium": true,
+    "procedural": "parry",
+    "id": "parry",
+    "dir": "res://art/cosmetics/bounce/parry/"
    }
   ],
   "hit": [
@@ -979,6 +1016,20 @@
     "surface_y": 0,
     "id": "meadow",
     "dir": "res://art/cosmetics/ground/meadow/"
+   },
+   {
+    "name": "Temple Stone",
+    "surface_y": 0,
+    "premium": true,
+    "id": "temple_stone",
+    "dir": "res://art/cosmetics/ground/temple_stone/"
+   },
+   {
+    "name": "Asteroid Rock",
+    "surface_y": 0,
+    "premium": true,
+    "id": "asteroid",
+    "dir": "res://art/cosmetics/ground/asteroid/"
    }
   ],
   "platform": [
@@ -994,6 +1045,22 @@
     "surface_y": 0,
     "id": "timber",
     "dir": "res://art/cosmetics/platform/timber/"
+   },
+   {
+    "name": "Temple Ledge",
+    "surface_y": 9,
+    "variants": 3,
+    "premium": true,
+    "id": "aztec_stone",
+    "dir": "res://art/cosmetics/platform/aztec_stone/"
+   },
+   {
+    "name": "Asteroid",
+    "surface_y": 3,
+    "variants": 3,
+    "premium": true,
+    "id": "asteroid",
+    "dir": "res://art/cosmetics/platform/asteroid/"
    }
   ]
  }

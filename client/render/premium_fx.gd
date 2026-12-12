@@ -350,3 +350,84 @@ static func _rip(ci: CanvasItem, c: Vector2, open: float, seed: int, age: float)
 		ci.draw_rect(Rect2(e.floor(), Vector2.ONE), Color(1, 0.35, 0.2, 0.8 * open))
 	inner.append(inner[0])
 	ci.draw_polyline(inner, Color(0.35, 0.05, 0.08), 1.0)
+
+
+# ---------------------------------------------------------------- bounces
+## Equal-height clash: each rider's own bounce effect, drawn on their side of the contact.
+## `dir` points from the contact toward that rider (the way they get pushed). For a ceiling
+## bounce `dir` is Vector2.DOWN from the ceiling.
+
+const SPRING_TICKS := 36
+const PARRY_TICKS := 34
+
+
+## Spring: a coil spring pops out of the contact point and shoves the rider away, then
+## wobbles (boing) and fades.
+static func draw_spring(ci: CanvasItem, at: Vector2, dir: Vector2, age: float) -> bool:
+	if age < 0.0 or age >= SPRING_TICKS:
+		return false
+	var fade := 1.0 - clampf((age - 22.0) / 14.0, 0.0, 1.0)
+	# Length: snaps out in 4 ticks, then a damped wobble.
+	var ext := clampf(age / 4.0, 0.0, 1.0)
+	var length := 3.0 + 17.0 * ext + 5.0 * sin(age * 0.9) * exp(-age * 0.12) * ext
+	var nrm := Vector2(-dir.y, dir.x)
+	var coils := 5
+	var pts := PackedVector2Array([at])
+	for j in coils * 2:
+		var u := (j + 0.5) / (coils * 2)
+		pts.append(at + dir * length * u + nrm * (4.0 if j % 2 == 0 else -4.0))
+	var tip := at + dir * length
+	pts.append(tip)
+	var metal := Color(0.75, 0.78, 0.85, fade)
+	ci.draw_polyline(pts, Color(0.2, 0.2, 0.26, fade), 3.0)  # dark outline
+	ci.draw_polyline(pts, metal, 1.5)
+	# Base plate at the contact and a pad on the end that does the shoving.
+	ci.draw_line(at - nrm * 5.0, at + nrm * 5.0, Color(0.35, 0.35, 0.42, fade), 2.0)
+	ci.draw_line(tip - nrm * 6.0, tip + nrm * 6.0, Color(0.95, 0.35, 0.3, fade), 3.0)
+	ci.draw_line(tip - nrm * 6.0, tip + nrm * 6.0, Color(1, 0.75, 0.7, fade), 1.0)
+	# "Boing" lines out of the pad.
+	if age > 2.0 and age < 14.0:
+		var a := 1.0 - (age - 2.0) / 12.0
+		for side in [-1.0, 1.0]:
+			var b0: Vector2 = tip + nrm * side * 8.0 + dir * 2.0
+			ci.draw_line(b0, b0 + (dir + nrm * side * 0.8).normalized() * 6.0, Color(1, 1, 1, a), 1.0)
+	return true
+
+
+## Parry Cut: like the Iaido Slash, but one clean cut straight up and down between the two
+## riders (or along the ceiling), splitting apart as they bounce off.
+static func draw_parry(ci: CanvasItem, at: Vector2, dir: Vector2, age: float) -> bool:
+	if age < 0.0 or age >= PARRY_TICKS:
+		return false
+	var line_dir := Vector2(-dir.y, dir.x).abs()  # across the push: vertical for a clash
+	if age < 5:
+		ci.draw_rect(SCREEN, Color(0, 0, 0.05, 0.3 * (1.0 - age / 5.0)))
+	var reach := 150.0 * clampf((age + 1.0) / 3.0, 0.0, 1.0)
+	var t := clampf((age - 8.0) / (PARRY_TICKS - 8.0), 0.0, 1.0)
+	var fade := 1.0 - t
+	var w := lerpf(4.0, 1.0, t)
+	# Holds as one bright cut, then splits into two edges that part with the riders.
+	for side in [-1.0, 1.0]:
+		var o: Vector2 = dir * side * (t * 6.0)
+		var a := at - line_dir * reach + o
+		var b := at + line_dir * reach + o
+		ci.draw_line(a, b, Color(0.55, 0.85, 1.0, 0.35 * fade), w + 4.0)
+		ci.draw_line(a, b, Color(1, 1, 1, 0.95 * fade), w * (1.0 if age < 8 else 0.6))
+	if age < 5:
+		ci.draw_circle(at, 6.0 - age, Color(1, 1, 1, 0.9 - age * 0.15))
+		for k in 4:
+			var sp := Vector2.from_angle(TAU * k / 4.0 + 0.6) * (3.0 + age * 3.0)
+			ci.draw_line(at + sp * 0.6, at + sp, Color(1, 0.95, 0.7, 1.0 - age / 5.0), 1.0)
+	return true
+
+
+## Either bounce effect by its item's "procedural" key; false if the item has none.
+static func draw_bounce(ci: CanvasItem, it: Dictionary, at: Vector2, dir: Vector2, age: float) -> bool:
+	match it.get("procedural", ""):
+		"spring":
+			draw_spring(ci, at, dir, age)
+			return true
+		"parry":
+			draw_parry(ci, at, dir, age)
+			return true
+	return false

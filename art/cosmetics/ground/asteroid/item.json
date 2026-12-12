@@ -1,0 +1,11 @@
+{
+  "name": "Asteroid Rock",
+  "surface_y": 0,
+  "recipe": {
+    "id": "asteroid",
+    "name": "Asteroid Rock",
+    "premium": true,
+    "seed": 184,
+    "desc": "seamless horizontal strip of ground seen from the side: one flat continuous layer of grey cratered moon rock with a level top edge, small glowing violet crystals poking out of the top, darker rock below, side view game terrain"
+  }
+}

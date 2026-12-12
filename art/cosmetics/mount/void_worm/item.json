@@ -1,0 +1,34 @@
+{
+  "name": "Void Worm",
+  "saddle_offset": [
+    0,
+    0
+  ],
+  "dash_frame": "dash.png",
+  "recipe": {
+    "id": "void_worm",
+    "name": "Void Worm",
+    "premium": true,
+    "seed": 623,
+    "shader": "void",
+    "desc": "giant void worm mount in side view facing right, a long thick legless serpent body resting on the ground in a low S curve, deep black and dark purple skin with faint violet glow, no eyes at all, a huge round mouth at the front, partly open, ringed with rows of sharp white teeth, an empty dark leather saddle on its back",
+    "_made": "pixen seed 623, edited to eyeless (seed 685, kept as dash.png: mouth wide open), then to a toothy grin (seed 701, body.png); see tools/art/make_worm.py",
+    "gallop": {
+      "start": "slithering forward in place, the body undulating in waves, the head and saddle stay level, the body stays in place",
+      "loop": "one complete slither cycle, the body undulates and returns to the starting pose, the head and saddle stay level, the body stays in place",
+      "start_frame": 6,
+      "frames": 8
+    }
+  },
+  "run_frames": 8,
+  "bob": [
+    0,
+    0,
+    0,
+    0,
+    -1,
+    -2,
+    -1,
+    0
+  ]
+}

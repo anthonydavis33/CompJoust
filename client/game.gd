@@ -196,7 +196,7 @@ func start_match() -> void:
 		debug_menu.refresh_values()
 
 
-## Bots wear random gear, new for every match (user rule). The player's own loadouts are
+## Bots wear random gear and play in a random arena, new for every match (user rule). The player's own loadouts are
 ## restored when the game screen closes (_exit_tree).
 func _dress_bots() -> void:
 	var bots: Array[int] = []
@@ -212,6 +212,8 @@ func _dress_bots() -> void:
 	for p in bots:
 		if not Cosmetics.cmdline_fixed(p):
 			Cosmetics.loadouts[p] = Cosmetics.random_loadout()
+	if not Cosmetics.cmdline_arena():
+		Cosmetics.arena = Cosmetics.random_arena()
 
 
 func _make_sources() -> Array[InputSource]:

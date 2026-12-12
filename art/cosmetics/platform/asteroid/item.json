@@ -1,0 +1,17 @@
+{
+  "name": "Asteroid",
+  "surface_y": 3,
+  "variants": 3,
+  "recipe": {
+    "id": "asteroid",
+    "name": "Asteroid",
+    "premium": true,
+    "seed": 99,
+    "variants": [
+      99,
+      100,
+      101
+    ],
+    "desc": "wide flat floating asteroid rock platform, flat cratered grey top with small glowing violet crystals, jagged rocky underside, side view, spans the full width of the image, pixel art game platform"
+  }
+}

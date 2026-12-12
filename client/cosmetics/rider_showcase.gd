@@ -299,6 +299,9 @@ func _draw_front() -> void:
 				"bone_hand":
 					PremiumFx.draw_bone_hand(_front, dit, _hole_parts, at, age, 7)
 			continue
+		if name == "bounce" and PremiumFx.draw_bounce(_front, Cosmetics.item(player, "bounce"), at,
+				Vector2(1.0 if e[2] else -1.0, 0), age):
+			continue
 		if name == "hit" and Cosmetics.item(player, "hit").has("procedural"):
 			var hproc: String = Cosmetics.item(player, "hit")["procedural"]
 			if hproc == "slash":

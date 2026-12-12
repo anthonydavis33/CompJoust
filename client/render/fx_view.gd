@@ -37,8 +37,11 @@ func _draw() -> void:
 		var pos := game.render_pos(p)
 		# Ceiling bounce.
 		var age := last - r.ev_ceiling
-		if r.ev_ceiling >= 0 and age < 30:
-			if not Cosmetics.draw_fx(self, Cosmetics.item(p, "bounce"), age, Vector2(pos.x, 3)):
+		if r.ev_ceiling >= 0 and age < 40:
+			var cb := Cosmetics.item(p, "bounce")
+			if PremiumFx.draw_bounce(self, cb, Vector2(pos.x, 3), Vector2.DOWN, age):
+				pass
+			elif age < 30 and not Cosmetics.draw_fx(self, cb, age, Vector2(pos.x, 3)):
 				_fallback_ceiling(pos, age)
 		# Hit on rider p, drawn with the attacker's effect.
 		age = last - r.ev_hit
@@ -92,7 +95,14 @@ func _draw() -> void:
 			var drew := false
 			for p in 2:
 				var side := mid + ((a if p == 0 else b) - mid).limit_length(4.0)
-				drew = Cosmetics.draw_fx(self, Cosmetics.item(p, "bounce"), bage, side, p == 1) or drew
+				var bit := Cosmetics.item(p, "bounce")
+				var push := Vector2(signf((a if p == 0 else b).x - mid.x), 0)
+				if push.x == 0.0:
+					push.x = -1.0 if p == 0 else 1.0
+				if PremiumFx.draw_bounce(self, bit, side, push, bage):
+					drew = true
+					continue
+				drew = Cosmetics.draw_fx(self, bit, bage, side, p == 1) or drew
 			if not drew and bage < 10:
 				_fallback_clash(mid, bage)
 

@@ -136,6 +136,8 @@ static func wing_pose(r: RiderState, tick: int, st: String) -> String:
 ## air or dashing: the gallop loop (legs keep moving in the air, like a flying horse).
 static func mount_frame(mount: Dictionary, r: RiderState, tick: int, st: String) -> Array:
 	var n: int = mount.get("run_frames", 0)
+	if st == "dash" and mount.has("dash_frame"):  # Void Worm: the mouth opens wide
+		return [mount["dash_frame"], 0]
 	if n <= 0 or st == "dead" or (st == "ground" and r.vx == 0):
 		return ["body.png", 0]
 	var per := RUN_TICKS_DASH if st == "dash" else (RUN_TICKS_GROUND if st == "ground" else RUN_TICKS_AIR)

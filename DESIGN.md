@@ -205,6 +205,8 @@ Everything visible about a rider or the arena is a swappable cosmetic. Cosmetics
 - Lances: Shadow Lance (moving smoke shader), Bone Lance.
 - Trails: Void Trail (a tapering black tear that reveals a starfield fixed in world space), Bone Trail (a bone drops out the back every 7 ticks, tumbles and fades over the normal trail length).
 - Hits: Iaido Slash (the screen dims for an instant and one straight cut crosses the whole screen through the hit point at a random angle, then splits and fades), Backblast (an explosion behind the loser, on the side away from the attacker: flash, fireball, flame jets, sparks, smoke). Both are pinned where the hit happened and play while the loser is knocked back, instead of a burst out of the lance tip (user idea).
+- Bounce: Boing Spring (a coil spring pops out of the contact and shoves the rider off, then wobbles), Parry Cut (like the Iaido Slash but one clean vertical cut between the riders; along the ceiling for a ceiling bounce).
+- Mount: Void Worm (legless, eyeless, a toothy grin; it slithers instead of galloping, recipe `"gallop"` override; `dash_frame` shows its mouth thrown wide open while dashing; void starfield shader).
 - Death: Grave Grip. A torn hole rips open in the background, a giant bone hand reaches out, closes around the rider, pulls back through, and the rip seals (~1.2 s).
 - Moving shaders are `CosmeticShaders`; procedural effects are `PremiumFx`, shared by the game and the Profile preview. Sprites a procedural effect needs (bone hand, bone) are generated from the recipe's `"art"` map into the item folder.
 
@@ -213,6 +215,7 @@ Everything visible about a rider or the arena is a swappable cosmetic. Cosmetics
 - The motion is `ArenaAmbient`, picked by the background's `"ambient"` key. It runs on wall-clock time, never the sim, and is drawn right over the background, behind everything else. The Profile preview shows it too.
 - `"post"` in a background recipe tones the generated image down (saturation, contrast, brightness). `"focus"` is where the necromancer's hands are.
 - Platforms can have `"variants"`: one image per seed, all aligned on the same walkable row, and each ledge uses a different one. Mossy Stone has three (user: it lacked variation).
+- Matching sets: ★Temple Stone ground and ★Temple Ledge platforms for the Necropolis Temple, ★Asteroid Rock ground and ★Asteroid platforms for Deep Space.
 
 **Full bodies** (user: the Void Walker on the dragon had no lower half). Riders were cut out of a horse image, so the hips and thighs that matched the saddle were missing; on other mounts there was a hole. `tools/art/fill_body.py` has the editor redraw each rider alone with the whole body and adds only its pixels below the torso. Every rider is whole on every mount, even when wings or armor cover parts of it.
 
@@ -220,7 +223,7 @@ Everything visible about a rider or the arena is a swappable cosmetic. Cosmetics
 
 **Bone Trail:** four streams of bones at slight side offsets and different sizes. The biggest fades on an ease-out curve (stays solid most of the way); the smaller ones fade faster.
 
-**Bots wear random gear** (user rule): every rider slot is picked at random, premium included, new for every match (`Cosmetics.random_loadout`, `Game._dress_bots`). The player's saved loadouts are untouched and restored when the match screen closes. The Profile's second loadout is now only the local 2-player look.
+**Bots wear random gear and play in a random arena** (user rule): every rider slot and the background, ground and platforms are picked at random, premium included, new for every match (`Cosmetics.random_loadout`, `random_arena`, `Game._dress_bots`). The player's saved loadouts are untouched and restored when the match screen closes. The Profile's second loadout is now only the local 2-player look.
 - **Arena:** background, ground, platforms. Arena slots are a single shared selection, not per player. For online play this will need a rule; host's choice is the default idea.
 
 **Loadouts** are saved to `user://loadout.cfg` from main menu → **Profile**. By default P2 gets the second variant of every slot, so the two players look different out of the box.
