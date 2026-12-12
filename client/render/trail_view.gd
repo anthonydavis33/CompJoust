@@ -101,6 +101,16 @@ static func draw_ribbon(ci: CanvasItem, pts: PackedVector2Array, it: Dictionary,
 		normals.append(nrm)
 		var u := float(i) / (n - 1)
 		widths.append(RIBBON_W * pow(1.0 - u, 0.8))
+	match it.get("procedural", ""):
+		"void":
+			var vw := PackedFloat32Array()
+			for i in n:  # wider than the other ribbons, so the tear reads behind the rider
+				vw.append(widths[i] * 1.7)
+			_void_ribbon(ci, pts, normals, vw, now, maxf(vis, 0.6) if vis > 0.1 else vis)
+			return
+		"bones":
+			_bone_trail(ci, pts, it, now, p, vis)
+			return
 	_strip(ci, pts, normals, widths, 1.0, outer, 0.6 * vis)
 	_strip(ci, pts, normals, widths, 0.4, core, 0.95 * vis)
 	if style == "wind":
@@ -126,6 +136,75 @@ static func draw_ribbon(ci: CanvasItem, pts: PackedVector2Array, it: Dictionary,
 
 
 ## A strip of quads along the path; `wk` scales the widths. Alpha fades toward the tail.
+## Void Trail: a tapering black tear that reveals a starfield fixed in world space behind it.
+const VOID_CELL := 3.0  ## game px per star cell
+static func _void_ribbon(ci: CanvasItem, pts: PackedVector2Array, normals: PackedVector2Array,
+		widths: PackedFloat32Array, now: int, vis: float) -> void:
+	var n := pts.size()
+	var w2 := PackedFloat32Array()
+	for i in n:
+		w2.append(widths[i] * 1.15)
+	_strip(ci, pts, normals, w2, 1.0, Color(0.55, 0.3, 1.0), 0.8 * vis)  # violet rim
+	_strip(ci, pts, normals, widths, 1.0, Color(0.02, 0.0, 0.06), 0.97 * vis)
+	# Stars: world-space cells, shown only where the tear covers them.
+	var lo := pts[0]
+	var hi := pts[0]
+	for q in pts:
+		lo = lo.min(q)
+		hi = hi.max(q)
+	lo -= Vector2.ONE * RIBBON_W
+	hi += Vector2.ONE * RIBBON_W
+	for cy in range(int(floor(lo.y / VOID_CELL)), int(ceil(hi.y / VOID_CELL)) + 1):
+		for cx in range(int(floor(lo.x / VOID_CELL)), int(ceil(hi.x / VOID_CELL)) + 1):
+			var h := FxView.hash01(cx * 73856093 ^ cy * 19349663)
+			if h < 0.5:
+				continue
+			var sp := Vector2((cx + FxView.hash01(cx * 31 + cy * 17)) * VOID_CELL,
+				(cy + FxView.hash01(cx * 13 + cy * 41)) * VOID_CELL).floor()
+			var best := 99.0
+			var bi := 0
+			for i in n - 1:
+				var d := Geometry2D.get_closest_point_to_segment(sp, pts[i], pts[i + 1]).distance_to(sp)
+				if d < best:
+					best = d
+					bi = i
+			if best > widths[bi] * 0.9:
+				continue
+			var tw := 0.55 + 0.45 * sin(now * 0.3 + h * 40.0)
+			var a := tw * vis * (1.0 - float(bi) / n)
+			var col := Color(1, 1, 1, a) if h > 0.75 else (Color(0.75, 0.6, 1.0, a) if h > 0.62 else Color(0.55, 0.8, 1.0, a))
+			ci.draw_rect(Rect2(sp, Vector2.ONE), col)
+			if h > 0.95:
+				ci.draw_rect(Rect2(sp + Vector2(-1, 0), Vector2(3, 1)), Color(col, a * 0.6))
+				ci.draw_rect(Rect2(sp + Vector2(0, -1), Vector2(1, 3)), Color(col, a * 0.6))
+
+
+## Bone Trail: a bone drops out the back every few ticks, tumbles where it was dropped and
+## fades over the same distance as the other trails.
+const BONE_EVERY := 7
+static func _bone_trail(ci: CanvasItem, pts: PackedVector2Array, it: Dictionary, now: int, p: int,
+		vis: float) -> void:
+	var tex := Cosmetics.tex(it, "bone.png")
+	var n := pts.size()
+	var age := now % BONE_EVERY
+	while age < n:
+		var u := float(age) / (n - 1)
+		var born := now - age
+		var spin := FxView.hash01(born * 7 + p) * TAU + age * (0.12 + 0.1 * FxView.hash01(born))
+		var drift := Vector2(0, age * age * 0.006)  # a little drop as it falls behind
+		var at := pts[age] + drift + Vector2(0, (FxView.hash01(born * 3) - 0.5) * 6.0)
+		var a := vis * (1.0 - u) * minf(1.0, age / 2.0)
+		if tex != null:
+			var sc := 0.45 * (1.0 - 0.3 * u)
+			ci.draw_set_transform(at, spin, Vector2(sc, sc))
+			ci.draw_texture(tex, -tex.get_size() * 0.5, Color(1, 1, 1, a))
+			ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		else:
+			var d := Vector2.from_angle(spin) * 4.0
+			ci.draw_line(at - d, at + d, Color(0.95, 0.92, 0.8, a), 2.0)
+		age += BONE_EVERY
+
+
 static func _strip(ci: CanvasItem, pts: PackedVector2Array, normals: PackedVector2Array, widths: PackedFloat32Array,
 		wk: float, col: Color, alpha: float) -> void:
 	var n := pts.size()

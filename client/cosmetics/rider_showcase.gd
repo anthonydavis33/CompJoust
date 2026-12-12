@@ -289,8 +289,19 @@ func _draw_front() -> void:
 		var age: int = _tick - int(e[0])
 		var at: Vector2 = e[1]
 		if name == "hole":
-			if Cosmetics.item(player, "death").get("procedural", "") == "black_hole":
-				PremiumFx.draw_black_hole(_front, _hole_parts, at, age, 7)
+			var dit := Cosmetics.item(player, "death")
+			match dit.get("procedural", ""):
+				"black_hole":
+					PremiumFx.draw_black_hole(_front, _hole_parts, at, age, 7)
+				"bone_hand":
+					PremiumFx.draw_bone_hand(_front, dit, _hole_parts, at, age, 7)
+			continue
+		if name == "hit" and Cosmetics.item(player, "hit").has("procedural"):
+			var hproc: String = Cosmetics.item(player, "hit")["procedural"]
+			if hproc == "slash":
+				PremiumFx.draw_slash(_front, at, age, int(e[0]))
+			else:
+				PremiumFx.draw_explosion(_front, at, -1.0 if e[2] else 1.0, age, int(e[0]))
 			continue
 		if name == "death" and Cosmetics.item(player, "death").has("procedural"):
 			continue

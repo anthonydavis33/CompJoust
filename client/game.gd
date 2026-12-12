@@ -184,6 +184,7 @@ func start_match() -> void:
 	replay = Replay.new()
 	replay.begin(tunables, match_seed, mode)
 	sources = _make_sources()
+	_dress_bots()
 	tainted = false
 	_ended = false
 	post_ticks = 0
@@ -193,6 +194,24 @@ func start_match() -> void:
 	_end_panel.visible = false
 	if debug_menu.is_node_ready():
 		debug_menu.refresh_values()
+
+
+## Bots wear random gear, new for every match (user rule). The player's own loadouts are
+## restored when the game screen closes (_exit_tree).
+func _dress_bots() -> void:
+	var bots: Array[int] = []
+	match mode:
+		"bot":
+			bots = [1]
+		"botbot":
+			bots = [0, 1]
+	if bots.is_empty():
+		return
+	if _cosmetics_backup.is_empty():
+		_cosmetics_backup = [Cosmetics.loadouts.duplicate(true), Cosmetics.arena.duplicate()]
+	for p in bots:
+		if not Cosmetics.cmdline_fixed(p):
+			Cosmetics.loadouts[p] = Cosmetics.random_loadout()
 
 
 func _make_sources() -> Array[InputSource]:

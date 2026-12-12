@@ -29,7 +29,7 @@ func _draw() -> void:
 	_update_bursts(s, now)
 	for key in _holes.keys():  # forget finished / rolled-back black holes
 		var t := int(String(key).get_slice(":", 1))
-		if t > now or now - t > PremiumFx.BH_TICKS + 5:
+		if t > now or now - t > PremiumFx.BH_TICKS + 60:
 			_holes.erase(key)
 	_draw_bursts(now)
 	for p in 2:
@@ -43,7 +43,20 @@ func _draw() -> void:
 		# Hit on rider p, drawn with the attacker's effect.
 		age = last - r.ev_hit
 		if r.ev_hit >= 0 and age < 60:
-			if not Cosmetics.draw_fx(self, Cosmetics.item(1 - p, "hit"), age, pos, s.riders[1 - p].facing < 0):
+			var hit := Cosmetics.item(1 - p, "hit")
+			var proc: String = hit.get("procedural", "")
+			if proc != "":
+				# Pinned where the hit happened (the loser flies off), cached per hit event.
+				var key := "h%d:%d" % [p, r.ev_hit]
+				if not _holes.has(key):
+					var away := signf(pos.x - game.render_pos(1 - p).x)
+					_holes[key] = [pos, away if away != 0.0 else 1.0]
+				var hp: Vector2 = _holes[key][0]
+				if proc == "slash":
+					PremiumFx.draw_slash(self, hp, age, r.ev_hit * 3 + p)
+				else:
+					PremiumFx.draw_explosion(self, hp, _holes[key][1], age, r.ev_hit * 3 + p)
+			elif not Cosmetics.draw_fx(self, hit, age, pos, s.riders[1 - p].facing < 0):
 				if age < 18:
 					draw_arc(pos, 6.0 + age * 2.0, 0, TAU, 20, Color(1, 1, 1, 1.0 - age / 18.0), 2.0)
 		# Death (lava or hand grab) with the dying rider's own effect.
@@ -53,11 +66,15 @@ func _draw() -> void:
 		if dt >= 0 and age < 90 and not (game.is_over() and r.lives <= 0):
 			var at := Vector2(r.death_x * PX, s.lava_y * PX)
 			var death := Cosmetics.item(p, "death")
-			if death.get("procedural", "") == "black_hole":
+			var dproc: String = death.get("procedural", "")
+			if dproc != "":
 				var key := "%d:%d" % [p, dt]
 				if not _holes.has(key):
 					_holes[key] = PremiumFx.capture(game.arena.rider_view(p) if game.arena != null else null)
-				PremiumFx.draw_black_hole(self, _holes[key], at - Vector2(0, 14), age, p * 17 + dt)
+				if dproc == "bone_hand":
+					PremiumFx.draw_bone_hand(self, death, _holes[key], at - Vector2(0, 14), age, p * 17 + dt)
+				else:
+					PremiumFx.draw_black_hole(self, _holes[key], at - Vector2(0, 14), age, p * 17 + dt)
 			elif not Cosmetics.draw_fx(self, death, age, at):
 				if r.ev_lava == dt and age < 30:
 					_fallback_splash(at, age)

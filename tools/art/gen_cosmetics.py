@@ -734,6 +734,23 @@ class Gen:
             tip = [tip_x, (min(ys) + max(ys)) // 2]
             self.save_item("lance", it["id"], {"name": it["name"], "tip": tip, "recipe": it}, {"lance.png": crop})
 
+    def procedural_art(self) -> None:
+        """Sprites a procedural effect draws (recipe "art": file -> {size, seed, desc}), e.g. the
+        Grave Grip death's bone hand or the Bone Trail's bone. Saved in the item's folder."""
+        for slot in ("trail", "hit", "death", "dash"):
+            for it in self.r.get(slot, []):
+                if not it.get("art") or not self.want(slot, it["id"]):
+                    continue
+                d = OUT / slot / it["id"]
+                d.mkdir(parents=True, exist_ok=True)
+                for file, a in it["art"].items():
+                    if (d / file).exists() and not self.force:
+                        continue
+                    print(f"{slot}/{it['id']} {file}")
+                    im = pixen(f"{a['desc']}, {self.r['style']}", a["size"], a["size"], a["seed"])
+                    im = keep_major(clean(im), frac=0.3)
+                    im.crop(im.getbbox()).save(d / file)
+
     def effects(self, slot: str) -> None:
         for it in self.r[slot]:
             if it.get("procedural") or not self.want(slot, it["id"]):
@@ -812,6 +829,7 @@ class Gen:
         self.gear("helmet")
         self.fit_riders()
         self.lances()
+        self.procedural_art()
         for s in ("trail", "bounce", "hit", "death"):
             self.effects(s)
         self.dashes()

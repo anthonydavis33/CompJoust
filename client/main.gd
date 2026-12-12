@@ -413,7 +413,7 @@ func show_profile(first_time := false) -> void:
 	scr.tunables = tunables
 	scr.players = [0]
 	scr.header = row
-	scr.extra_buttons = [["Player 2 / bot look", show_cosmetics]]
+	scr.extra_buttons = [["Player 2 look (local 2P)", show_cosmetics]]
 	scr.back_requested.connect(func() -> void:
 		if save_name.call():
 			show_main_menu())

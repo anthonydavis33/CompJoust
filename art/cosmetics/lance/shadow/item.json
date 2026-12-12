@@ -1,0 +1,15 @@
+{
+  "name": "Shadow Lance",
+  "tip": [
+    79,
+    7
+  ],
+  "recipe": {
+    "id": "shadow",
+    "name": "Shadow Lance",
+    "premium": true,
+    "shader": "smoke",
+    "seed": 63,
+    "desc": "one long very thin straight jousting lance made of jet black shadow steel with dark purple glowing edges, a slim shaft only 3 pixels thick, a small sharp black tip, a small cone hand guard near the back, perfectly horizontal, pointing right, game item, plain empty background"
+  }
+}

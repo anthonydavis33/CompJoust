@@ -133,6 +133,21 @@
       "name": "Ornate Lance",
       "seed": 62,
       "desc": "one long very thin slender jousting lance with blue and white spiral stripes, a slim shaft only 3 pixels thick, a small sharp silver tip, a small cone hand guard near the back, perfectly horizontal, pointing right, game item, plain empty background"
+    },
+    {
+      "id": "shadow",
+      "name": "Shadow Lance",
+      "premium": true,
+      "shader": "smoke",
+      "seed": 63,
+      "desc": "one long very thin straight jousting lance made of jet black shadow steel with dark purple glowing edges, a slim shaft only 3 pixels thick, a small sharp black tip, a small cone hand guard near the back, perfectly horizontal, pointing right, game item, plain empty background"
+    },
+    {
+      "id": "bone",
+      "name": "Bone Lance",
+      "premium": true,
+      "seed": 64,
+      "desc": "one long very thin straight jousting lance carved from bone, an ivory white shaft only 3 pixels thick made of joined vertebrae, a small sharpened bone tip, a small cone hand guard near the back, perfectly horizontal, pointing right, game item, plain empty background"
     }
   ],
   "trail": [
@@ -155,6 +170,25 @@
         "style": "sparkle"
       },
       "desc": "short magic dust trail puff for a dashing flyer in a 2D side view game: a small cloud of purple and pink sparkles drifting left and fading, 6 frames, no loop, about 40 pixels wide and 24 pixels tall"
+    },
+    {
+      "id": "void",
+      "name": "Void Trail",
+      "premium": true,
+      "procedural": "void"
+    },
+    {
+      "id": "bones",
+      "name": "Bone Trail",
+      "premium": true,
+      "procedural": "bones",
+      "art": {
+        "bone.png": {
+          "size": 32,
+          "seed": 71,
+          "desc": "one single small white cartoon bone lying horizontally, ivory bone with knobby ends, game item, plain empty background"
+        }
+      }
     }
   ],
   "dash": [
@@ -203,6 +237,18 @@
       "id": "shards",
       "name": "Armor Shards",
       "desc": "impact hit for a 2D pixel art jousting game: a white flash and grey steel armor shards flying outward and falling, 8 frames, no loop, about 48 pixels across"
+    },
+    {
+      "id": "slash",
+      "name": "Iaido Slash",
+      "premium": true,
+      "procedural": "slash"
+    },
+    {
+      "id": "explosion",
+      "name": "Backblast",
+      "premium": true,
+      "procedural": "explosion"
     }
   ],
   "death": [
@@ -221,6 +267,24 @@
       "name": "Black Hole",
       "premium": true,
       "procedural": "black_hole"
+    },
+    {
+      "id": "bone_hand",
+      "name": "Grave Grip",
+      "premium": true,
+      "procedural": "bone_hand",
+      "art": {
+        "hand_open.png": {
+          "size": 96,
+          "seed": 81,
+          "desc": "giant skeletal bone hand reaching forward toward the viewer, open palm with five long bony fingers spread wide, ivory white bones with dark joints, front view, game item, plain empty background"
+        },
+        "hand_fist.png": {
+          "size": 96,
+          "seed": 82,
+          "desc": "giant skeletal bone hand clenched into a tight closed fist, ivory white bones with dark joints, front view, game item, plain empty background"
+        }
+      }
     }
   ],
   "background": [

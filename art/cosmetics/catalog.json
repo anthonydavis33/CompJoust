@@ -201,6 +201,27 @@
     ],
     "id": "ornate",
     "dir": "res://art/cosmetics/lance/ornate/"
+   },
+   {
+    "name": "Shadow Lance",
+    "tip": [
+     79,
+     7
+    ],
+    "premium": true,
+    "shader": "smoke",
+    "id": "shadow",
+    "dir": "res://art/cosmetics/lance/shadow/"
+   },
+   {
+    "name": "Bone Lance",
+    "tip": [
+     71,
+     4
+    ],
+    "premium": true,
+    "id": "bone",
+    "dir": "res://art/cosmetics/lance/bone/"
    }
   ],
   "trail": [
@@ -343,6 +364,20 @@
     },
     "id": "sparkle",
     "dir": "res://art/cosmetics/trail/sparkle/"
+   },
+   {
+    "name": "Void Trail",
+    "premium": true,
+    "procedural": "void",
+    "id": "void",
+    "dir": "res://art/cosmetics/trail/void/"
+   },
+   {
+    "name": "Bone Trail",
+    "premium": true,
+    "procedural": "bones",
+    "id": "bones",
+    "dir": "res://art/cosmetics/trail/bones/"
    }
   ],
   "dash": [
@@ -666,6 +701,20 @@
     ],
     "id": "shards",
     "dir": "res://art/cosmetics/hit/shards/"
+   },
+   {
+    "name": "Iaido Slash",
+    "premium": true,
+    "procedural": "slash",
+    "id": "slash",
+    "dir": "res://art/cosmetics/hit/slash/"
+   },
+   {
+    "name": "Backblast",
+    "premium": true,
+    "procedural": "explosion",
+    "id": "explosion",
+    "dir": "res://art/cosmetics/hit/explosion/"
    }
   ],
   "death": [
@@ -877,6 +926,13 @@
     "procedural": "black_hole",
     "id": "black_hole",
     "dir": "res://art/cosmetics/death/black_hole/"
+   },
+   {
+    "name": "Grave Grip",
+    "premium": true,
+    "procedural": "bone_hand",
+    "id": "bone_hand",
+    "dir": "res://art/cosmetics/death/bone_hand/"
    }
   ],
   "background": [

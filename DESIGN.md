@@ -202,7 +202,13 @@ Everything visible about a rider or the arena is a swappable cosmetic. Cosmetics
 - Armor and helmets: Neon Circuit / Neon Visor (cyberpunk, pulsing neon, shader `neon`), Bone Cage / Skull Helm, Smoke Shroud / Smoke Hood (wobbling smoke, shader `smoke`).
 - Death: Black Hole. The rider shatters into chunks of its own sprites, and a black hole opens, swirls them in and collapses with a flash (procedural, `PremiumFx`).
 - Dash: Sound Barrier. A blue streak with a white core, a shock ring where the dash started, Mach rings along the path and a vapor cone at the nose. `hides_trail` turns the movement trail off while it plays (user: needed for it to look good).
-- Moving shaders are `CosmeticShaders`; procedural effects are `PremiumFx`, shared by the game and the Profile preview.
+- Lances: Shadow Lance (moving smoke shader), Bone Lance.
+- Trails: Void Trail (a tapering black tear that reveals a starfield fixed in world space), Bone Trail (a bone drops out the back every 7 ticks, tumbles and fades over the normal trail length).
+- Hits: Iaido Slash (the screen dims for an instant and one straight cut crosses the whole screen through the hit point at a random angle, then splits and fades), Backblast (an explosion behind the loser, on the side away from the attacker: flash, fireball, flame jets, sparks, smoke). Both are pinned where the hit happened and play while the loser is knocked back, instead of a burst out of the lance tip (user idea).
+- Death: Grave Grip. A torn hole rips open in the background, a giant bone hand reaches out, closes around the rider, pulls back through, and the rip seals (~1.2 s).
+- Moving shaders are `CosmeticShaders`; procedural effects are `PremiumFx`, shared by the game and the Profile preview. Sprites a procedural effect needs (bone hand, bone) are generated from the recipe's `"art"` map into the item folder.
+
+**Bots wear random gear** (user rule): every rider slot is picked at random, premium included, new for every match (`Cosmetics.random_loadout`, `Game._dress_bots`). The player's saved loadouts are untouched and restored when the match screen closes. The Profile's second loadout is now only the local 2-player look.
 - **Arena:** background, ground, platforms. Arena slots are a single shared selection, not per player. For online play this will need a rule; host's choice is the default idea.
 
 **Loadouts** are saved to `user://loadout.cfg` from main menu → **Profile**. By default P2 gets the second variant of every slot, so the two players look different out of the box.

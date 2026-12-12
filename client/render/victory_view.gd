@@ -154,6 +154,9 @@ func _draw_shatter(t: float) -> void:
 		if death.get("procedural", "") == "black_hole":
 			PremiumFx.draw_black_hole(self, _parts[p], origin, age, p * 17)
 			continue
+		if death.get("procedural", "") == "bone_hand":
+			PremiumFx.draw_bone_hand(self, death, _parts[p], origin, age, p * 17)
+			continue
 		Cosmetics.draw_fx(self, death, int(age), origin)
 		if age < SHATTER_TICKS:
 			_draw_chunks(p, origin, age)

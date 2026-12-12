@@ -1,0 +1,14 @@
+{
+  "name": "Bone Lance",
+  "tip": [
+    71,
+    4
+  ],
+  "recipe": {
+    "id": "bone",
+    "name": "Bone Lance",
+    "premium": true,
+    "seed": 64,
+    "desc": "one long very thin straight jousting lance carved from bone, an ivory white shaft only 3 pixels thick made of joined vertebrae, a small sharpened bone tip, a small cone hand guard near the back, perfectly horizontal, pointing right, game item, plain empty background"
+  }
+}

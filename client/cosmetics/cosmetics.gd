@@ -128,6 +128,25 @@ static func _load_loadouts() -> void:
 			arena[slot] = v
 
 
+## A random pick for every rider slot (premium included): what a bot wears. Visual only.
+static func random_loadout() -> Dictionary:
+	ensure_loaded()
+	var d := {}
+	for slot in RIDER_SLOTS:
+		var list := items(slot)
+		if not list.is_empty():
+			d[slot] = list[randi() % list.size()]["id"]
+	return d
+
+
+## True when a dev flag (--p1= / --p2=) fixed player p's loadout for this run.
+static func cmdline_fixed(p: int) -> bool:
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--p%d=" % (p + 1)):
+			return true
+	return false
+
+
 ## Dev: `-- --p1=mount:baby_dragon,wings:bat --p2=...` overrides loadouts for this run only
 ## (never saved), so recordings can show any combination.
 static func _cmdline_loadouts() -> void:
