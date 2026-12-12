@@ -320,14 +320,62 @@
       "name": "Dusk Peaks",
       "seed": 73,
       "desc": "2D side view game background, wide open landscape view with no frame, no border, no walls and no window: dusk sky with soft purple and orange gradient, distant dark blue mountain silhouettes and a small castle far away, muted low contrast colors, no characters, no foreground ground",
-      "ambient": "leaves"
+      "ambient": "leaves",
+      "floor": "lava",
+      "grab": {
+        "anchor": [
+          90.5,
+          65.5
+        ],
+        "exit": [
+          30.0,
+          127.0
+        ],
+        "forearm": [
+          -10.5,
+          16.0
+        ],
+        "scale": 0.5,
+        "arm_w": 27.5,
+        "open_wrist": [
+          45.5,
+          75.0
+        ],
+        "open_w": 20.7,
+        "open_scale": 0.494,
+        "source": "pose_311_0, anim seed 401"
+      }
     },
     {
       "id": "storm_sea",
       "name": "Storm Sea",
       "seed": 172,
       "desc": "2D side view game background: stormy night over a distant sea and cliffs, heavy rolling clouds lit in deep purple, teal and magenta tones, a glowing moon breaking through the clouds, turquoise waves with white foam, a distant lighthouse on the cliffs, rich but soft colors, no characters, no foreground ground",
-      "ambient": "lightning"
+      "ambient": "lightning",
+      "floor": "sea",
+      "grab": {
+        "anchor": [
+          61.0,
+          66.0
+        ],
+        "exit": [
+          16.5,
+          127.0
+        ],
+        "forearm": [
+          -10.0,
+          16.0
+        ],
+        "scale": 0.571,
+        "arm_w": 6.9,
+        "open_wrist": [
+          40.5,
+          93.0
+        ],
+        "open_w": 5.6,
+        "open_scale": 0.4,
+        "source": "pose_311_1, anim seed 401"
+      }
     },
     {
       "id": "aztec_necro",
@@ -343,7 +391,30 @@
       "post": {
         "saturation": 0.6
       },
-      "floor": "bones"
+      "floor": "bones",
+      "grab": {
+        "anchor": [
+          78.0,
+          71.0
+        ],
+        "exit": [
+          16.0,
+          127.0
+        ],
+        "forearm": [
+          -14.0,
+          16.0
+        ],
+        "scale": 0.465,
+        "arm_w": 12.6,
+        "open_wrist": [
+          42.0,
+          89.0
+        ],
+        "open_w": 9.6,
+        "open_scale": 0.418,
+        "source": "pose_311_3, anim seed 401 (bone hand, 2026-12-12)"
+      }
     },
     {
       "id": "deep_space",
@@ -356,6 +427,30 @@
         "saturation": 0.8,
         "contrast": 0.8,
         "brightness": 0.85
+      },
+      "floor": "void",
+      "grab": {
+        "anchor": [
+          91.5,
+          58.0
+        ],
+        "exit": [
+          28.5,
+          127.0
+        ],
+        "forearm": [
+          -4.5,
+          16.0
+        ],
+        "scale": 0.667,
+        "arm_w": 38.7,
+        "open_wrist": [
+          35.0,
+          87.0
+        ],
+        "open_w": 11.5,
+        "open_scale": 0.427,
+        "source": "pose_311_1, anim seed 401"
       }
     }
   ],

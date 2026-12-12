@@ -1016,7 +1016,7 @@ def write_catalog() -> Path:
             else:
                 meta = json.loads((d / "item.json").read_text())
             meta.pop("recipe", None)
-            for k in ("premium", "shader", "procedural", "hides_trail", "tint", "ambient", "focus", "floor"):
+            for k in ("premium", "shader", "procedural", "hides_trail", "tint", "ambient", "focus", "floor", "grab"):
                 if k in rec:
                     meta[k] = rec[k]
             meta["id"] = rec["id"]
