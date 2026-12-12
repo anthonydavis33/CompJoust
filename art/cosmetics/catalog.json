@@ -118,6 +118,22 @@
      0,
      0
     ],
+    "intro": {
+     "frames": 17,
+     "size": [
+      83,
+      96
+     ],
+     "foot": [
+      38.0,
+      96
+     ],
+     "effect": "holy",
+     "items": [
+      "chest/steel_plate",
+      "helmet/great_helm"
+     ]
+    },
     "id": "knight",
     "dir": "res://art/cosmetics/rider/knight/"
    },

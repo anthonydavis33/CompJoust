@@ -347,17 +347,24 @@ A draw shatters both riders with no zoom. Tunables are constants at the top of `
 - PROFILE: name and cosmetics (the old Profile screen). REPLAYS: the replay list. SETTINGS: online options (server, input delay, network simulator; moved off the Quick Match screen), controls, and DEVELOPER tools (Local 2P, Bot vs Bot, Aggressive bot, Determinism tests, Player 2 look).
 - Look: `client/ui/ui_style.gd` builds one theme (dark navy panels, blue-grey edges, gold for selected, outlined text, an orange PLAY button). Dev flag `-- --home=<tab>` opens a tab directly.
 
-**Match-start intro.** Before tick 0 a visual-only clock (`Game.intro_ticks`, 150 ticks = 2.5 s) runs `IntroView`'s "PLAYER 1 VS PLAYER 2" sequence. The sim doesn't start until it ends, so it can't affect a match; replays (and `--nointro`) skip it.
+**Match-start intro.** Before tick 0 a visual-only clock (`Game.intro_ticks`, `IntroView.TOTAL` = 310 ticks, about 5.2 s) shows each rider off, then "VS". The sim doesn't start until it ends, so it can't affect a match; replays (and `--nointro`) skip it. User direction (2026-12-12): show the character off zoomed in, on foot, with an introduction animation per character (a knight kneeling as light shines down from their god, one whose raised hand is struck by lightning, one playing with void in their hand), then they mount and it moves to the next character. User choice: the intro wears the player's own helmet and chest (PixelLab equipment).
 
-| ticks | what happens |
+Each rider gets a 130-tick segment (`IntroView.SEG`; P1 from 0, P2 from 130). The length is the same for every rider, so online clients agree on when the match starts.
+
+| ticks into the segment | what happens |
 |---|---|
-| 0–50 | letterbox bars and a flash; camera at 3× on P1 with spotlight rays; P1's name card slides in at the top left (title, role: YOU / BOT / OPPONENT, "Knight on a Winged Warhorse") |
-| 50–100 | camera pans to P2; P2's card slides in at the top right |
-| 100–125 | camera pulls back to the whole arena with a shake; "VS" slams in; letterbox retracts, HUD returns |
-| 122–150 | cards slide out, "READY..." |
-| 150 | the match starts; "JOUST!" slams in over the first 45 sim ticks |
+| 0–8 | flash cut to the rider's stage: the arena background zoomed and darkened, a pool of light; name card slides in |
+| 8–98 | the rider on foot at 2.2x (about twice the in-game rider's detail), playing its intro animation in its own armour, with its effect |
+| 98–112 | the rider crouches and leaps up out of the shot (speed lines) |
+| 112–130 | flash cut to the arena at 3x: the mounted rider drops into the shot, spotlight rays |
 
-Name cards sit at the top because riders spawn low and the camera clamp can't centre them. Online, both clients start their intros when START arrives, so they finish within half a round trip of each other; time sync absorbs the difference. Planned as cosmetics later: an "intro" slot (card style, rays, entrance pose) next to the victory effects. Tunables are constants at the top of `client/render/intro_view.gd`.
+Then 260–285 the camera pulls back with "VS", 282 "READY...", 310 the match starts and "JOUST!" slams in. A rider without intro art holds the arena camera on it, mounted, for its whole segment. P2 is mirrored (faces left).
+
+Effects (`client/render/intro_stage.gd`, drawn in code so the armour layers stay clean): `holy` (Knight) a golden beam on the bowed head with rising motes, rays bursting as he stands; `storm` (Squire) clouds gather, a bolt strikes the raised hand with a white flash, sparks crackle round the arm; `void` (Void) a swirl of void and stars above the open palm, gone when the hand closes.
+
+Art: `tools/art/make_intro.py` (PixelLab characters and equipment). Per base rider: a standing side-view character styled on the in-game rider (`/create-character-pro`, 96 px, about 15 generations), one 17-frame `v3` animation facing east (about 5), each helmet and chest cosmetic as an equipment item (7 each; make them one at a time: an item that grows the canvas misplaces one made alongside it), then the items put on the animation (about 12 per item). `export` writes `art/cosmetics/rider/<id>/intro/bare.png` plus one strip per item (`helmet_<id>.png`, `chest_<id>.png`), aligned pixel for pixel and cropped to one shared box, and the `"intro"` entry (frames, size, feet, effect, items) in the rider's `item.json`, which reaches the catalog. The stage draws bare, chest, helmet for the player's equipped items; an item with no intro layer is left off.
+
+Status: Knight done with Great Helm and Steel Breastplate (pilot, 2026-12-12). Still to make: the other 8 items on the Knight, and the Squire (storm) and Void (void) characters with all 10 items each.
 
 **Draw order.** `TrailView` is drawn behind the riders and `FxView` in front of them.
 

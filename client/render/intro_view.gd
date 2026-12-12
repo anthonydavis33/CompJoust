@@ -1,38 +1,40 @@
 class_name IntroView
 extends Node2D
-## Client-only match-start sequence ("PLAYER 1 VS PLAYER 2"), driven by Game.intro_ticks.
-## The sim has not started yet (tick 0), so nothing here can affect a match.
+## Client-only match-start sequence, driven by Game.intro_ticks. The sim has not started yet
+## (tick 0), so nothing here can affect a match.
 ##
-## Timeline (ticks):
-##   0 .. P2_AT         letterbox in, camera close on P1, P1's name card slides in
-##   P2_AT .. P2_HOLD   camera pans to P2, P2's name card slides in
+## Each rider gets a segment of SEG ticks (P1 from 0, P2 from P2_AT):
+##   0 .. ANIM_AT       flash cut to the rider's stage, name card slides in
+##   ANIM_AT .. LEAP_AT the rider on foot, zoomed in, plays its intro animation in its own
+##                      armour (helmet and chest layers), with its effect: holy light, a
+##                      lightning strike, void in its hand (tools/art/make_intro.py)
+##   LEAP_AT .. MOUNT_AT  the rider leaps up out of the shot
+##   MOUNT_AT .. SEG    flash cut to the arena at 3x: the rider drops into the saddle
+## A rider without intro art skips the stage: the arena camera holds on it mounted.
+## Then:
 ##   VS_AT              camera pulls back to the whole arena, "VS" slams in
 ##   READY_AT           cards slide out, "READY..."
 ##   TOTAL              the match starts; Hud shows "JOUST!" for JOUST_TICKS sim ticks
-##
-## The look (rays, card band, slam) is the default style. A per-player "intro" cosmetic
-## slot can later swap these, like death effects do for the shatter.
+## The segment length is the same for every rider, so both online clients agree on TOTAL.
 
-const TOTAL := 150
-const P2_AT := 50
+const SEG := 130
+const ANIM_AT := 8
+const LEAP_AT := 98
+const MOUNT_AT := 112
+const P2_AT := SEG
 const PAN_TICKS := 15
-const VS_AT := 100
+const VS_AT := SEG * 2
 const OUT_TICKS := 25
-const READY_AT := 122
+const READY_AT := VS_AT + 22
+const TOTAL := VS_AT + 50
 const ZOOM := 3.0
 const LETTERBOX := 34.0
 const JOUST_TICKS := 45
+const STAGE_SCALE := 2.2  ## on-foot art px -> screen px (the art is 2x the in-game rider's detail)
+const STAGE_FLOOR := 318.0  ## screen y of the rider's feet on the stage
+const DROP_TICKS := 10  ## the mounted rider drops into the shot after the cut
 
 var game: Game
-
-
-## Which rider the camera is showing off at intro time t (-1 = both).
-static func focus(t: float) -> int:
-	if t < P2_AT + PAN_TICKS * 0.5:
-		return 0
-	if t < VS_AT:
-		return 1
-	return -1
 
 
 static func _ease(k: float) -> float:
@@ -40,18 +42,41 @@ static func _ease(k: float) -> float:
 	return k * k * (3.0 - 2.0 * k)
 
 
+## Player whose segment intro time t is in (-1 after both), and the time into it.
+static func segment(t: float) -> Array:
+	if t < P2_AT:
+		return [0, t]
+	if t < VS_AT:
+		return [1, t - P2_AT]
+	return [-1, 0.0]
+
+
+## The rider's on-foot intro art (the rider item's "intro" entry), {} if it has none.
+static func intro_art(p: int) -> Dictionary:
+	return Cosmetics.item(p, "rider").get("intro", {})
+
+
+## True while player p's stage covers the arena.
+static func on_stage(t: float, p: int) -> bool:
+	var sg := segment(t)
+	return sg[0] == p and sg[1] < MOUNT_AT and not intro_art(p).is_empty()
+
+
 ## Camera zoom/centre for the arena at intro time t (same shape as VictoryView.camera).
 static func camera(g: Game, t: float) -> Dictionary:
 	var p1 := g.render_pos(0) + Vector2(0, 6)
 	var p2 := g.render_pos(1) + Vector2(0, 6)
 	var mid := Vector2(ArenaView.W, ArenaView.H) * 0.5
-	var drift := 0.15 * fmod(t, float(P2_AT)) / P2_AT  # slow push-in while holding a shot
+	var sg := segment(t)
+	var u: float = sg[1]
+	var drift := 0.15 * u / SEG  # slow push-in while holding a shot
 	var z := ZOOM + drift
 	var c := p1
 	if t >= P2_AT:
 		var k := _ease((t - P2_AT) / PAN_TICKS)
+		if not intro_art(1).is_empty():
+			k = 1.0  # the stage covers the move: cut straight to P2
 		c = p1.lerp(p2, k)
-		z = ZOOM + (0.15 if k < 1.0 else drift)
 	if t >= VS_AT:
 		var k := _ease((t - VS_AT) / OUT_TICKS)
 		c = p2.lerp(mid, k)
@@ -89,9 +114,10 @@ func _draw() -> void:
 
 
 static func _spot_weight(t: float, p: int) -> float:
-	var on := 0.0 if p == 0 else float(P2_AT)
+	var start := 0.0 if p == 0 else float(P2_AT)
+	var on := start + (float(MOUNT_AT) if not intro_art(p).is_empty() else 0.0)
 	var off := float(P2_AT) + PAN_TICKS if p == 0 else float(VS_AT) + OUT_TICKS
-	return clampf((t - on) / 10.0, 0.0, 1.0) * clampf((off - t) / 10.0, 0.0, 1.0)
+	return clampf((t - on) / 6.0, 0.0, 1.0) * clampf((off - t) / 10.0, 0.0, 1.0)
 
 
 ## True until the camera is back on the whole arena (the HUD stays hidden until then).
@@ -99,9 +125,15 @@ static func hides_hud(t: float) -> bool:
 	return t < VS_AT + OUT_TICKS
 
 
-## Hover offset (y) for rider p while it is being shown off.
+## Hover offset (y) for rider p while it is being shown off; after its stage, it drops in
+## from above the shot (landing in the saddle after the leap).
 static func bob(t: float, p: int) -> float:
-	return sin(t * 0.12 + p * 2.0) * 2.0 * _spot_weight(t, p)
+	var y := sin(t * 0.12 + p * 2.0) * 2.0 * _spot_weight(t, p)
+	var sg := segment(t)
+	if sg[0] == p and not intro_art(p).is_empty():
+		var k := clampf((sg[1] - MOUNT_AT) / DROP_TICKS, 0.0, 1.0)
+		y -= 40.0 * (1.0 - k) * (1.0 - k)
+	return y
 
 
 # ---------------------------------------------------------------- screen space (drawn by Hud)
@@ -113,9 +145,13 @@ static func draw_screen(ci: CanvasItem, font: Font, t: float, labels: Array) -> 
 	if lb > 0.0:
 		ci.draw_rect(Rect2(0, 0, 640, lb), Color.BLACK)
 		ci.draw_rect(Rect2(0, 360 - lb, 640, lb), Color.BLACK)
-	# Flash on the first cut.
-	if t < 8.0:
-		ci.draw_rect(Rect2(0, 0, 640, 360), Color(1, 1, 1, 0.5 * (1.0 - t / 8.0)))
+	# Flash on each cut: into a rider's segment, and from the stage to the arena.
+	var sg := segment(t)
+	if sg[0] >= 0:
+		var u: float = sg[1]
+		var since := u if u < MOUNT_AT else u - MOUNT_AT
+		if since < 8.0 and (u < MOUNT_AT or not intro_art(sg[0]).is_empty()):
+			ci.draw_rect(Rect2(0, 0, 640, 360), Color(1, 1, 1, 0.5 * (1.0 - since / 8.0)))
 	_draw_card(ci, font, t, 0, labels[0])
 	_draw_card(ci, font, t, 1, labels[1])
 	_draw_vs(ci, font, t)

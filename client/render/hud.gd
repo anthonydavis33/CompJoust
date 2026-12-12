@@ -12,7 +12,11 @@ func _draw() -> void:
 	var t := game.tunables
 	var font := ThemeDB.fallback_font
 	if game.in_intro() and IntroView.hides_hud(game.intro_time()):
-		IntroView.draw_screen(self, font, game.intro_time(), game.intro_labels())
+		var it := game.intro_time()
+		var sg := IntroView.segment(it)
+		if sg[0] >= 0 and IntroView.on_stage(it, sg[0]):
+			IntroStage.draw(self, sg[0], sg[1])
+		IntroView.draw_screen(self, font, it, game.intro_labels())
 		return
 	var secs := s.tick / 60
 	var label := "%d:%02d" % [secs / 60, secs % 60]

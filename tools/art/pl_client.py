@@ -90,7 +90,10 @@ def b64_to_img(obj: dict | str) -> Image.Image:
 
 
 def download(url: str) -> bytes:
-    with urllib.request.urlopen(url, timeout=120) as r:
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (pixel-art tools)"})
+    if url.startswith(BASE):
+        req.add_header("Authorization", "Bearer " + _token())
+    with urllib.request.urlopen(req, timeout=120) as r:
         return r.read()
 
 

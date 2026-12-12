@@ -378,6 +378,11 @@ func intro_time() -> float:
 
 func _intro_tick() -> void:
 	intro_ticks += 1
+	var u := intro_ticks % IntroView.SEG
+	if intro_ticks < IntroView.VS_AT and u == IntroView.MOUNT_AT:
+		Sfx.play("respawn")  # lands in the saddle
+	elif intro_ticks < IntroView.VS_AT and u == IntroView.LEAP_AT:
+		Sfx.play("flap")
 	match intro_ticks:
 		1, IntroView.P2_AT:
 			Sfx.play("dash")
