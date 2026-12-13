@@ -98,6 +98,9 @@ func _draw_kit(font: Font, p: int, r: RiderState, t: SimTunables) -> void:
 	var right := p == 1
 	var y := 20.0
 	var icons: Array = [[WEAPON_ICONS[r.weapon], -1.0]]
+	# The dash (the weapon's attack): a ring fills while it recharges; dim while staggered.
+	var dcd: int = SimStep.weapon_dash(r, t)[1]
+	icons.append(["dash", 1.0 - r.dash_cd / float(maxi(1, dcd)) if r.dash_cd > 0 else (0.999 if r.stun > 0 else 1.0)])
 	if t.abilities_on != 0:
 		var cd := ability_cd(r, t)
 		icons.append([ABILITY_ICONS[r.ability], 1.0 - r.ab_cd / float(maxi(1, cd)) if r.ab_cd > 0 else 1.0])
@@ -115,6 +118,12 @@ func _draw_kit(font: Font, p: int, r: RiderState, t: SimTunables) -> void:
 			draw_texture_rect(tex, Rect2(x - 1, y - 1, 18, 18), false, Color(1, 1, 1, 1.0 if k >= 1.0 or k < 0.0 else 0.45))
 		if k >= 0.0 and k < 1.0:
 			draw_arc(c, 9.0, -PI / 2.0, -PI / 2.0 + TAU * k, 16, Color(1, 1, 1, 0.9), 1.5)
+		if icons[i][0] == "dash":  # just recharged: a quick bright ring, like the rider's flash
+			var rv := game.arena.rider_view(p) if game.arena != null else null
+			var age := rv.ready_age() if rv != null else -1
+			if age >= 0 and age < RiderView.READY_FLASH:
+				var f := 1.0 - age / float(RiderView.READY_FLASH)
+				draw_arc(c, 9.0 + 4.0 * (1.0 - f), 0, TAU, 20, Color(1, 1, 1, f), 2.0)
 
 
 ## The on-screen ability button for the touch player: a raised square key (round glowing

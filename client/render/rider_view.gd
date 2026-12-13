@@ -32,6 +32,8 @@ const RUN_TICKS_DASH := 2
 const BODY_TILT := 0.3  ## radians the body leans on an angled dash (the weapon makes up the rest of 45)
 const GRIP_X := 1.0  ## game px in front of the centre where the hand holds the weapon
 const ARSENAL_DIR := "res://art/arsenal/"
+const READY_FLASH := 14  ## ticks the rider glows when its dash recharges
+const READY_GLOW := 0.5  ## how much brighter at the start of that glow
 const OUTLINE_SHADER := """
 shader_type canvas_item;
 uniform vec4 col : source_color;
@@ -46,6 +48,8 @@ var loadout_player := -1
 
 var _r: RiderState
 var _tick := 0
+var _cd_prev := 0  ## dash_cd last frame: seeing it reach 0 is the "dash ready" moment
+var _ready_at := -1000  ## tick the dash last came off cooldown
 var _t: SimTunables
 var _layers := {}  ## name -> Sprite2D
 var _marks: Node2D
@@ -119,6 +123,15 @@ func show_frame(r: RiderState, tick: int, t: SimTunables) -> void:
 	_body.rotation = r.facing * r.dash_vy * BODY_TILT if r.dash_ticks > 0 and r.lives > 0 else 0.0
 	var k := SimStep.size_pct(r, t) / 100.0
 	_body.scale = Vector2(k, k)
+	# Dash ready again: the rider flashes, just slightly (a brief brightening).
+	if tick < _ready_at:
+		_ready_at = -1000  # rewound (replay seek): forget it
+	if r.dash_cd == 0 and _cd_prev > 0 and r.lives > 0:
+		_ready_at = tick
+	_cd_prev = r.dash_cd
+	var age := ready_age()
+	var glow := READY_GLOW * (1.0 - age / float(READY_FLASH)) if age >= 0 and age < READY_FLASH else 0.0
+	_body.modulate = Color(1.0 + glow, 1.0 + glow, 1.0 + glow)
 	_outline.visible = outline and _has_art
 	if _outline.visible:
 		_outline.queue_redraw()
@@ -233,6 +246,11 @@ func _update_layers(r: RiderState, st: String) -> void:
 		ls.position = grip_point()
 		_weapon_rot = r.facing * weapon_angle(r, _tick, _t)
 		ls.rotation = _weapon_rot
+
+
+## Ticks since this rider's dash last came off cooldown (-1: not seen yet).
+func ready_age() -> int:
+	return _tick - _ready_at if _ready_at > -1000 else -1
 
 
 ## The axe / sword art and its grip (art px, the pixel's centre).

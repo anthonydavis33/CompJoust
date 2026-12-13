@@ -196,7 +196,9 @@ No ability while dazed, held by the hand, or staggered.
 
 **Order of defences** when a blow lands (`SimStep._strike`): invulnerable (bounce) → Shield ability (blocks) → sword parry (from the front only) → temporary shield (absorbs the damage) → lose a tier.
 
-**HUD.** Under each player's armour pips: weapon, ability (dimmed with a ring while it recharges), and any pickup running (with its time left). Both players' are shown: what the opponent can do is part of reading the fight.
+**HUD.** Under each player's armour pips: weapon, dash, ability (dash and ability are dimmed with a ring that fills while they recharge), and any pickup running (with its time left).
+
+**Dash ready** (user 2026-12-12: "We need an indication that your dash is on cooldown ... AND when it comes off cooldown, make the character flash just slightly"). The dash has its own icon (a chevron with speed lines, `icon_dash.png`) between the weapon and the ability: dimmed with a filling ring while `dash_cd` counts down, dim too while staggered. When it comes off cooldown the icon throws a bright ring and the rider glows briefly (`RiderView.READY_FLASH` 14 ticks, up to 1.5x brightness on the body, fading). Visual only: the view notices `dash_cd` reaching 0 itself, so nothing new in the sim. Both players' are shown: what the opponent can do is part of reading the fight.
 
 **Tutorial.** Two steps were added after DASH: DASH UP OR DOWN (one angled dash) and ABILITY (use it once; the ability button only appears from this step on). The tutorial then goes to JOUST as before.
 

@@ -222,6 +222,17 @@ def icon_ward():
     return outline(im)
 
 
+def icon_dash():
+    """The dash: a chevron with speed lines behind it (white / pale blue)."""
+    im, d = icon_canvas()
+    pale = (170, 220, 255, 255)
+    for y, x0 in ((4, 1), (9, 0), (14, 1)):
+        d.line([(x0, y), (x0 + 5, y)], fill=pale)
+    d.polygon([(7, 2), (12, 2), (17, 9), (12, 16), (7, 16), (12, 9)], fill=(255, 255, 255, 255))
+    d.line([(12, 3), (16, 9)], fill=pale)
+    return outline(im)
+
+
 def icon_speed():
     im, d = icon_canvas()
     bolt = [(10, 0), (3, 10), (8, 10), (6, 17), (14, 6), (9, 6), (12, 0)]
@@ -247,7 +258,7 @@ def main():
                 json.dump({"name": "%s %s" % (sname, name.capitalize()), "grip": sgrip}, f, indent=2)
     for name, fn in (("lance", icon_lance), ("axe", icon_axe), ("sword", icon_sword),
                      ("blink", icon_blink), ("shrink", icon_shrink), ("shield", icon_shield),
-                     ("ward", icon_ward), ("speed", icon_speed)):
+                     ("ward", icon_ward), ("speed", icon_speed), ("dash", icon_dash)):
         fn().save(os.path.join(OUT, "icon_%s.png" % name))
     with open(os.path.join(OUT, "arsenal.json"), "w", encoding="utf-8") as f:
         json.dump(meta, f, indent=2)
