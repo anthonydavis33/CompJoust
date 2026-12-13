@@ -29,6 +29,9 @@ const FLAP_POSES := ["up", "up", "mid", "down", "down", "mid", "mid", "mid"]  ##
 const RUN_TICKS_GROUND := 4
 const RUN_TICKS_AIR := 5
 const RUN_TICKS_DASH := 2
+const BODY_TILT := 0.3  ## radians the body leans on an angled dash (the weapon makes up the rest of 45)
+const GRIP_X := 1.0  ## game px in front of the centre where the hand holds the weapon
+const ARSENAL_DIR := "res://art/arsenal/"
 const OUTLINE_SHADER := """
 shader_type canvas_item;
 uniform vec4 col : source_color;
@@ -49,10 +52,20 @@ var _marks: Node2D
 var _has_art := false
 var _lance_tip := Vector2.ZERO  ## art px tip pixel of the current lance sprite
 var _outline: Node2D
+var _body: Node2D  ## holds the art: tilted on an angled dash, scaled while shrunk
+var _fx: Node2D  ## shield bubble, temporary shield, speed lines, axe arc, sword guard
+var _weapon_rot := 0.0  ## the held weapon's current rotation (body-local)
 static var _outline_mat: ShaderMaterial
+static var _arsenal: Dictionary = {}  ## "axe" / "sword" -> {tex, grip}
+static var _icons: Dictionary = {}  ## name -> Texture2D
 
 
 func _ready() -> void:
+	_body = Node2D.new()
+	add_child(_body)
+	_fx = Node2D.new()
+	_fx.draw.connect(_draw_fx)
+	add_child(_fx)
 	_outline = Node2D.new()  # first child: drawn under every layer
 	if _outline_mat == null:
 		var sh := Shader.new()
@@ -63,18 +76,18 @@ func _ready() -> void:
 	_outline.material = _outline_mat
 	_outline.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	_outline.draw.connect(_draw_outline)
-	add_child(_outline)
+	_body.add_child(_outline)
 	for n in ["far_wing", "mount", "rider", "chest", "helmet", "lance", "rider_hand", "chest_hand", "wings"]:  # draw order
 		var s := Sprite2D.new()
 		s.visible = false
 		s.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		s.scale = Vector2(Cosmetics.ART_SCALE, Cosmetics.ART_SCALE)
-		add_child(s)
+		_body.add_child(s)
 		_layers[n] = s
 	(_layers["lance"] as Sprite2D).centered = false
 	_marks = Node2D.new()
 	_marks.draw.connect(_draw_marks)
-	add_child(_marks)
+	_body.add_child(_marks)
 
 
 func _lp() -> int:
@@ -101,6 +114,11 @@ func show_frame(r: RiderState, tick: int, t: SimTunables) -> void:
 			s.visible = false
 	queue_redraw()
 	_marks.queue_redraw()
+	_fx.queue_redraw()
+	# Angled dash: the whole rider leans into it. Shrink: the art shrinks with the hitbox.
+	_body.rotation = r.facing * r.dash_vy * BODY_TILT if r.dash_ticks > 0 and r.lives > 0 else 0.0
+	var k := SimStep.size_pct(r, t) / 100.0
+	_body.scale = Vector2(k, k)
 	_outline.visible = outline and _has_art
 	if _outline.visible:
 		_outline.queue_redraw()
@@ -178,20 +196,86 @@ func _update_layers(r: RiderState, st: String) -> void:
 	var helmet := Cosmetics.item(lp, "helmet")
 	_set_layer("helmet", Cosmetics.tex(helmet, "helmet.png"), head + rbob, flip, r.lives >= 2)
 	_layers["helmet"].material = CosmeticShaders.material(helmet.get("shader", ""))
-	# Lance: sprite's tip pixel lands exactly on the sim lance tip.
-	var lance := Cosmetics.item(lp, "lance")
-	var ltex := Cosmetics.tex(lance, "lance.png")
+	# The weapon, held at the hand and rotated about it. At rest the lance's tip pixel lands
+	# exactly on the sim's lance tip (fairness rule); the axe and sword use art/arsenal.
 	var ls: Sprite2D = _layers["lance"]
-	ls.visible = ltex != null
-	if ltex != null:
-		var tip_px := _vec(lance.get("tip", [ltex.get_width() - 1, ltex.get_height() / 2]))
-		_lance_tip = tip_px
-		var tip := _tip_point()
-		ls.texture = ltex
-		ls.flip_h = flip
-		var w := float(ltex.get_width())
-		var x := tip.x - (tip_px.x + 1.0) * k if not flip else tip.x - (w - 1.0 - tip_px.x) * k
-		ls.position = Vector2(x, tip.y - (tip_px.y + 0.5) * k)
+	var weap_tex: Texture2D = null
+	var pivot := Vector2.ZERO
+	if r.weapon == SimStep.WEAPON_LANCE:
+		var lance := Cosmetics.item(lp, "lance")
+		weap_tex = Cosmetics.tex(lance, "lance.png")
+		if weap_tex != null:
+			var tip_px := _vec(lance.get("tip", [weap_tex.get_width() - 1, weap_tex.get_height() / 2]))
+			_lance_tip = tip_px
+			var reach := _t.rider_w / 512.0 + LANCE_REACH - GRIP_X  # hand to tip, game px
+			pivot = Vector2(tip_px.x + 1.0 - reach / k, tip_px.y + 0.5)
+	else:
+		var info := arsenal("axe" if r.weapon == SimStep.WEAPON_AXE else "sword")
+		weap_tex = info.get("tex")
+		pivot = info.get("grip", Vector2.ZERO)
+	ls.visible = weap_tex != null
+	if weap_tex != null:
+		ls.texture = weap_tex
+		ls.flip_h = false
+		ls.offset = -pivot
+		ls.scale = Vector2(k * r.facing, k)
+		ls.position = grip_point()
+		_weapon_rot = r.facing * weapon_angle(r, _tick, _t)
+		ls.rotation = _weapon_rot
+
+
+## The axe / sword art and its grip (art px, the pixel's centre).
+static func arsenal(name: String) -> Dictionary:
+	if _arsenal.is_empty():
+		var meta: Variant = JSON.parse_string(FileAccess.get_file_as_string(ARSENAL_DIR + "arsenal.json"))
+		for n in ["axe", "sword"]:
+			var g: Array = meta[n]["grip"] if meta is Dictionary and meta.has(n) else [0, 0]
+			_arsenal[n] = {"tex": load(ARSENAL_DIR + n + ".png"), "grip": Vector2(g[0] + 0.5, g[1] + 0.5)}
+	return _arsenal.get(name, {})
+
+
+## Kept in a static cache: a texture loaded in _draw and dropped is freed and re-uploaded
+## every frame, and draws as a white box.
+static func icon(name: String) -> Texture2D:
+	if not _icons.has(name):
+		_icons[name] = load(ARSENAL_DIR + "icon_%s.png" % name) as Texture2D
+	return _icons[name]
+
+
+## The axe swing's progress, 0 (raised behind the head, winding up) to 1 (chopped through),
+## `age` ticks after the swing started: it holds for the wind-up, then sweeps fast.
+static func axe_sweep(age: float, t: SimTunables) -> float:
+	var k := clampf((age - t.axe_windup + 1.0) / 5.0, 0.0, 1.0)
+	return 1.0 - (1.0 - k) * (1.0 - k)
+
+
+## Where the hand holds the weapon (body-local game px, unrotated).
+func grip_point() -> Vector2:
+	return Vector2(_r.facing * GRIP_X, _t.lance_tip_offset_y / float(SimConst.SUB))
+
+
+## The weapon's angle in radians for a right-facing rider (+ = clockwise, pointing down).
+## The lance points forward (tilted 45 degrees with an angled dash). The sword is raised a
+## little at rest and thrusts on a dash. The axe is held up, and on a swing sweeps from
+## behind the head down through the front, then comes back up.
+static func weapon_angle(r: RiderState, tick: int, t: SimTunables) -> float:
+	var age := tick - 1 - r.ev_dash
+	var recent := r.ev_dash >= 0 and age >= 0
+	var tilt := 0.0
+	if r.dash_vy != 0 and recent and age < 14:
+		tilt = r.dash_vy * (PI / 4.0 - BODY_TILT)
+	match r.weapon:
+		SimStep.WEAPON_SWORD:
+			return tilt if recent and age < 14 else -0.3
+		SimStep.WEAPON_AXE:
+			var sw := float(maxi(1, t.axe_swing_ticks))
+			if recent and age < sw:
+				var k := clampf(axe_sweep(age, t), 0.0, 1.0)
+				return lerpf(-2.3, 1.0, k) + tilt
+			if recent and age < sw + 12.0:
+				return lerpf(1.0, -1.0, (age - sw) / 12.0)
+			return -1.0
+	return tilt
 
 
 func _set_layer(n: String, tx: Texture2D, art_off: Vector2, flip: bool, show: bool) -> void:
@@ -213,8 +297,8 @@ func layer_parts() -> Array:
 		var s: Sprite2D = _layers[n]
 		if not s.visible or s.texture == null:
 			continue
-		var c := s.position if s.centered else s.position + s.texture.get_size() * absf(s.scale.x) * 0.5
-		out.append({"tex": s.texture, "center": c, "flip": s.flip_h})
+		var c := s.position if s.centered else s.transform * (s.offset + s.texture.get_size() * 0.5)
+		out.append({"tex": s.texture, "center": c * _body.scale, "flip": s.flip_h or s.scale.x < 0.0})
 	return out
 
 
@@ -242,14 +326,9 @@ func _draw_outline() -> void:
 			if not s.visible or s.texture == null:
 				continue
 			var sz := s.texture.get_size()
-			var k := s.scale.x
-			if s.centered:
-				_outline.draw_set_transform(d + s.position, 0.0, Vector2(k * (-1.0 if s.flip_h else 1.0), k))
-				_outline.draw_texture(s.texture, -sz * 0.5)
-			else:  # lance: top-left anchored, flipped in place
-				var o := s.position + Vector2(sz.x * k if s.flip_h else 0.0, 0.0)
-				_outline.draw_set_transform(d + o, 0.0, Vector2(k * (-1.0 if s.flip_h else 1.0), k))
-				_outline.draw_texture(s.texture, Vector2.ZERO)
+			var sc := Vector2(s.scale.x * (-1.0 if s.flip_h else 1.0), s.scale.y)
+			_outline.draw_set_transform(d + s.position, s.rotation, sc)
+			_outline.draw_texture(s.texture, s.offset - (sz * 0.5 if s.centered else Vector2.ZERO))
 	_outline.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
@@ -315,23 +394,94 @@ func _draw_marks() -> void:
 		_marks.draw_line(a, tip, LANCE_EDGE, 3.0)
 		_marks.draw_line(a, tip, LANCE_CORE, 1.4)
 		_marks.draw_circle(tip, 1.3, LANCE_CORE)
-	# Pennant in the player's colour, hanging under the shaft just behind the tip.
+	if _r.dazed > 0 and _r.lives > 0:
+		_draw_daze(Color(1, 0.92, 0.3))
+	elif _r.stun > 0 and _r.lives > 0:
+		_draw_daze(Color(1, 0.55, 0.2))  # staggered by a parry: orange stars
+	# Pennant in the player's colour on every weapon, rotating with it: under the lance's shaft
+	# just behind the tip, on the axe's haft below the head, from the sword's pommel.
+	var g := grip_point()
+	_marks.draw_set_transform(g, _weapon_rot, Vector2.ONE)
+	tip -= g
 	var col: Color = COLORS[player]
 	if _r.lives <= 0:
 		col = Color(0.5, 0.5, 0.5)
 	var x0 := tip.x - f * 5.0
 	var x1 := tip.x - f * 10.0
+	if _r.weapon == SimStep.WEAPON_AXE and _has_art:
+		x0 = f * 14.0
+		x1 = f * 9.0
+	elif _r.weapon == SimStep.WEAPON_SWORD and _has_art:
+		x0 = -f * 3.0
+		x1 = -f * 8.0
 	var y := tip.y + 1.0
 	var flutter := 1.0 if (_tick / 6) % 2 == 0 else 0.0
 	var tri := PackedVector2Array([Vector2(x0, y), Vector2(x1, y), Vector2(x1 + f * 1.0, y + 4.0 + flutter)])
 	_marks.draw_colored_polygon(tri, col)
 	_marks.draw_polyline(PackedVector2Array([tri[0], tri[1], tri[2], tri[0]]), Color(0, 0, 0, 0.8), 1.0)
-	if _r.dazed > 0 and _r.lives > 0:
-		_draw_daze()
+	_marks.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+## Effects round the rider, not tilted or shrunk with the art (they show sim rules):
+## the axe swing's live arc at its true reach, the sword's parry guard, the Shield bubble,
+## the temporary shield, speed lines.
+func _draw_fx() -> void:
+	if _r == null or _r.lives <= 0 or _t == null:
+		return
+	var f := float(_r.facing)
+	var hw := SimStep.half_w(_r, _t) / float(SimConst.SUB)
+	var tk := float(_tick)
+	var age := _tick - 1 - _r.ev_dash
+	# Axe: the half-circle it can hit while the swing is live, and a white smear of the chop.
+	if _r.weapon == SimStep.WEAPON_AXE and _r.ev_dash >= 0 and age >= 0 and age < _t.axe_swing_ticks:
+		var reach := _t.axe_reach / float(SimConst.SUB)
+		var dir := Vector2(f, _r.dash_vy).normalized()
+		var base := dir.angle()
+		if _r.atk > 0 and _r.atk <= _t.axe_swing_ticks - _t.axe_windup:
+			_fx.draw_arc(Vector2.ZERO, reach, base - PI / 2.0, base + PI / 2.0, 24, Color(1, 1, 1, 0.35), 1.0)
+		var sweep := axe_sweep(age, _t)
+		var a1 := base + f * lerpf(-2.3, 1.0, sweep)
+		var a0 := base + f * lerpf(-2.3, 1.0, maxf(0.0, sweep - 0.6))
+		var pts := PackedVector2Array()
+		var n := 10
+		for i in n + 1:
+			pts.append(Vector2.from_angle(lerpf(a0, a1, i / float(n))) * reach)
+		for i in range(n, -1, -1):
+			pts.append(Vector2.from_angle(lerpf(a0, a1, i / float(n))) * reach * 0.6)
+		if sweep > 0.0:
+			_fx.draw_colored_polygon(pts, Color(1, 1, 1, 0.5 * (1.0 - age / float(_t.axe_swing_ticks))))
+	# Sword: a bright guard in front while the parry is live.
+	if _r.weapon == SimStep.WEAPON_SWORD and _r.atk > 0:
+		var c := Vector2(f * (hw - 4.0), -4.0)
+		var k := _r.atk / float(maxi(1, _t.sword_parry_ticks))
+		_fx.draw_arc(c, 13.0, -0.9 if f > 0 else PI - 0.9, 0.9 if f > 0 else PI + 0.9, 12, Color(0.7, 0.95, 1, 0.9 * k), 3.0)
+		_fx.draw_arc(c, 13.0, -0.9 if f > 0 else PI - 0.9, 0.9 if f > 0 else PI + 0.9, 12, Color(1, 1, 1, k), 1.0)
+	# Shield ability: a bubble round the whole rider (flickers in its last 20 ticks).
+	if SimStep.shielded(_r) and (_r.ab_ticks > 20 or (_tick / 3) % 2 == 0):
+		var rad := hw * 1.45 + sin(tk * 0.3) * 0.8
+		_fx.draw_circle(Vector2.ZERO, rad, Color(0.4, 0.7, 1.0, 0.18))
+		_fx.draw_arc(Vector2.ZERO, rad, 0, TAU, 32, Color(0.6, 0.85, 1.0, 0.85), 1.5)
+		_fx.draw_arc(Vector2.ZERO, rad - 3.0, -2.4, -1.6, 8, Color(1, 1, 1, 0.7), 1.5)
+	# Temporary shield (pickup): two gold sparks circling, a faint gold ring.
+	if _r.ward > 0 and (_r.ward > 90 or (_tick / 4) % 2 == 0):
+		var rad := hw + 6.0
+		_fx.draw_arc(Vector2.ZERO, rad, 0, TAU, 28, Color(1, 0.82, 0.3, 0.35), 1.0)
+		for i in 2:
+			var p := Vector2.from_angle(tk * 0.12 + PI * i) * rad
+			_fx.draw_circle(p, 2.2, Color(1, 0.85, 0.3))
+			_fx.draw_circle(p, 1.0, Color(1, 1, 0.9))
+	# Speed boost: streaks trailing behind.
+	if _r.speed > 0:
+		var back := -signf(_r.vx) if _r.vx != 0 else -f
+		for i in 3:
+			var y := -8.0 + i * 8.0
+			var ph := fposmod(tk * 0.25 + i * 0.37, 1.0)
+			var x := back * (hw + 3.0 + ph * 10.0)
+			_fx.draw_line(Vector2(x, y), Vector2(x + back * 8.0, y), Color(1, 0.9, 0.3, 0.7 * (1.0 - ph)), 1.5)
 
 
 ## Ceiling daze (sim rule: a dazed rider loses every clash): stars circling the head.
-func _draw_daze() -> void:
+func _draw_daze(star: Color) -> void:
 	var hh := _t.rider_h / 512.0
 	var c := Vector2(0, -hh + 3.0)  # around the helmet: a dazed rider is at the screen's top edge
 	var fade := 1.0
@@ -339,7 +489,7 @@ func _draw_daze() -> void:
 		var a := _tick * 0.25 + TAU * i / 3.0
 		var p := c + Vector2(cos(a) * 9.0, sin(a) * 2.5)
 		var front := sin(a) > 0.0
-		var col := Color(1, 0.92, 0.3, fade * (1.0 if front else 0.6))
+		var col := Color(star.r, star.g, star.b, fade * (1.0 if front else 0.6))
 		var s := 2.5 if front else 1.5
 		_marks.draw_line(p - Vector2(s, 0), p + Vector2(s, 0), Color(0.3, 0.2, 0, fade), 3.0)
 		_marks.draw_line(p - Vector2(0, s), p + Vector2(0, s), Color(0.3, 0.2, 0, fade), 3.0)

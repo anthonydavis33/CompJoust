@@ -13,7 +13,7 @@ extends RefCounted
 ##  7. timing benchmark (informational)
 
 const GOLDEN_DIR := "res://tests/golden"
-const SCENARIOS := ["botbot_a", "botbot_b", "random_c", "idle", "ceiling_dash"]
+const SCENARIOS := ["botbot_a", "botbot_b", "random_c", "idle", "ceiling_dash", "arsenal_a", "arsenal_b"]
 
 var report: PackedStringArray = []
 var failures := 0
@@ -30,6 +30,7 @@ func run_all(record := false) -> bool:
 	_check_joust_rules()
 	_check_ceiling_camping()
 	_check_hand_grab()
+	_check_arsenal()
 	_check_repeatability()
 	_check_rollback()
 	_check_netplay()
@@ -63,6 +64,16 @@ static func generate(scenario: String) -> Replay:
 		"ceiling_dash":
 			match_seed = 55
 			srcs = [TestInputSources.PatternSource.new(4, 1, 0, 1), TestInputSources.PatternSource.new(9, -1, 45, -1)]
+		"arsenal_a":  # sim v8 kits: axe + shrink vs sword + shield
+			match_seed = 66
+			t.kit_p1 = SimStep.kit(SimStep.WEAPON_AXE, SimStep.ABILITY_SHRINK)
+			t.kit_p2 = SimStep.kit(SimStep.WEAPON_SWORD, SimStep.ABILITY_SHIELD)
+			srcs = [BotInputSource.new(707, 2), BotInputSource.new(808, 1)]
+		"arsenal_b":  # lance + blink vs axe + shield, random inputs on top of pickups
+			match_seed = 77
+			t.kit_p1 = SimStep.kit(SimStep.WEAPON_LANCE, SimStep.ABILITY_BLINK)
+			t.kit_p2 = SimStep.kit(SimStep.WEAPON_SWORD, SimStep.ABILITY_SHRINK)
+			srcs = [BotInputSource.new(909, 2), TestInputSources.RandomSource.new(111, 25)]
 		_:
 			push_error("unknown scenario " + scenario)
 			return null
@@ -274,11 +285,140 @@ func _check_joust_rules() -> void:
 		_pass("joust rules: height face-to-face, lance-level back hits beat height, ceiling daze loses")
 
 
+## Two riders face to face in mid-air, a to the left of b; b `dy_px` lower than a (negative: higher).
+static func _duel(t: SimTunables, gap_px: int, dy_px: int) -> MatchState:
+	var s := SimStep.new_match(t, 1)
+	var a := s.riders[0]
+	var b := s.riders[1]
+	for r in [a, b]:
+		r.vx = 0
+		r.vy = 0
+		r.invuln = 0
+		r.grounded = 0
+		r.weapon = SimStep.WEAPON_LANCE
+	a.x = 200 * SimConst.SUB
+	b.x = a.x + gap_px * SimConst.SUB
+	a.y = 140 * SimConst.SUB
+	b.y = a.y + dy_px * SimConst.SUB
+	a.facing = 1
+	b.facing = -1
+	return s
+
+
+## Sim v8: angled dash, axe arc, sword parry, shield, temporary shield, blink, shrink, pickups.
+func _check_arsenal() -> void:
+	var t := SimTunables.new()
+	var SUB := SimConst.SUB
+	var bad := PackedStringArray()
+	# Angled dash: down-forward moves as far down as forward.
+	var s := _duel(t, 200, 0)
+	var a := s.riders[0]
+	var x0 := a.x
+	var y0 := a.y
+	SimStep.step(s, t, SimInput.dash(0, 1), SimInput.NONE)
+	if not (a.x - x0 > 0 and a.y - y0 > 0 and (a.x - x0) == (a.y - y0)):
+		bad.append("down dash moved %d,%d" % [a.x - x0, a.y - y0])
+	# Axe: the swing hits a rider in front even when they are higher.
+	s = _duel(t, 40, -16)
+	s.riders[0].weapon = SimStep.WEAPON_AXE
+	SimStep.step(s, t, SimInput.dash(1), SimInput.NONE)
+	if s.riders[1].lives != t.lives:
+		bad.append("axe hit during its wind-up")
+	for i in t.axe_windup:
+		s.riders[1].x = s.riders[0].x + 40 * SUB  # hold the target in front while it winds up
+		s.riders[1].y = s.riders[0].y - 16 * SUB
+		s.riders[1].vx = 0
+		s.riders[1].vy = 0
+		SimStep.step(s, t, SimInput.NONE, SimInput.NONE)
+	if s.riders[1].lives != t.lives - 1 or s.riders[0].lives != t.lives:
+		bad.append("axe swing: lives %d/%d" % [s.riders[0].lives, s.riders[1].lives])
+	# ... but not behind it.
+	s = _duel(t, 40, 0)
+	s.riders[0].weapon = SimStep.WEAPON_AXE
+	s.riders[0].facing = -1
+	s.riders[0].atk = 5
+	SimStep._collide(s, t)
+	if s.riders[1].lives != t.lives:
+		bad.append("axe hit behind itself")
+	# Sword parry: a higher lance hits a sword rider who has just dashed at it: parried.
+	s = _duel(t, 20, 10)
+	var sw := s.riders[1]
+	sw.weapon = SimStep.WEAPON_SWORD
+	sw.atk = 5
+	SimStep._collide(s, t)
+	if sw.lives != t.lives or s.riders[0].stun <= 0 or sw.ev_parry < 0:
+		bad.append("parry: sword lives %d, attacker stun %d" % [sw.lives, s.riders[0].stun])
+	# No parry from behind (sword facing away).
+	s = _duel(t, 20, 10)
+	s.riders[1].weapon = SimStep.WEAPON_SWORD
+	s.riders[1].atk = 5
+	s.riders[1].facing = 1
+	SimStep._collide(s, t)
+	if s.riders[1].lives == t.lives:
+		bad.append("parried a hit from behind")
+	# A staggered rider loses even from above.
+	s = _duel(t, 20, 10)
+	s.riders[0].stun = 10
+	SimStep._collide(s, t)
+	if s.riders[0].lives != t.lives - 1:
+		bad.append("staggered rider didn't lose")
+	# Shield ability blocks the hit; the temporary shield takes it instead of the armor.
+	s = _duel(t, 200, 10)
+	s.riders[1].ability = SimStep.ABILITY_SHIELD
+	SimStep.step(s, t, SimInput.NONE, SimInput.ABILITY)
+	s.riders[0].x = s.riders[1].x - 20 * SUB
+	s.riders[0].y = s.riders[1].y - 10 * SUB
+	SimStep._collide(s, t)
+	if s.riders[1].lives != t.lives or s.riders[1].ev_block < 0 or s.riders[1].ab_ticks != 0:
+		bad.append("shield didn't block")
+	s = _duel(t, 20, 10)
+	s.riders[1].ward = 100
+	SimStep._collide(s, t)
+	if s.riders[1].lives != t.lives or s.riders[1].ward != 0 or s.riders[1].invuln == 0:
+		bad.append("ward didn't absorb")
+	# Blink: the dash's distance the way you face.
+	s = _duel(t, 200, 0)
+	x0 = s.riders[0].x
+	SimStep.step(s, t, SimInput.ABILITY, SimInput.NONE)
+	if s.riders[0].x - x0 - s.riders[0].vx != t.blink_dist or s.riders[0].ab_cd <= 0:
+		bad.append("blink moved %d" % (s.riders[0].x - x0))
+	# Shrink: a pass 28 px apart vertically misses while shrunk, hits at full size.
+	for shrink in [false, true]:
+		s = _duel(t, 20, 28)
+		if shrink:
+			s.riders[1].ability = SimStep.ABILITY_SHRINK
+			s.riders[1].ab_ticks = 50
+		SimStep._collide(s, t)
+		var hit := s.riders[1].lives < t.lives
+		if hit == shrink:
+			bad.append("shrink=%s hit=%s" % [shrink, hit])
+	# Pickups appear at item_first and work on touch.
+	s = SimStep.new_match(t, 3)
+	for i in t.item_first + 1:
+		SimStep.step(s, t, SimInput.NONE, SimInput.NONE)
+	if s.item_kind == SimStep.ITEM_NONE:
+		bad.append("no pickup at item_first")
+	else:
+		var kind := s.item_kind
+		var r := s.riders[0]
+		r.x = s.item_x
+		r.y = s.item_y
+		r.vy = 0
+		SimStep.step(s, t, SimInput.NONE, SimInput.NONE)
+		if s.item_kind != SimStep.ITEM_NONE or r.ev_pickup < 0 or (kind == SimStep.ITEM_SPEED and r.speed == 0) \
+				or (kind == SimStep.ITEM_WARD and r.ward == 0):
+			bad.append("pickup kind %d not taken" % kind)
+	if bad.is_empty():
+		_pass("arsenal: angled dash, axe arc (front only), sword parry (front only), stagger, shield, temporary shield, blink, shrink, pickups")
+	else:
+		_fail("arsenal: " + "; ".join(bad))
+
+
 func _check_snapshot_roundtrip() -> void:
 	var t := SimTunables.new()
 	var s := SimStep.new_match(t, 99)
 	for i in 300:
-		SimStep.step(s, t, (i * 7) % 16, (i * 11) % 16)
+		SimStep.step(s, t, (i * 7) % 128, (i * 11) % 128)
 	var a := s.to_array()
 	var b := MatchState.from_array(a)
 	var c := s.copy()
@@ -301,7 +441,7 @@ func _check_repeatability() -> void:
 func _check_rollback() -> void:
 	var r := generate("botbot_a")
 	var t := r.make_tunables()
-	var n := r.inputs.size()
+	var n := r.ticks()
 	var straight := PackedInt64Array()
 	var s := SimStep.new_match(t, r.match_seed)
 	for i in n:

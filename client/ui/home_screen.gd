@@ -37,6 +37,9 @@ var _acc := 0.0
 var _mode_buttons := {}
 var _level_row: HBoxContainer
 var _level_buttons := {}
+var _weapon_buttons: Array[Button] = []
+var _ability_buttons: Array[Button] = []
+var _kit_note: Label
 
 
 func _ready() -> void:
@@ -127,7 +130,7 @@ func _build_home() -> void:
 	var h := content.size.y
 	# The stage: a soft spotlight and your rider, hovering.
 	_hero = Node2D.new()
-	_hero.position = Vector2(220, h * 0.50)
+	_hero.position = Vector2(262, h * 0.50)
 	_hero.draw.connect(_draw_stage)
 	content.add_child(_hero)
 	_view = RiderView.new()
@@ -145,16 +148,18 @@ func _build_home() -> void:
 	caption.add_theme_font_size_override("font_size", 12)
 	caption.add_theme_color_override("font_color", UiStyle.MUTED)
 	caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	caption.position = Vector2(80, h - 44)
+	caption.position = Vector2(142, h - 44)
 	caption.size = Vector2(280, 16)
 	content.add_child(caption)
 	var look := Button.new()
 	look.text = "Change look"
 	look.add_theme_font_size_override("font_size", 11)
-	look.position = Vector2(175, h - 26)
+	look.position = Vector2(237, h - 26)
 	look.size = Vector2(90, 20)
 	look.pressed.connect(func() -> void: select_tab("profile"))
 	content.add_child(look)
+
+	_build_kit_picker(h)
 
 	# The mode picker and PLAY.
 	var col := VBoxContainer.new()
@@ -204,6 +209,62 @@ func _build_home() -> void:
 	play.pressed.connect(func() -> void: play_pressed.emit(mode))
 	col.add_child(play)
 	_refresh_modes()
+
+
+# ---------------------------------------------------------------- kit (weapon + ability)
+
+## Left column: pick your weapon and ability. They change how you play (sim rules), so
+## they're on the Home tab, next to PLAY, not in the cosmetics.
+func _build_kit_picker(h: float) -> void:
+	Kit.ensure_loaded()
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 3)
+	col.position = Vector2(8, 8)
+	col.size = Vector2(124, h - 12)
+	content.add_child(col)
+	_weapon_buttons.clear()
+	_ability_buttons.clear()
+	for group in [["WEAPON", Kit.WEAPONS, Hud.WEAPON_ICONS, _weapon_buttons],
+			["ABILITY", Kit.ABILITIES, Hud.ABILITY_ICONS, _ability_buttons]]:
+		var head := Label.new()
+		head.text = group[0]
+		head.add_theme_font_size_override("font_size", 11)
+		head.add_theme_color_override("font_color", UiStyle.MUTED)
+		col.add_child(head)
+		for i in 3:
+			var b := Button.new()
+			b.text = group[1][i][0]
+			b.icon = RiderView.icon(group[2][i])
+			b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+			b.custom_minimum_size = Vector2(0, 26)
+			b.add_theme_font_size_override("font_size", 11)
+			b.focus_mode = Control.FOCUS_NONE
+			var is_weapon: bool = group[0] == "WEAPON"
+			b.pressed.connect(func() -> void:
+				if is_weapon:
+					Kit.save(i, Kit.ability)
+				else:
+					Kit.save(Kit.weapon, i)
+				Sfx.play("click")
+				_refresh_kit())
+			col.add_child(b)
+			(group[3] as Array).append(b)
+	_kit_note = Label.new()
+	_kit_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_kit_note.custom_minimum_size = Vector2(124, 0)
+	_kit_note.add_theme_font_size_override("font_size", 9)
+	_kit_note.add_theme_color_override("font_color", UiStyle.MUTED)
+	col.add_child(_kit_note)
+	_refresh_kit()
+
+
+func _refresh_kit() -> void:
+	for i in 3:
+		UiStyle.chip(_weapon_buttons[i], i == Kit.weapon)
+		UiStyle.chip(_ability_buttons[i], i == Kit.ability)
+	_kit_note.text = "%s\n%s" % [Kit.WEAPONS[Kit.weapon][1], Kit.ABILITIES[Kit.ability][1]]
+	_r.weapon = Kit.weapon
+	_r.ability = Kit.ability
 
 
 func _set_mode(id: String) -> void:

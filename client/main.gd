@@ -464,7 +464,7 @@ func _join(host: String, port: int) -> void:
 	net.join(host, port, {
 		"protocol": NetProtocol.PROTOCOL, "sim_version": SimConst.SIM_VERSION,
 		"name": Profile.player_name, "loadout": Cosmetics.resolved_loadout(0),
-		"arena": Cosmetics.arena.duplicate(),
+		"arena": Cosmetics.arena.duplicate(), "kit": Kit.mine(),
 	})
 
 

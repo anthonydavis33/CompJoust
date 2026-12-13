@@ -137,9 +137,8 @@ func _exit_tree() -> void:
 
 func setup(p_mode: String, p_tunables: SimTunables, p_playback: Replay = null, p_bot_level: int = 1) -> void:
 	mode = p_mode
-	tunables = p_tunables
+	tunables = p_tunables.copy()  # our own copy: the kits are set per match (start_match)
 	if mode == "tutorial":  # no time pressure while learning: the ground never sinks
-		tunables = p_tunables.copy()
 		tunables.normal_ticks = 36000
 		tunables.sudden_death_tick = 36000
 		tunables.hard_cap_tick = 54000
@@ -200,6 +199,7 @@ func start_match() -> void:
 		match_seed = int(net_info.get("seed", 0))
 	else:
 		match_seed = randi() & 0x7FFFFFFF
+		_pick_kits()
 	if mode == "online":
 		session = RollbackSession.new(tunables, match_seed, int(net_info.get("player", 0)), input_delay)
 		net.session = session
@@ -221,6 +221,26 @@ func start_match() -> void:
 	_end_panel.visible = false
 	if debug_menu.is_node_ready():
 		debug_menu.refresh_values()
+
+
+## Offline: you play your kit; a bot gets a random one each match (both random in bot vs
+## bot). Local 2P: both play the saved kit unless --kit2 is given. The tutorial dummy has the lance.
+func _pick_kits() -> void:
+	match mode:
+		"bot":
+			tunables.kit_p1 = Kit.mine()
+			tunables.kit_p2 = Kit.for_bot()
+		"botbot":
+			var k1 := Kit._flag("--kit=")
+			tunables.kit_p1 = k1 if k1 >= 0 else SimStep.kit(randi() % 3, randi() % 3)
+			tunables.kit_p2 = Kit.for_bot()
+		"local2p":
+			tunables.kit_p1 = Kit.mine()
+			var k2 := Kit._flag("--kit2=")
+			tunables.kit_p2 = k2 if k2 >= 0 else Kit.mine()
+		"tutorial":
+			tunables.kit_p1 = Kit.mine()
+			tunables.kit_p2 = 0
 
 
 ## Bots wear random gear and play in a random arena, new for every match (user rule). The player's own loadouts are
@@ -300,7 +320,7 @@ func _tick() -> void:
 		return
 	if state.result != MatchState.RESULT_NONE:
 		return
-	if mode == "replay" and state.tick >= playback.inputs.size():
+	if mode == "replay" and state.tick >= playback.ticks():
 		_on_end()
 		return
 	var i0 := sources[0].poll(state, tunables, 0)
@@ -558,6 +578,20 @@ func _play_events() -> void:
 			Sfx.play("grab")
 		if r.ev_respawn == last:
 			Sfx.play("respawn")
+		if r.ev_dash == last and r.weapon == SimStep.WEAPON_AXE:
+			Sfx.play("swing")
+		if r.ev_parry == last:
+			Sfx.play("parry")
+		if r.ev_block == last:
+			Sfx.play("block")
+		if r.ev_ward == last:
+			Sfx.play("ward")
+		if r.ev_pickup == last:
+			Sfx.play("pickup")
+		if r.ev_ability == last:
+			Sfx.play(["blink", "shrink", "shield"][r.ability])
+	if state.ev_item == last:
+		Sfx.play("item")
 	if state.ev_bounce == last:
 		Sfx.play("bounce")
 	_buzz_events(last)
@@ -584,6 +618,8 @@ func _buzz_events(last: int) -> void:
 			Sfx.buzz(70 if mine else 35, 1.0 if mine else 0.5)
 		if mine and (r.ev_lava == last or r.ev_grab == last):
 			Sfx.buzz(110, 1.0)
+		if mine and (r.ev_parry == last or r.ev_block == last or r.ev_ward == last):
+			Sfx.buzz(40, 0.7)
 	if state.ev_bounce == last:
 		Sfx.buzz(20, 0.4)
 
@@ -742,6 +778,28 @@ func _build_end_panel() -> void:
 
 
 # ---------------------------------------------------------------- input & UI
+
+## The on-screen ability button (touch player only): centre and radius, logical px.
+const ABILITY_BTN := Vector2(320, 316)
+const ABILITY_BTN_R := 24.0
+
+
+## Which player the touch controls drive (the ability button shows their ability).
+func touch_player() -> int:
+	return local_player() if mode == "online" else 0
+
+
+func shows_ability_button() -> bool:
+	return tunables.abilities_on != 0 and mode in ["bot", "local2p", "online", "tutorial"] \
+		and not in_intro() and not _ended and not (tutorial != null and not tutorial.ability_unlocked())
+
+
+## A touch on the ability button: use the ability (and don't flap).
+func ability_button_hit(pos: Vector2, p: int) -> bool:
+	if p != 0 or not shows_ability_button() or _end_panel.visible or _pause_panel.visible:
+		return false
+	return pos.distance_to(ABILITY_BTN) <= ABILITY_BTN_R + 6.0
+
 
 ## True if a touch at `pos` (logical coords) lands on UI and must not flap.
 func ui_blocks(pos: Vector2) -> bool:

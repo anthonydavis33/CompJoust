@@ -24,6 +24,9 @@ func _draw() -> void:
 
 	for p in 2:
 		_draw_lives(font, p, s.riders[p].lives, t.lives)
+		_draw_kit(font, p, s.riders[p], t)
+	if game.shows_ability_button():
+		_draw_ability_button(font, s.riders[game.touch_player()], t)
 
 	var banner := ""
 	var bcol := Color(1, 0.85, 0.3)
@@ -77,6 +80,69 @@ func _draw_lives(font: Font, p: int, lives: int, max_lives: int) -> void:
 		if intact:
 			draw_rect(r, col if k == max_lives - 1 else Color(0.82, 0.85, 0.92))
 		draw_rect(r, col, false, 1.0)
+
+
+# ---------------------------------------------------------------- arsenal (sim v8)
+
+const WEAPON_ICONS := ["lance", "axe", "sword"]
+const ABILITY_ICONS := ["blink", "shrink", "shield"]
+
+
+static func ability_cd(r: RiderState, t: SimTunables) -> int:
+	return [t.blink_cd, t.shrink_cd, t.shield_cd][r.ability]
+
+
+## Under each player's pips: weapon, ability (with its cooldown), and any pickup running.
+## Both players' are shown: what the opponent can do is part of reading the fight.
+func _draw_kit(font: Font, p: int, r: RiderState, t: SimTunables) -> void:
+	var right := p == 1
+	var y := 20.0
+	var icons: Array = [[WEAPON_ICONS[r.weapon], -1.0]]
+	if t.abilities_on != 0:
+		var cd := ability_cd(r, t)
+		icons.append([ABILITY_ICONS[r.ability], 1.0 - r.ab_cd / float(maxi(1, cd)) if r.ab_cd > 0 else 1.0])
+	if r.ward > 0:
+		icons.append(["ward", r.ward / float(maxi(1, t.ward_ticks))])
+	if r.speed > 0:
+		icons.append(["speed", r.speed / float(maxi(1, t.speed_ticks))])
+	for i in icons.size():
+		var x := (624.0 - i * 18.0) if right else (8.0 + i * 18.0)
+		var c := Vector2(x + 8, y + 8)
+		var tex := RiderView.icon(icons[i][0])
+		var k: float = icons[i][1]
+		draw_circle(c, 9.0, Color(0, 0, 0, 0.45))
+		if tex != null:
+			draw_texture_rect(tex, Rect2(x - 1, y - 1, 18, 18), false, Color(1, 1, 1, 1.0 if k >= 1.0 or k < 0.0 else 0.45))
+		if k >= 0.0 and k < 1.0:
+			draw_arc(c, 9.0, -PI / 2.0, -PI / 2.0 + TAU * k, 16, Color(1, 1, 1, 0.9), 1.5)
+
+
+## The on-screen ability button for the touch player: its icon, a dark sweep while it
+## recharges (with seconds left), a coloured ring while it's running, a gold rim when ready.
+func _draw_ability_button(font: Font, r: RiderState, t: SimTunables) -> void:
+	var c := Game.ABILITY_BTN
+	var rad := Game.ABILITY_BTN_R
+	var ready := r.ab_cd == 0 and r.stun == 0 and r.lives > 0
+	draw_circle(c, rad, Color(0.06, 0.07, 0.14, 0.72))
+	var tex := RiderView.icon(ABILITY_ICONS[r.ability])
+	if tex != null:
+		draw_texture_rect(tex, Rect2(c - Vector2(18, 18), Vector2(36, 36)), false, Color(1, 1, 1, 1.0 if ready else 0.4))
+	if r.ab_cd > 0:
+		var k := r.ab_cd / float(maxi(1, ability_cd(r, t)))
+		var pts := PackedVector2Array([c])
+		for i in 25:
+			pts.append(c + Vector2.from_angle(-PI / 2.0 + TAU * k * i / 24.0) * rad)
+		if k > 0.02:
+			draw_colored_polygon(pts, Color(0, 0, 0, 0.45))
+		var secs := "%d" % ceili(r.ab_cd / 60.0)
+		draw_string_outline(font, c + Vector2(-12, 6), secs, HORIZONTAL_ALIGNMENT_CENTER, 24, 16, 4, Color(0, 0, 0))
+		draw_string(font, c + Vector2(-12, 6), secs, HORIZONTAL_ALIGNMENT_CENTER, 24, 16, Color(1, 1, 1))
+	if r.ab_ticks > 0:
+		var dur := t.shrink_ticks if r.ability == SimStep.ABILITY_SHRINK else t.shield_ticks
+		draw_arc(c, rad + 2.0, -PI / 2.0, -PI / 2.0 + TAU * r.ab_ticks / float(maxi(1, dur)), 32,
+			FxView.ABILITY_COL[r.ability], 3.0)
+	var pulse := 0.6 + 0.4 * sin(Time.get_ticks_msec() / 180.0)
+	draw_arc(c, rad, 0, TAU, 32, Color(UiStyle.GOLD, pulse) if ready else Color(1, 1, 1, 0.3), 2.0)
 
 
 # ---------------------------------------------------------------- match-end sequence

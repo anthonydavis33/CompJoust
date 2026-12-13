@@ -8,7 +8,11 @@
 #   .\tools\net_test.ps1 -KillAfterSec 12      # kill client 2 mid-match: client 1 must still
 #                                              # finish on the server's hash (the leaver plays on as no inputs)
 #   .\tools\net_test.ps1 -Rematches 1        # both clients ask for a rematch after each match
+# The two clients play different kits (weapon,ability): -Kit1 "1,2" -Kit2 "2,0" by default
+# (axe + shield vs sword + blink), so the kits' trip through the server is tested too.
 param(
+    [string]$Kit1 = "1,2",
+    [string]$Kit2 = "2,0",
     [int]$KillAfterSec = 0,
     [int]$Rematches = 0,
     [string]$NetSim = "50,15,5",
@@ -30,7 +34,8 @@ $srv = Start-Process $godot -ArgumentList ($common + @("--", "--server", "--port
 Start-Sleep -Seconds 2
 $clients = @()
 foreach ($i in 1, 2) {
-    $clients += Start-Process $godot -ArgumentList ($common + @("--", "--online=127.0.0.1:$Port", "--bot", "--netsim=$NetSim", "--delay=$Delay", "--rematches=$Rematches")) `
+    $kit = if ($i -eq 1) { $Kit1 } else { $Kit2 }
+    $clients += Start-Process $godot -ArgumentList ($common + @("--", "--online=127.0.0.1:$Port", "--bot", "--netsim=$NetSim", "--delay=$Delay", "--rematches=$Rematches", "--kit=$kit")) `
         -RedirectStandardOutput "$out\client$i.log" -RedirectStandardError "$out\client$i.err.log" -PassThru -NoNewWindow
     Start-Sleep -Milliseconds 300
 }

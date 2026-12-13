@@ -106,10 +106,14 @@ func _on_hello(peer: ENetPacketPeer, hello: Dictionary) -> void:
 
 func _start_match(a: ENetPacketPeer, b: ENetPacketPeer) -> void:
 	var seed := randi() & 0x7FFFFFFF
-	var m := ServerMatch.new(tunables, seed, _next_id)
-	_next_id += 1
 	var peers := [a, b]
 	var hellos: Array = [_info[a]["hello"], _info[b]["hello"]]
+	# Each player's kit (weapon + ability) is part of this match's config.
+	var mt := tunables.copy()
+	mt.kit_p1 = clampi(int(hellos[0].get("kit", 0)), 0, 10)
+	mt.kit_p2 = clampi(int(hellos[1].get("kit", 0)), 0, 10)
+	var m := ServerMatch.new(mt, seed, _next_id)
+	_next_id += 1
 	var names: Array = [Profile.sanitize(str(hellos[0].get("name", ""))), Profile.sanitize(str(hellos[1].get("name", "")))]
 	var now := Time.get_ticks_msec()
 	for p in 2:
@@ -117,7 +121,7 @@ func _start_match(a: ENetPacketPeer, b: ENetPacketPeer) -> void:
 		_info[peers[p]]["player"] = p
 		_info[peers[p]]["last_ms"] = now  # a waiting player sends nothing; start the silence clock here
 		_send(peers[p], NetProtocol.control(NetProtocol.START, {
-			"player": p, "seed": seed, "tunables": tunables.to_sim_dict(), "match_id": m.match_id,
+			"player": p, "seed": seed, "tunables": mt.to_sim_dict(), "match_id": m.match_id,
 			"opponent_loadout": hellos[1 - p].get("loadout", {}), "arena": hellos[0].get("arena", {}),
 			"opponent_name": names[1 - p],
 		}))

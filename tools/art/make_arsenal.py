@@ -1,0 +1,228 @@
+"""Pixel art for the arsenal (sim v8), drawn in code: no generation credits.
+
+Writes into art/arsenal/:
+  axe.png, sword.png   held weapons, pointing right like the lance sprites, at the rider
+                       layers' scale (2 art px per game px). arsenal.json gives each one's
+                       grip pixel (where the rider's hand holds it; the swing pivots there).
+  icon_<name>.png      20x20 icons at game scale: weapons (lance, axe, sword), abilities
+                       (blink, shrink, shield) and pickups (speed, ward).
+
+Style matches the lance cosmetics: 1 px black outline, three-tone shading, no anti-aliasing.
+Run:  python tools/art/make_arsenal.py
+"""
+import json
+import os
+
+from PIL import Image, ImageDraw
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+OUT = os.path.join(ROOT, "art", "arsenal")
+
+BLACK = (0, 0, 0, 255)
+WOOD = [(193, 119, 63, 255), (152, 85, 33, 255), (117, 51, 28, 255)]
+LEATHER = [(120, 72, 52, 255), (88, 50, 38, 255), (60, 34, 28, 255)]
+STEEL = [(236, 240, 248, 255), (186, 192, 206, 255), (132, 138, 156, 255), (92, 96, 112, 255)]
+GOLD = [(255, 226, 120, 255), (232, 176, 52, 255), (168, 110, 30, 255)]
+
+
+def outline(im):
+    """1 px black outline around every opaque pixel (8-neighbour), growing the canvas by 1."""
+    w, h = im.size
+    out = Image.new("RGBA", (w + 2, h + 2), (0, 0, 0, 0))
+    out.paste(im, (1, 1))
+    src = out.copy()
+    px = src.load()
+    op = out.load()
+    for y in range(h + 2):
+        for x in range(w + 2):
+            if px[x, y][3] > 0:
+                continue
+            for dx in (-1, 0, 1):
+                for dy in (-1, 0, 1):
+                    xx, yy = x + dx, y + dy
+                    if 0 <= xx < w + 2 and 0 <= yy < h + 2 and px[xx, yy][3] > 0:
+                        op[x, y] = BLACK
+                        break
+                else:
+                    continue
+                break
+    return out
+
+
+def shaft(d, x0, x1, yc, cols):
+    """A 3 px horizontal shaft: light top, mid, dark bottom."""
+    d.line([(x0, yc - 1), (x1, yc - 1)], fill=cols[0])
+    d.line([(x0, yc), (x1, yc)], fill=cols[1])
+    d.line([(x0, yc + 1), (x1, yc + 1)], fill=cols[2])
+
+
+def make_axe():
+    """Shaft along +x; the blade hangs on the +y side, so when the rider holds the axe up and
+    swings it forward (clockwise on screen), the cutting edge leads."""
+    w, h = 48, 31
+    im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    yc = 6
+    shaft(d, 0, 45, yc, WOOD)
+    shaft(d, 4, 11, yc, LEATHER)  # grip wrap
+    for x in (5, 8):
+        d.point((x, yc - 1), fill=LEATHER[2])
+    # Concave cheeks flaring to a wide, curved edge: the classic bearded axe.
+    blade = [(35, 8), (42, 8), (42, 14), (44, 19), (47, 23), (47, 26), (44, 29), (38, 30), (32, 29),
+             (28, 27), (28, 25), (32, 21), (35, 15)]
+    d.polygon(blade, fill=STEEL[1])
+    d.polygon([(36, 9), (41, 9), (41, 14), (38, 17), (36, 14)], fill=STEEL[2])  # cheek shade
+    d.polygon([(28, 26), (32, 28), (38, 29), (44, 28), (47, 25), (47, 26), (44, 30), (38, 30), (32, 30), (28, 27)],
+              fill=STEEL[0])  # bright cutting edge
+    d.rectangle([34, 2, 42, 10], fill=STEEL[2])  # socket over the shaft
+    d.line([(34, 3), (43, 3)], fill=STEEL[1])
+    d.polygon([(37, 2), (39, 0), (40, 2)], fill=STEEL[3])  # small top spike
+    return outline(im), [7, yc + 1]
+
+
+def make_sword():
+    w, h = 48, 11
+    im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    yc = 5
+    d.rectangle([0, yc - 2, 2, yc + 2], fill=GOLD[1])  # pommel
+    d.point((1, yc - 1), fill=GOLD[0])
+    shaft(d, 3, 9, yc, LEATHER)  # grip
+    d.rectangle([10, 0, 12, h - 1], fill=GOLD[1])  # crossguard
+    d.line([(10, 0), (10, h - 1)], fill=GOLD[0])
+    d.line([(12, 0), (12, h - 1)], fill=GOLD[2])
+    # Blade: 4 px, a fuller down the middle, tapering to a point.
+    d.polygon([(13, yc - 2), (42, yc - 2), (47, yc), (42, yc + 2), (13, yc + 2)], fill=STEEL[1])
+    d.line([(13, yc - 2), (42, yc - 2)], fill=STEEL[0])
+    d.line([(13, yc + 2), (42, yc + 2)], fill=STEEL[2])
+    d.line([(14, yc), (38, yc)], fill=STEEL[2])  # fuller
+    d.line([(43, yc - 1), (46, yc)], fill=STEEL[0])
+    return outline(im), [7, yc + 1]
+
+
+# ---------------------------------------------------------------- icons (20x20, game scale)
+
+def icon_canvas():
+    im = Image.new("RGBA", (18, 18), (0, 0, 0, 0))
+    return im, ImageDraw.Draw(im)
+
+
+def diag(d, x0, y0, n, col, width=1):
+    """A 45-degree line from (x0, y0) going up-right for n px."""
+    for i in range(n):
+        for k in range(width):
+            d.point((x0 + i + k, y0 - i), fill=col)
+
+
+def icon_lance():
+    im, d = icon_canvas()
+    diag(d, 1, 16, 15, WOOD[1], 2)
+    diag(d, 1, 16, 15, WOOD[0])
+    d.polygon([(13, 2), (17, 0), (15, 4)], fill=STEEL[1])
+    d.rectangle([1, 14, 3, 16], fill=WOOD[2])
+    return outline(im)
+
+
+def icon_axe():
+    im, d = icon_canvas()
+    diag(d, 1, 16, 13, WOOD[1], 2)
+    d.polygon([(8, 4), (13, 0), (17, 3), (17, 7), (14, 10), (11, 8)], fill=STEEL[1])
+    d.polygon([(13, 1), (16, 3), (16, 6)], fill=STEEL[0])
+    return outline(im)
+
+
+def icon_sword():
+    im, d = icon_canvas()
+    diag(d, 5, 12, 12, STEEL[1], 2)
+    diag(d, 5, 12, 12, STEEL[0])
+    d.line([(2, 10), (7, 15)], fill=GOLD[1])  # crossguard
+    d.line([(2, 15), (4, 13)], fill=LEATHER[0])
+    d.point((1, 16), fill=GOLD[0])
+    return outline(im)
+
+
+def icon_blink():
+    im, d = icon_canvas()
+    vio = [(214, 170, 255, 255), (156, 92, 232, 255), (96, 46, 160, 255)]
+    for i, x in enumerate((1, 5, 9)):
+        r = 1 + i // 2
+        d.ellipse([x, 9 - r, x + r * 2, 9 + r], fill=vio[2 - i if i < 3 else 0])
+    d.polygon([(11, 3), (17, 9), (11, 15)], fill=vio[0])
+    d.polygon([(12, 6), (15, 9), (12, 12)], fill=(255, 255, 255, 255))
+    return outline(im)
+
+
+def icon_shrink():
+    im, d = icon_canvas()
+    grn = [(170, 255, 170, 255), (80, 200, 110, 255), (40, 120, 70, 255)]
+    d.rectangle([6, 6, 11, 11], fill=grn[1])
+    d.rectangle([6, 6, 11, 7], fill=grn[0])
+    for (x, y, dx, dy) in ((0, 0, 1, 1), (17, 0, -1, 1), (0, 17, 1, -1), (17, 17, -1, -1)):
+        for i in range(4):
+            d.point((x + dx * i, y + dy * i), fill=(255, 255, 255, 255))
+        d.point((x + dx * 3, y + dy * 2), fill=(255, 255, 255, 255))
+        d.point((x + dx * 2, y + dy * 3), fill=(255, 255, 255, 255))
+    return outline(im)
+
+
+def shield_shape(d, cols, x0=2, y0=1):
+    pts = [(x0, y0), (x0 + 13, y0), (x0 + 13, y0 + 8), (x0 + 10, y0 + 13), (x0 + 6, y0 + 15),
+           (x0 + 3, y0 + 13), (x0, y0 + 8)]
+    d.polygon(pts, fill=cols[1])
+    d.polygon([(x0 + 1, y0 + 1), (x0 + 6, y0 + 1), (x0 + 6, y0 + 14), (x0 + 3, y0 + 12), (x0 + 1, y0 + 8)], fill=cols[0])
+    d.line([(x0, y0), (x0 + 13, y0)], fill=cols[2])
+
+
+def icon_shield():
+    im, d = icon_canvas()
+    shield_shape(d, [(150, 205, 255, 255), (70, 140, 230, 255), (220, 230, 245, 255)])
+    d.line([(9, 4), (9, 12)], fill=(220, 230, 245, 255))
+    return outline(im)
+
+
+def icon_ward():
+    im, d = icon_canvas()
+    shield_shape(d, GOLD)
+    d.rectangle([7, 4, 10, 12], fill=(255, 255, 255, 255))  # a plus: an extra life
+    d.rectangle([5, 6, 12, 9], fill=(255, 255, 255, 255))
+    return outline(im)
+
+
+def icon_speed():
+    im, d = icon_canvas()
+    bolt = [(10, 0), (3, 10), (8, 10), (6, 17), (14, 6), (9, 6), (12, 0)]
+    d.polygon(bolt, fill=(255, 220, 60, 255))
+    d.polygon([(10, 1), (5, 9), (7, 9)], fill=(255, 250, 200, 255))
+    return outline(im)
+
+
+def main():
+    os.makedirs(OUT, exist_ok=True)
+    meta = {}
+    for name, fn in (("axe", make_axe), ("sword", make_sword)):
+        im, grip = fn()
+        im.save(os.path.join(OUT, name + ".png"))
+        meta[name] = {"grip": grip, "size": list(im.size)}
+    for name, fn in (("lance", icon_lance), ("axe", icon_axe), ("sword", icon_sword),
+                     ("blink", icon_blink), ("shrink", icon_shrink), ("shield", icon_shield),
+                     ("ward", icon_ward), ("speed", icon_speed)):
+        fn().save(os.path.join(OUT, "icon_%s.png" % name))
+    with open(os.path.join(OUT, "arsenal.json"), "w") as f:
+        json.dump(meta, f, indent=2)
+    # Contact sheet for review (not used by the game).
+    sheet = Image.new("RGBA", (420, 150), (30, 34, 60, 255))
+    x = 4
+    for name in ("axe", "sword"):
+        im = Image.open(os.path.join(OUT, name + ".png"))
+        sheet.paste(im.resize((im.width * 3, im.height * 3), Image.NEAREST), (x, 4), im.resize((im.width * 3, im.height * 3), Image.NEAREST))
+        x += im.width * 3 + 8
+    x = 4
+    for name in ("lance", "axe", "sword", "blink", "shrink", "shield", "ward", "speed"):
+        im = Image.open(os.path.join(OUT, "icon_%s.png" % name)).resize((60, 60), Image.NEAREST)
+        sheet.paste(im, (x, 96), im)
+        x += 52
+    sheet.save(os.path.join(ROOT, "art", "_work", "arsenal_sheet.png"))
+
+
+if __name__ == "__main__":
+    main()

@@ -7,6 +7,8 @@ Living record of every decision and tunable. Update it in the same commit as the
 - The Android package id stays `com.compjoust.prototype`, so testers update in place.
 - Renaming moved the PC's `user://` folder (it follows `config/name`), so desktop profiles start fresh. Android isn't affected.
 
+**Baseline before the arsenal** (2026-12-12): the build before weapons, abilities, pickups and angled dashes is tagged `baseline-mvp1` (commit 032889c) and its APK is kept at `build/baseline/FWSO-baseline-mvp1-032889c.apk`. User direction: these are big gameplay changes for testers to try; some may be taken out, so that build is the safe point to return to.
+
 **One round per match, no best-of-N** (2026-12-12). A match is meant to be quick: get in, get out. Players who want more will get it from tournaments (a Later item).
 
 ## Status
@@ -42,13 +44,14 @@ Living record of every decision and tunable. Update it in the same commit as the
 
 ## Input
 
-- Per tick, per player: 4-bit field `FLAP_LEFT=1, FLAP_RIGHT=2, DASH_LEFT=4, DASH_RIGHT=8`. Both bits of a pair set means none (sanitised in the sim).
+- Per tick, per player: 7-bit field `FLAP_LEFT=1, FLAP_RIGHT=2, DASH_LEFT=4, DASH_RIGHT=8, DASH_UP=16, DASH_DOWN=32, ABILITY=64` (sim v8; 4 bits before). Both bits of a pair set means none (sanitised in the sim). Up or down without left/right dashes 45 degrees the way the rider faces.
 - Same-tick order: flap first, then dash. So flap+dash in one tick still dashes.
 - **Touch:** the left or right half of the screen chooses the direction. The client queues inputs (max 4) and the sim consumes one per tick, so fast taps are never lost.
-- **Swipe dash:** horizontal travel ≥ `swipe_min_px` (40) within `swipe_max_ms` (120) of touch-down queues a dash in the swipe direction. The flap already fired on touch-down.
+- **Swipe dash:** travel ≥ `swipe_min_px` (40) within `swipe_max_ms` (120) of touch-down queues a dash. The flap already fired on touch-down. Direction (`HumanInputSource.swipe_input`): an axis counts if it is at least 0.45 × the other (within about 24 degrees of an axis it is that axis alone), so a sideways swipe dashes level, a diagonal one dashes diagonally that way, and a straight up/down swipe dashes up/down-forward.
+- **Ability button:** a round button at the bottom centre (`Game.ABILITY_BTN`, radius 24 px, 6 px of slack) for the touch player. A touch on it uses the ability and doesn't flap. It shows the ability's icon, a dark sweep with the seconds left while it recharges, a coloured ring while Shrink or Shield is running, and a pulsing gold rim when ready.
 - **Keyboard dev mode:**
-  - P1: A/D flap; Left-Shift+A/D or Q/E dash.
-  - P2: ←/→ flap; Right-Shift+←/→ dash.
+  - P1: A/D flap; Left-Shift+A/D or Q/E dash; hold W/S to tilt the dash up/down (Left-Shift+W/S alone: up/down the way you face); F ability.
+  - P2: ←/→ flap; Right-Shift+←/→ dash; hold ↑/↓ to tilt it (Right-Shift+↑/↓ alone); Enter or Right-Ctrl ability.
 - **Touch exclusion:** touches on the DBG button, the debug menu or the end panel don't flap (`Game.ui_blocks`).
 
 ## Rules as implemented
@@ -120,6 +123,51 @@ Living record of every decision and tunable. Update it in the same commit as the
 - **Ledges in sudden death:** they stay until the lava reaches them, then stop being solid.
 - **Match end:** checked after each tick. Both riders out on the same tick is a draw.
 
+## Arsenal: weapons, abilities, pickups, angled dashes (sim v8)
+
+User direction (2026-12-12), from tester feedback ("super fun for a base game", then: item pickups like Smash Bros, choosable abilities, weapon types with different swipes, more swipe directions): "go hard and get all of these in", for testers to try; some may be taken out. Each part has a switch (`dash_vertical`, `abilities_on`, `items_on`; weapons are per kit), so any one can be turned off without removing code.
+
+**Kits.** Each player picks a weapon and an ability on the Home tab (left column, under WEAPON and ABILITY, with a one-line description; saved in `user://kit.cfg`, class `Kit`). A kit changes the rules, so unlike cosmetics it is part of the match config: `SimTunables.kit_p1` / `kit_p2` (weapon + 4 × ability). That puts it in replays, in the server's START message and in the tunables hash without new plumbing. Online, each client sends its kit in HELLO and the server sets them per match (`MatchServer._start_match`). Bots get a random kit every match. Local 2P: both play your kit (or `--kit2`). The tutorial dummy has the lance.
+
+**Angled dash** (user: "if you dash down with any weapon, the ability should go off at a 45 degree angle down or up in the direction you're facing"). Swipe up or down: the dash goes 45 degrees, the same distance (each axis gets `dash_speed` × 181/256). Up/down alone go the way you face; a diagonal swipe picks the side too. Every weapon's swipe tilts with it (the axe's arc too). An up-dash into the ceiling dazes like any ceiling touch; a down-dash onto a surface lands and slides along it. The rider leans 0.3 rad into it and the weapon makes up the rest of 45 degrees (visual only).
+
+**Weapons** (the swipe):
+
+| Weapon | Dash | Cooldown | Special |
+|---|---|---|---|
+| Lance | 10 ticks, 60 px | 90 | none: unchanged, height wins |
+| Axe | 5 ticks, 30 px lunge | 90 | A swing. After a 4-tick wind-up (axe raised behind the head: a tell) the arc is live for 10 ticks: a half-circle of radius 38 px from your centre, facing the swing direction. Anyone whose hitbox touches it is hit **whatever the heights**. One hit per swing. Behind you is safe. Two axes hitting each other on the same tick clang (a bounce). |
+| Sword | 7 ticks, 42 px | 75 | The first 7 ticks of its dash **parry**: a hit that would land on you from the front (a lost clash or an axe swing) is turned back. The attacker is staggered for 50 ticks (no dash or ability, loses every clash; orange stars), knocked back, and your dash recharges at once for the riposte. No parry from behind. |
+
+- The axe wind-up was added after the first recording: with the arc live from the swing's first tick, hits landed while the art still showed the axe raised, so a hit seemed to come from nowhere. Now the chop and the hit line up, and the opponent has a moment to react.
+- Body contact still uses the joust rules for every weapon (lance height, back hits). The rider's weapon is held at the same hand and drawn from art (the lance from its cosmetic, the axe and sword from `art/arsenal/`); the player-colour pennant hangs from every weapon (lance: behind the tip; axe: on the haft; sword: from the pommel).
+- Readability: the axe's live arc is drawn at its true reach (a thin half-circle, plus a smear of the chop), and the sword shows a bright guard in front while its parry is live.
+
+**Abilities** (the button; one per kit; cooldowns count from use):
+
+| Ability | Effect | Cooldown |
+|---|---|---|
+| Blink | Teleport the lance dash's distance (60 px) the way you face; speed is kept. A ghost and a purple puff where you left. | 300 (5 s) |
+| Shrink | Hitbox and lance height offset at 60 % for 240 ticks (4 s); the art shrinks with it. Feet stay on the ground when it starts and ends. | 600 (10 s) |
+| Shield | A bubble for 90 ticks (1.5 s) that blocks the first hit from any side (a bounce instead; the bubble pops, "BLOCKED"). | 720 (12 s) |
+
+No ability while dazed, held by the hand, or staggered.
+
+**Pickups** (user: "these would drop in the map and once picked up they auto activate"). One at a time: the first appears at 8 s, the next 7 s after the last was taken or faded; it fades after 10 s (blinking for the last 2). The match RNG picks the spot (6 mirror-symmetric spots: over each side ledge, over the top ledge, low in the middle, high on each side; `SimConst.ITEM_SPOTS`) and the kind. Touching it uses it; if both riders touch it on the same tick, both get it.
+
+| Pickup | Effect |
+|---|---|
+| Speed boost (lightning) | Top speed and flap push × 1.5 for 6 s. Speed lines trail the rider. |
+| Temporary shield (gold shield with a plus) | Absorbs the next hit: knockback and invulnerability as usual, but no armour lost. Lasts until used or 15 s. Two gold sparks circle the rider. |
+
+**Order of defences** when a blow lands (`SimStep._strike`): invulnerable (bounce) → Shield ability (blocks) → sword parry (from the front only) → temporary shield (absorbs the damage) → lose a tier.
+
+**HUD.** Under each player's armour pips: weapon, ability (dimmed with a ring while it recharges), and any pickup running (with its time left). Both players' are shown: what the opponent can do is part of reading the fight.
+
+**Tutorial.** Two steps were added after DASH: DASH UP OR DOWN (one angled dash) and ABILITY (use it once; the ability button only appears from this step on). The tutorial then goes to JOUST as before.
+
+**Balance, as a starting point.** `tools/kit_league.gd` plays Hard bot vs Hard bot for every pair of kits (`-- N key=value ...` tries tunable changes). With the values above, 432 matches: lance 43 %, axe 47 %, sword 59 %; blink 44 %, shrink 54 %, shield 51 %; about 1.1 pickups taken per match. Tuning history: axe reach 30 → 38 px and cooldown 150 → 90, sword cooldown 50 → 75 and parry 9 → 7 ticks. These numbers say as much about how the bot plays each weapon as about the weapons (the axe went from 33 % to 47 % just by letting the bot start its swing earlier), so testers' feel decides.
+
 ## Tunables (start values; live-editable via F2 / DBG)
 
 | Key | Value | Meaning |
@@ -150,6 +198,16 @@ Living record of every decision and tunable. Update it in the same commit as the
 | respawn_invuln / invuln_protects_env | 90 / 0 | |
 | sudden_death_tick / lava_rise_interval / lava_rise_step / lava_min_y | 7200 / 6 / 256 / 15360 | 120 s, 1 px per 6 ticks, cap at y=60 |
 | hard_cap_tick | 9000 | 150 s |
+| dash_vertical | 1 | angled dashes on (sim v8) |
+| axe_dash_ticks / axe_cooldown / axe_swing_ticks / axe_windup / axe_reach | 5 / 90 / 14 / 4 / 9728 | 30 px lunge; arc live ticks 4–13 of the swing; 38 px |
+| sword_dash_ticks / sword_cooldown / sword_parry_ticks | 7 / 75 / 7 | 42 px |
+| parry_stun / parry_knockback_x | 50 / 1024 | stagger 0.83 s; 4 px/tick |
+| abilities_on / blink_dist / blink_cd | 1 / 15360 / 300 | 60 px, 5 s |
+| shrink_ticks / shrink_pct / shrink_cd | 240 / 60 / 600 | |
+| shield_ticks / shield_cd | 90 / 720 | |
+| items_on / item_first / item_gap / item_life / item_size | 1 / 480 / 420 / 600 / 5120 | 20 px pickup box |
+| speed_ticks / speed_pct / ward_ticks | 360 / 150 / 900 | |
+| kit_p1 / kit_p2 | 0 / 0 | weapon + 4 × ability, set per match (not a tuning value) |
 | swipe_min_px / swipe_max_ms (client) | 40 / 120 | |
 
 The debug menu's **Save** writes `user://tunables.tres`, which is loaded on the next launch. Golden replays carry their own tunables, so saved values never break the tests.
@@ -157,15 +215,16 @@ The debug menu's **Save** writes `user://tunables.tres`, which is loaded on the 
 ## Replay format (`.cjr`, little-endian)
 
 ```
-"CJRP" | u32 format_version(1) | u32 sim_version | i64 seed
+"CJRP" | u32 format_version(2) | u32 sim_version | i64 seed
 u32 n | n × (pascal_string key, i64 value)      sim tunables, sorted by key
 pascal_string meta_json                          mode, created, platform
-u32 n_ticks | n_ticks bytes                      low nibble P1, high nibble P2
+u32 n_ticks | 2 × n_ticks bytes                  per tick: P1 input, P2 input (format 1: one byte, a nibble each)
 u32 n_cp | n_cp × i64                            state hash every 60 ticks
 i64 final_tick | i64 final_hash | u32 result
 ```
 
-- About 9 KB for a full 150 s match.
+- About 18 KB for a full 150 s match.
+- The kits are in the tunables (`kit_p1`, `kit_p2`).
 - Checkpoints locate the first second where a desync starts.
 - Replays save to `user://replays/` at match end, including partial matches when quitting. A match with sim tunables edited mid-match is not saved.
 - This format is also the basis for spectating and tournament VODs.
@@ -179,7 +238,8 @@ i64 final_tick | i64 final_hash | u32 result
 - **Snapshot round-trip.**
 - **Repeatability.**
 - **Rollback consistency:** restore old snapshots, re-simulate, compare every tick against a straight run.
-- **Golden replays:** `tests/golden/*.cjr` must reproduce their recorded hashes.
+- **Arsenal rules** (`_check_arsenal`, sim v8): an angled dash moves equally on both axes; the axe misses during its wind-up, then hits a higher rider in front but nobody behind; a sword parries a higher lance from the front (no damage, attacker staggered) but not from behind; a staggered rider loses from above; Shield blocks; the temporary shield absorbs; Blink moves `blink_dist`; Shrink makes a 28 px-offset pass miss; a pickup appears at `item_first` and works on touch.
+- **Golden replays:** `tests/golden/*.cjr` must reproduce their recorded hashes. `arsenal_a` (axe + shrink vs sword + shield, two bots) and `arsenal_b` (lance + blink vs sword + shrink, a bot vs random inputs) cover the v8 rules.
 - **Benchmark.**
 
 **Any change to rules or `SimConst` changes hashes.** Bump `SIM_VERSION` and re-record with `-Record`. Then confirm on Android that the new goldens pass there too.
@@ -217,7 +277,8 @@ On Android:
 | CEILING_MARGIN | 44 / 32 / 24 px | it never plans to fly higher than this |
 | BLUNDER | 1 in 4 / 1 in 10 / never | attacks from underneath anyway (a mistake) |
 
-- **Plans:** ATTACK (aim just above where it saw you, charge, dive or dash in), EVADE (you are above it and close: break away sideways and climb), PATROL (cruise at a mid height, sometimes perch on a ledge for a moment), REGROUP (while anyone is invulnerable). A dazed opponent is always attacked.
+- **Plans:** ATTACK (aim just above where it saw you, charge, dive or dash in), EVADE (you are above it and close: break away sideways and climb), PATROL (cruise at a mid height, sometimes perch on a ledge for a moment), REGROUP (while anyone is invulnerable), ITEM (go for the pickup: 30 / 50 / 70 % of plan updates while one is out). A dazed, held or staggered opponent is always attacked.
+- **Kits (sim v8):** the axe swings at anyone within 72 px in front, high or low (tilting the swing at someone well above or below); the sword dashes into a higher rider coming at it, to parry; any weapon dives with a down-dash at a rider below at about 45 degrees. Abilities (1 in 10 / 5 / 3 per tick when they fit): Blink in when you're a dash away, ahead and lower, or out when you're right above it; Shrink or Shield when you're close and higher (it's about to lose a clash).
 - **Difficulty picker:** "Play vs Bot" and "Watch Bot vs Bot" open a "Choose your opponent" screen: Easy, Medium, Hard (each with a one-line description), plus the aggressive test bot in small print. The last pick is remembered in `user://bot.cfg`; Medium by default. Dev flag `--botlevel=0..3` for `--autostart`.
 - **Measured** (`tools/bot_league.gd`, 20 matches per pairing): Medium beats Easy 19–1, Hard beats Medium 19–1, Hard beats Aggressive 15–5. Taps per second: 3.4 / 3.9 / 4.0 (a human in the 2026-12-12 phone replay: 4.3). Time within 40 px of the ceiling: 0% / 0% / 11%. Matches last about 15 s.
 - **Aggressive (level 3, test bot)** (user direction 2026-12-12: "these bots need to be more aggressive for testing"): no reaction delay, taps as fast as it likes (32/s), never regroups, climbs to just above the opponent (stopping its flaps in time to stay off the ceiling), charges and dashes as soon as they are within 150 px at a winning height, or at any height if they are dazed. It exposed the ceiling camping that led to the ceiling daze. It still dazes itself about 33 times a minute.
@@ -556,6 +617,7 @@ There is no vibration in replays or bot-vs-bot. In Local 2P both riders count as
   - If either leaves, the other sees "Your opponent left" and Rematch is disabled.
   - New opponent disconnects and searches again.
   - Messages: REMATCH (client to server), REMATCH_OFFER and OPPONENT_LEFT {in_match: false} (server to client).
+- **Protocol 3** (sim v8): inputs are 7 bits (still one byte each on the wire), and HELLO carries the player's kit; the server puts both kits in that match's tunables. Old builds are refused with a version mismatch, so testers and the server update together.
 - **Match tag on input packets** (protocol 2). Every INPUT/REMOTE packet carries `match_id & 255`, and packets for another match are dropped. Without it, a packet still in flight from the last match told the client its match-2 inputs were already acknowledged up to tick 700, and the rematch hung (found by `net_test -Rematches 1`).
 - **Quick Match screen.** While queued it shows "Searching for an opponent ... 0:12", with Cancel.
 - **Finding a server (no typed address).** Play Online starts searching straight away:
@@ -601,6 +663,9 @@ Other dev flags:
 - `-- --p1=slot:id,slot:id --p2=...` overrides the loadouts for that run only (never saved); `--arena=background:storm_sea,platform:timber` does the same for the arena, e.g. `--p1=mount:baby_dragon,wings:bat,death:black_hole,dash:sonic`. Used to record premium items.
 - `-- --tutorial [--tutorialstep=N] [--tutorialbot]` runs the tutorial (see Tutorial).
 - `-- --online=... --bot --rematches=N` asks for N rematches before quitting (`tools/net_test.ps1 -Rematches N`). `net_test.ps1 -KillAfterSec S` kills client 2 mid-match.
+- `-- --kit=W,A` plays weapon W (0 lance, 1 axe, 2 sword) and ability A (0 blink, 1 shrink, 2 shield) for that run (not saved); `--kit2=W,A` sets the bot's / P2's (in bot vs bot, `--kit` is P1's). `tools/net_test.ps1 -Kit1 "1,2" -Kit2 "2,0"` (the defaults) gives the two online clients different kits.
+- `godot --headless --path . -s tools/kit_league.gd -- [N] [key=value ...]` plays every pair of kits, Hard vs Hard, and prints win rates per weapon and ability.
+- `python tools/art/make_arsenal.py` redraws the axe, sword and the icons (`art/arsenal/`; pixel art drawn in code, no generation credits).
 - `-- --fxlog` prints a line per hit and dash (tick, player, lives, position), and the match-end tick (the victory sequence starts the frame after). Use it to find frames when checking effects with `--write-movie`.
 
 ## Open tuning questions

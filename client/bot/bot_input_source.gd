@@ -11,7 +11,11 @@ extends InputSource
 ##   - it has a plan: ATTACK (get above, then dive or dash in), EVADE (they are above and
 ##     close: break away sideways and climb), PATROL (cruise mid-height, sometimes rest on a
 ##     ledge), and regroups while anyone is invulnerable;
-##   - it stays well clear of the ceiling (the ceiling daze) and of the troll hand.
+##   - it stays well clear of the ceiling (the ceiling daze) and of the troll hand;
+##   - it plays its kit (sim v8): the axe swings at anyone close in front, the sword dashes
+##     into a higher attacker to parry, it dives with a down-dash when they are below at an
+##     angle, uses its ability when it fits (blink in or away, shrink or shield when about to
+##     lose a clash) and goes for pickups (plan ITEM).
 ## Level 3 "aggressive" is a relentless test bot: no delay, taps as fast as it likes.
 
 const SUB := SimConst.SUB
@@ -35,8 +39,10 @@ const CEILING_MARGIN := [44, 32, 24]  ## px: never plans to have its top above t
 const BLUNDER := [4, 10, 0]  ## 1-in-N: a plan update attacks from below anyway (0 = never)
 const MASH_GAP := [7, 6, 5]  ## ticks between taps when the hand holds it (8.6 / 10 / 12 per second)
 const HISTORY := 32
+const ABILITY_CHANCE := [10, 5, 3]  ## 1-in-N per tick: uses its ability when the moment fits
+const ITEM_GREED := [30, 50, 70]  ## % chance a plan update goes for a pickup on the field
 
-enum Plan { PATROL, ATTACK, EVADE, REGROUP }
+enum Plan { PATROL, ATTACK, EVADE, REGROUP, ITEM }
 
 var level := 1
 var rng := 1
@@ -75,7 +81,7 @@ func poll(s: MatchState, t: SimTunables, idx: int) -> int:
 	var slot := s.tick % HISTORY
 	_hx[slot] = op.x
 	_hy[slot] = op.y
-	_hd[slot] = 1 if op.dazed > 0 or op.grabbed != 0 else 0  # helpless: loses any clash
+	_hd[slot] = 1 if SimStep.weak(op) else 0  # helpless: loses any clash
 	_hi[slot] = op.invuln
 	if me.lives <= 0 or me.dazed > 0:
 		return SimInput.NONE
@@ -110,6 +116,13 @@ func poll(s: MatchState, t: SimTunables, idx: int) -> int:
 			_hdir = toward if (dy > 0 or absi(dx) > 120 * SUB or o_dazed > 0) else -toward
 		Plan.EVADE:
 			_hdir = -toward
+		Plan.ITEM:
+			if s.item_kind == SimStep.ITEM_NONE:
+				_plan = Plan.PATROL
+			else:
+				var ix := SimConst.wrap_delta(s.item_x - me.x)
+				_hdir = signi(ix) if absi(ix) > 6 * SUB else me.facing
+				target = s.item_y
 	target = clampi(target, top_y, maxi(top_y, floor_y))
 
 	var input := SimInput.NONE
@@ -127,16 +140,54 @@ func poll(s: MatchState, t: SimTunables, idx: int) -> int:
 		_next_tap = s.tick + TAP_GAP[level] + _rand(TAP_JITTER[level] + 1)
 
 	# Dash: an attack when it sees itself a little above and close; a dodge when threatened.
-	if me.dash_cd == 0 and o_invuln == 0:
-		var adx := absi(dx)
+	var adx := absi(dx)
+	if me.dash_cd == 0 and o_invuln == 0 and me.stun == 0:
 		var above := dy > 3 * SUB and dy < 26 * SUB
 		var level_ok := absi(dy) < 26 * SUB and (above or o_dazed > 0)
-		if level_ok and adx < DASH_REACH[level] * SUB and _rand(DASH_CHANCE[level]) == 0:
+		var ahead := toward == me.facing or adx < 20 * SUB
+		if me.weapon == SimStep.WEAPON_AXE:
+			# The swing hits high or low: just be close, in front.
+			if adx < 72 * SUB and absi(dy) < 50 * SUB and _rand(DASH_CHANCE[level]) == 0:
+				input |= SimInput.dash(toward, _vtilt(dx, dy))
+		elif me.weapon == SimStep.WEAPON_SWORD and dy < -4 * SUB and adx < 50 * SUB and ahead \
+				and _rand(DASH_CHANCE[level] * 2) == 0:
+			input |= SimInput.dash(toward)  # a higher rider is coming: meet it with a parry
+		elif t.dash_vertical != 0 and dy > 24 * SUB and adx > 20 * SUB and adx < 80 * SUB \
+				and absi(adx - dy) < 24 * SUB and _rand(DASH_CHANCE[level] * 2) == 0:
+			input |= SimInput.dash(toward, 1)  # below me at an angle: dive at them
+		elif level_ok and adx < DASH_REACH[level] * SUB and _rand(DASH_CHANCE[level]) == 0:
 			input |= SimInput.dash(toward)
 		elif _plan == Plan.EVADE and DODGE_CHANCE[level] > 0 and adx < 70 * SUB \
 				and dy < -4 * SUB and _rand(DODGE_CHANCE[level] * 6) == 0:
 			input |= SimInput.dash(-toward)
+	if t.abilities_on != 0 and me.ab_cd == 0 and me.stun == 0 and _rand(ABILITY_CHANCE[level]) == 0:
+		if _ability_fits(me, dx, dy, toward, o_invuln, o_dazed):
+			input |= SimInput.ABILITY
 	return input
+
+
+## A small tilt for an axe swing at someone well above or below.
+func _vtilt(dx: int, dy: int) -> int:
+	if absi(dy) * 2 > absi(dx) and absi(dy) > 18 * SUB:
+		return signi(dy)
+	return 0
+
+
+## Whether its ability helps right now (from what it saw of the opponent).
+func _ability_fits(me: RiderState, dx: int, dy: int, toward: int, o_invuln: int, o_dazed: int) -> bool:
+	var adx := absi(dx)
+	match me.ability:
+		SimStep.ABILITY_BLINK:
+			# In: they are ahead, a dash away, and lower. Out: they are right above me.
+			var ahead := toward == me.facing
+			if ahead and o_invuln == 0 and (dy > 6 * SUB or o_dazed > 0) and absi(dy) < 30 * SUB \
+					and adx > 45 * SUB and adx < 80 * SUB:
+				return true
+			return _plan == Plan.EVADE and not ahead and adx < 40 * SUB and dy < -6 * SUB
+		SimStep.ABILITY_SHRINK, SimStep.ABILITY_SHIELD:
+			# About to lose a clash: they are close and higher.
+			return o_invuln == 0 and me.invuln == 0 and adx < 46 * SUB and dy < -5 * SUB and dy > -40 * SUB
+	return false
 
 
 var _aim_err := 0  ## this plan's height misjudgement
@@ -156,6 +207,8 @@ func _replan(s: MatchState, t: SimTunables, me: RiderState, dx: int, dy: int, to
 		_plan = Plan.REGROUP
 	elif dy < -2 * SUB and close and not (BLUNDER[level] > 0 and _rand(BLUNDER[level]) == 0):
 		_plan = Plan.EVADE  # they are above me and near: get out from under them
+	elif s.item_kind != SimStep.ITEM_NONE and _rand(100) < ITEM_GREED[level]:
+		_plan = Plan.ITEM
 	elif _rand(100) < AGGRO[level]:
 		_plan = Plan.ATTACK
 	else:
@@ -175,7 +228,7 @@ func _replan(s: MatchState, t: SimTunables, me: RiderState, dx: int, dy: int, to
 			# Sometimes perch on a ledge for a moment, like players catching their breath.
 			if me.grounded != 0 and _rand(3) == 0:
 				_rest_until = s.tick + 20 + _rand(30)
-		Plan.ATTACK:
+		Plan.ATTACK, Plan.ITEM:
 			pass
 
 
@@ -215,6 +268,11 @@ func _poll_aggressive(s: MatchState, t: SimTunables, me: RiderState, op: RiderSt
 	if need_lift or (me.vx * hdir < 384 and not near_ceiling):
 		input |= SimInput.flap(hdir)
 	var reach := absi(dx) < 150 * SUB and absi(op.y - me.y) < 30 * SUB
-	if me.dash_cd == 0 and reach and (above or absi(op.y - me.y) < 8 * SUB or ((op.dazed > 0 or op.grabbed != 0) and me.dazed == 0)):
+	if me.weapon == SimStep.WEAPON_AXE:
+		reach = absi(dx) < 44 * SUB and absi(op.y - me.y) < 40 * SUB
+		above = true
+	if me.dash_cd == 0 and reach and (above or absi(op.y - me.y) < 8 * SUB or SimStep.weak(op)):
 		input |= SimInput.dash(toward)
+	if t.abilities_on != 0 and me.ab_cd == 0 and _ability_fits(me, dx, op.y - me.y, toward, op.invuln, 1 if SimStep.weak(op) else 0):
+		input |= SimInput.ABILITY
 	return input

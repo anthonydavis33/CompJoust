@@ -11,6 +11,33 @@ extends RefCounted
 ## is symmetric, so P1 and P2 are never treated differently.
 
 const NO_SURFACE := 1 << 40
+## Per-axis share of a 45-degree dash: 181/256 = 0.707.
+const DIAG_NUM := 181
+
+const WEAPON_LANCE := 0
+const WEAPON_AXE := 1
+const WEAPON_SWORD := 2
+const ABILITY_BLINK := 0
+const ABILITY_SHRINK := 1
+const ABILITY_SHIELD := 2
+const ITEM_NONE := 0
+const ITEM_SPEED := 1
+const ITEM_WARD := 2
+const WEAPON_NAMES := ["Lance", "Axe", "Sword"]
+const ABILITY_NAMES := ["Blink", "Shrink", "Shield"]
+
+
+## A kit (weapon + ability) as one int, as stored in SimTunables.kit_p1/kit_p2.
+static func kit(weapon: int, ability: int) -> int:
+	return clampi(weapon, 0, 2) + 4 * clampi(ability, 0, 2)
+
+
+static func kit_weapon(k: int) -> int:
+	return clampi(k % 4, 0, 2)
+
+
+static func kit_ability(k: int) -> int:
+	return clampi(k / 4, 0, 2)
 
 
 static func new_match(t: SimTunables, match_seed: int) -> MatchState:
@@ -25,6 +52,10 @@ static func new_match(t: SimTunables, match_seed: int) -> MatchState:
 		r.facing = SimConst.SPAWN_FACING[i]
 		r.lives = t.lives
 		r.grounded = 1
+		var k: int = t.kit_p1 if i == 0 else t.kit_p2
+		r.weapon = kit_weapon(k)
+		r.ability = kit_ability(k)
+	s.item_next = t.item_first
 	return s
 
 
@@ -37,16 +68,54 @@ static func step(s: MatchState, t: SimTunables, in0: int, in1: int) -> void:
 	_move(s, t, s.riders[0])
 	_move(s, t, s.riders[1])
 	_collide(s, t)
+	_items(s, t)
 	_environment(s, t, s.riders[0], 0)
 	_environment(s, t, s.riders[1], 1)
-	_tick_timers(s.riders[0])
-	_tick_timers(s.riders[1])
+	_tick_timers(t, s.riders[0])
+	_tick_timers(t, s.riders[1])
 	_check_end(s, t)
 	s.tick += 1
 
 
 static func lance_tip_y(r: RiderState, t: SimTunables) -> int:
-	return r.y + t.lance_tip_offset_y
+	return r.y + t.lance_tip_offset_y * size_pct(r, t) / 100
+
+
+## 100, or shrink_pct while the Shrink ability is active.
+static func size_pct(r: RiderState, t: SimTunables) -> int:
+	return t.shrink_pct if r.ability == ABILITY_SHRINK and r.ab_ticks > 0 else 100
+
+
+## Half the rider's hitbox width / height (smaller while shrunk).
+static func half_w(r: RiderState, t: SimTunables) -> int:
+	return t.rider_w * size_pct(r, t) / 200
+
+
+static func half_h(r: RiderState, t: SimTunables) -> int:
+	return t.rider_h * size_pct(r, t) / 200
+
+
+static func shielded(r: RiderState) -> bool:
+	return r.ability == ABILITY_SHIELD and r.ab_ticks > 0
+
+
+## Helpless: dazed off the ceiling, held by the hand or staggered by a parry. Loses every clash.
+static func weak(r: RiderState) -> bool:
+	return r.dazed > 0 or r.grabbed != 0 or r.stun > 0
+
+
+## [dash ticks, cooldown, special-window ticks] for the rider's weapon.
+static func weapon_dash(r: RiderState, t: SimTunables) -> Array:
+	match r.weapon:
+		WEAPON_AXE:
+			return [t.axe_dash_ticks, t.axe_cooldown, t.axe_swing_ticks]
+		WEAPON_SWORD:
+			return [t.sword_dash_ticks, t.sword_cooldown, t.sword_parry_ticks]
+	return [t.dash_ticks, t.dash_cooldown, 0]
+
+
+static func max_speed(r: RiderState, t: SimTunables) -> int:
+	return t.max_speed_x * t.speed_pct / 100 if r.speed > 0 else t.max_speed_x
 
 
 static func hand_active(s: MatchState, t: SimTunables) -> bool:
@@ -84,6 +153,7 @@ static func _apply_input(s: MatchState, t: SimTunables, r: RiderState, input: in
 		return
 	var fd := SimInput.flap_dir(input)
 	var dd := SimInput.dash_dir(input)
+	var vd := SimInput.dash_vdir(input) if t.dash_vertical != 0 else 0
 	if r.dazed > 0:
 		return  # dazed off the ceiling: no flaps, no dashes - the rider just falls
 	if r.grabbed != 0:
@@ -98,14 +168,15 @@ static func _apply_input(s: MatchState, t: SimTunables, r: RiderState, input: in
 	if fd != 0 and r.dash_ticks > 0:
 		if t.flap_cancels_dash != 0:
 			r.dash_ticks = 0
-			r.vx = clampi(r.vx, -t.max_speed_x, t.max_speed_x)
+			r.vx = clampi(r.vx, -max_speed(r, t), max_speed(r, t))
 		else:
 			fd = 0
 	if fd != 0:
+		var push := t.flap_push_x * t.speed_pct / 100 if r.speed > 0 else t.flap_push_x
 		r.facing = fd
 		r.vy -= t.flap_impulse_y
 		if r.vx == 0 or signi(r.vx) == fd:
-			r.vx += fd * t.flap_push_x
+			r.vx += fd * push
 		elif absi(r.vx) <= t.reverse_brake_x:
 			r.vx = 0
 		else:
@@ -113,12 +184,41 @@ static func _apply_input(s: MatchState, t: SimTunables, r: RiderState, input: in
 		r.grounded = 0
 		r.ev_flap = s.tick
 
-	if dd != 0 and r.dash_ticks == 0 and r.dash_cd == 0 and t.dash_ticks > 0:
-		r.dash_ticks = t.dash_ticks
-		r.dash_dir = dd
-		r.facing = dd
-		r.dash_cd = t.dash_cooldown
-		r.ev_dash = s.tick
+	# Dash (the weapon's swipe). Up or down alone tilts the dash the way you face.
+	if (dd != 0 or vd != 0) and r.stun == 0 and r.dash_ticks == 0 and r.dash_cd == 0:
+		var w := weapon_dash(r, t)
+		if int(w[0]) > 0 or int(w[2]) > 0:
+			var dir := dd if dd != 0 else r.facing
+			r.dash_ticks = w[0]
+			r.dash_dir = dir
+			r.dash_vy = vd
+			r.facing = dir
+			r.dash_cd = w[1]
+			r.atk = w[2]
+			r.ev_dash = s.tick
+
+	if SimInput.wants_ability(input) and t.abilities_on != 0 and r.stun == 0 and r.ab_cd == 0:
+		_use_ability(s, t, r)
+
+
+static func _use_ability(s: MatchState, t: SimTunables, r: RiderState) -> void:
+	match r.ability:
+		ABILITY_BLINK:
+			# Teleport the dash's distance the way you face; speed is kept.
+			r.blink_x = r.x
+			r.blink_y = r.y
+			r.x = SimConst.wrap_x(r.x + r.facing * t.blink_dist)
+			r.ab_cd = t.blink_cd
+		ABILITY_SHRINK:
+			var hh := half_h(r, t)
+			r.ab_ticks = t.shrink_ticks
+			if r.grounded != 0:
+				r.y += hh - half_h(r, t)  # keep your feet where they were
+			r.ab_cd = t.shrink_cd
+		ABILITY_SHIELD:
+			r.ab_ticks = t.shield_ticks
+			r.ab_cd = t.shield_cd
+	r.ev_ability = s.tick
 
 
 # ---------------------------------------------------------------- movement
@@ -126,13 +226,19 @@ static func _apply_input(s: MatchState, t: SimTunables, r: RiderState, input: in
 static func _move(s: MatchState, t: SimTunables, r: RiderState) -> void:
 	if r.lives <= 0:
 		return
-	var hh := t.rider_h / 2
+	var hh := half_h(r, t)
 	var prev_bottom := r.y + hh
 	var dashing := r.dash_ticks > 0
+	var top := max_speed(r, t)
 
 	if dashing:
-		r.vx = r.dash_dir * t.dash_speed
-		r.vy = 0
+		if r.dash_vy != 0:  # 45 degrees: same distance, split over both axes
+			var d := t.dash_speed * DIAG_NUM / 256
+			r.vx = r.dash_dir * d
+			r.vy = r.dash_vy * d
+		else:
+			r.vx = r.dash_dir * t.dash_speed
+			r.vy = 0
 	else:
 		r.vy += t.gravity
 		if r.grabbed != 0:
@@ -145,7 +251,7 @@ static func _move(s: MatchState, t: SimTunables, r: RiderState) -> void:
 				r.vx = 0
 		elif t.air_drag_div > 0:
 			r.vx -= r.vx / t.air_drag_div
-		r.vx = clampi(r.vx, -t.max_speed_x, t.max_speed_x)
+		r.vx = clampi(r.vx, -top, top)
 		r.vy = clampi(r.vy, -t.max_rise, t.max_fall)
 
 	r.x = SimConst.wrap_x(r.x + r.vx)
@@ -154,7 +260,8 @@ static func _move(s: MatchState, t: SimTunables, r: RiderState) -> void:
 	if dashing:
 		r.dash_ticks -= 1
 		if r.dash_ticks == 0:
-			r.vx = clampi(r.vx, -t.max_speed_x, t.max_speed_x)
+			r.vx = clampi(r.vx, -top, top)
+			r.vy = clampi(r.vy, -t.max_rise, t.max_fall)
 
 	# Ceiling: reflect upward speed downward. Over-flapping slams you back down.
 	if r.y - hh < SimConst.CEILING_Y:
@@ -164,14 +271,16 @@ static func _move(s: MatchState, t: SimTunables, r: RiderState) -> void:
 			# Ceiling daze: no control for a moment (you fall), and you lose any clash.
 			r.dazed = t.ceiling_daze
 			r.dash_ticks = 0
+			if r.dazed > 0:
+				r.atk = 0
 			r.ev_ceiling = s.tick
 
 	# Landing (one-way surfaces, only while moving down or level).
 	r.grounded = 0
 	if r.vy >= 0 and r.grabbed == 0:  # a held rider is dragged through ledges
-		var top := _landing_surface(s, t, r, prev_bottom, r.y + hh)
-		if top != NO_SURFACE:
-			r.y = top - hh
+		var surf := _landing_surface(s, t, r, prev_bottom, r.y + hh)
+		if surf != NO_SURFACE:
+			r.y = surf - hh
 			r.vy = 0
 			r.grounded = 1
 			r.dazed = 0  # the ceiling daze lasts until you land
@@ -181,7 +290,7 @@ static func _landing_surface(s: MatchState, t: SimTunables, r: RiderState, prev_
 	var best := NO_SURFACE
 	if s.ground_solid() and prev_bottom <= s.ground_top and bottom >= s.ground_top:
 		best = s.ground_top
-	var hw := t.rider_w / 2
+	var hw := half_w(r, t)
 	for ledge in SimConst.LEDGES:
 		var left: int = ledge[0]
 		var right: int = ledge[1]
@@ -206,39 +315,108 @@ static func _collide(s: MatchState, t: SimTunables) -> void:
 		return
 	var dx := SimConst.wrap_delta(b.x - a.x)
 	var dy := b.y - a.y
-	if absi(dx) >= t.rider_w or absi(dy) >= t.rider_h:
-		return
 	var sx := _contact_side(a, b, dx)  # +1: b is to the right of a
+	# Axe swings first: the arc reaches past the body and hits whatever the heights.
+	var a_arc := _arc_hits(t, a, b)
+	var b_arc := _arc_hits(t, b, a)
+	if a_arc and b_arc:  # both swing into each other: the axes clang
+		a.atk = 0
+		b.atk = 0
+		_bounce(s, t, a, b, sx, dx, dy)
+		return
+	if a_arc:
+		_strike(s, t, a, b, a, b, sx, dx, dy)
+		return
+	if b_arc:
+		_strike(s, t, a, b, b, a, sx, dx, dy)
+		return
+	if not _overlap(t, a, b, dx, dy):
+		return
 	var diff := lance_tip_y(b, t) - lance_tip_y(a, t)  # > 0: b's lance is lower
 	# Back hit: both face the same way, so the one behind rides lance-first into the
 	# other's back. It wins whatever the heights - but only if its lance tip is level
 	# with the victim's body (not passing over or under it). Otherwise: height.
 	var a_wins := diff > 0
-	var a_weak := a.dazed > 0 or a.grabbed != 0
-	var b_weak := b.dazed > 0 or b.grabbed != 0
+	var a_weak := weak(a)
+	var b_weak := weak(b)
 	if a_weak != b_weak:
-		a_wins = b_weak  # dazed off the ceiling or held by the hand: loses whatever the heights
+		a_wins = b_weak  # dazed, held by the hand or staggered: loses whatever the heights
 	elif is_back_hit(a, b, sx, t):
 		a_wins = a.facing == sx  # a faces toward b: a is behind b
 	elif absi(diff) <= t.equal_height_threshold:
 		_bounce(s, t, a, b, sx, dx, dy)
 		return
-	var loser: RiderState = b if a_wins else a
-	var winner: RiderState = a if a_wins else b
+	_strike(s, t, a, b, a if a_wins else b, b if a_wins else a, sx, dx, dy)
+
+
+static func _overlap(t: SimTunables, a: RiderState, b: RiderState, dx: int, dy: int) -> bool:
+	return absi(dx) < half_w(a, t) + half_w(b, t) and absi(dy) < half_h(a, t) + half_h(b, t)
+
+
+## True if `att`'s axe swing is live (past its wind-up) and its half-circle (radius axe_reach from its centre,
+## facing its swing direction) touches `tgt`'s hitbox.
+static func _arc_hits(t: SimTunables, att: RiderState, tgt: RiderState) -> bool:
+	if att.weapon != WEAPON_AXE or att.atk <= 0 or att.atk > t.axe_swing_ticks - t.axe_windup:
+		return false  # no swing, or still winding up
+	var dx := SimConst.wrap_delta(tgt.x - att.x)
+	var dy := tgt.y - att.y
+	if dx * att.facing + dy * att.dash_vy < 0:
+		return false  # behind the swing
+	var hw := half_w(tgt, t)
+	var hh := half_h(tgt, t)
+	var px := clampi(0, dx - hw, dx + hw)  # the target box's closest point to the swinger
+	var py := clampi(0, dy - hh, dy + hh)
+	return px * px + py * py <= t.axe_reach * t.axe_reach
+
+
+## `winner` lands a blow on `loser` (a lost clash or an axe swing). Defences in order:
+## invulnerable (bounce), the Shield ability (blocks), a sword's parry from the front
+## (turns it back, staggering the attacker), the temporary-shield pickup (absorbs the
+## damage, not the knockback). Otherwise the loser drops a tier.
+static func _strike(s: MatchState, t: SimTunables, a: RiderState, b: RiderState,
+		winner: RiderState, loser: RiderState, sx: int, dx: int, dy: int) -> void:
+	var away := sx if winner == a else -sx  # pushes the loser away from the winner
 	if loser.invuln > 0:
+		if _overlap(t, a, b, dx, dy):
+			_bounce(s, t, a, b, sx, dx, dy)
+		return
+	if shielded(loser):
+		loser.ab_ticks = 0
+		loser.ev_block = s.tick
+		winner.atk = 0
 		_bounce(s, t, a, b, sx, dx, dy)
 		return
-	var away := sx if a_wins else -sx  # pushes the loser away from the winner
-	loser.lives -= 1
+	if loser.weapon == WEAPON_SWORD and loser.atk > 0 and loser.facing == -away and not weak(loser):
+		# Parried: the attacker is thrown back and staggered; the sword can strike again now.
+		loser.atk = 0
+		loser.dash_ticks = 0
+		loser.dash_cd = 0
+		loser.vx = away * t.hit_winner_recoil_x
+		loser.ev_parry = s.tick
+		winner.stun = t.parry_stun
+		winner.atk = 0
+		winner.dash_ticks = 0
+		winner.vx = -away * t.parry_knockback_x
+		winner.vy = -t.hit_knockback_y / 2
+		winner.grounded = 0
+		_separate(t, a, b, sx, dx)
+		return
+	if loser.ward > 0:
+		loser.ward = 0  # the temporary shield takes the hit instead of your armor
+		loser.ev_ward = s.tick
+	else:
+		loser.lives -= 1
+		loser.ev_hit = s.tick
 	loser.invuln = t.hit_invuln
 	loser.vx = away * t.hit_knockback_x
 	loser.vy = -t.hit_knockback_y
 	loser.dash_ticks = 0
+	loser.atk = 0
 	loser.dash_cd = maxi(loser.dash_cd, t.hit_dash_lock)  # no instant dash-out after a hit
 	loser.grounded = 0
-	loser.ev_hit = s.tick
 	winner.vx = -away * t.hit_winner_recoil_x
 	winner.dash_ticks = 0
+	winner.atk = 0
 	_separate(t, a, b, sx, dx)
 
 
@@ -249,7 +427,7 @@ static func is_back_hit(a: RiderState, b: RiderState, sx: int, t: SimTunables) -
 		return false
 	var behind := a if a.facing == sx else b
 	var front := b if a.facing == sx else a
-	return absi(lance_tip_y(behind, t) - front.y) <= t.rider_h / 2
+	return absi(lance_tip_y(behind, t) - front.y) <= half_h(front, t)
 
 
 ## Which side b is on. Exact overlap falls back to relative motion, then facing.
@@ -284,7 +462,7 @@ static func _bounce(s: MatchState, t: SimTunables, a: RiderState, b: RiderState,
 
 
 static func _separate(t: SimTunables, a: RiderState, b: RiderState, sx: int, dx: int) -> void:
-	var pen := t.rider_w - absi(dx)
+	var pen := half_w(a, t) + half_w(b, t) - absi(dx)
 	if pen <= 0:
 		return
 	var push := pen / 2 + 1
@@ -297,12 +475,12 @@ static func _separate(t: SimTunables, a: RiderState, b: RiderState, sx: int, dx:
 static func _environment(s: MatchState, t: SimTunables, r: RiderState, idx: int) -> void:
 	if r.lives <= 0:
 		return
-	var hh := t.rider_h / 2
+	var hh := half_h(r, t)
 	var bottom := r.y + hh
-	var shielded := t.invuln_protects_env != 0 and r.invuln > 0
+	var safe := t.invuln_protects_env != 0 and r.invuln > 0
 
 	if bottom > s.lava_y:
-		if shielded:
+		if safe:
 			r.y = s.lava_y - hh
 			if r.vy > 0:
 				r.vy = 0
@@ -330,7 +508,7 @@ static func _environment(s: MatchState, t: SimTunables, r: RiderState, idx: int)
 	if hand_active(s, t) and bottom > s.lava_y - t.hand_zone:
 		r.hand_timer += 1
 		if r.hand_timer >= t.hand_delay:
-			if shielded:
+			if safe:
 				r.hand_timer = t.hand_delay
 			else:
 				# The hand reaches in from the side of the arena the rider is on, and holds.
@@ -338,6 +516,7 @@ static func _environment(s: MatchState, t: SimTunables, r: RiderState, idx: int)
 				r.grab_side = -1 if r.x < SimConst.ARENA_W / 2 else 1
 				r.hand_timer = 0
 				r.dash_ticks = 0
+				r.atk = 0
 				r.vy = mini(r.vy, 0)  # it catches you: your fall stops, then it pulls
 				r.grab_y = r.y
 				r.ev_grab = s.tick
@@ -366,12 +545,74 @@ static func _lose_and_respawn(t: SimTunables, r: RiderState, idx: int, tick: int
 
 # ---------------------------------------------------------------- bookkeeping
 
-static func _tick_timers(r: RiderState) -> void:
+static func _tick_timers(t: SimTunables, r: RiderState) -> void:
 	if r.invuln > 0:
 		r.invuln -= 1
 	if r.dash_cd > 0:
 		r.dash_cd -= 1
+	if r.atk > 0:
+		r.atk -= 1
+	if r.stun > 0:
+		r.stun -= 1
+	if r.ab_cd > 0:
+		r.ab_cd -= 1
+	if r.speed > 0:
+		r.speed -= 1
+	if r.ward > 0:
+		r.ward -= 1
+	if r.ab_ticks > 0:
+		var hh := half_h(r, t)
+		r.ab_ticks -= 1
+		if r.ab_ticks == 0 and r.ability == ABILITY_SHRINK and r.lives > 0:
+			# Back to full size: feet stay put on the ground; never through the ceiling.
+			var full := half_h(r, t)
+			if r.grounded != 0:
+				r.y -= full - hh
+			r.y = maxi(r.y, SimConst.CEILING_Y + full)
 
+
+# ---------------------------------------------------------------- pickups
+
+## One pickup at a time. It appears item_first ticks in, then item_gap after the last one
+## was taken or faded, at a spot and of a kind picked by the match RNG. Touching it uses it
+## at once; both riders touching it on the same tick both get it (fair).
+static func _items(s: MatchState, t: SimTunables) -> void:
+	if t.items_on == 0:
+		return
+	if s.item_kind == ITEM_NONE:
+		if s.tick < s.item_next:
+			return
+		s.rng = SimRng.next(s.rng)
+		var spot: Array = SimConst.ITEM_SPOTS[SimRng.pick(s.rng, SimConst.ITEM_SPOTS.size())]
+		s.rng = SimRng.next(s.rng)
+		var kind := 1 + SimRng.pick(s.rng, 2)
+		if int(spot[1]) + t.item_size > s.lava_y - t.hand_zone:
+			s.item_next = s.tick + 60  # that spot is under or near the hazard: try again later
+			return
+		s.item_kind = kind
+		s.item_x = spot[0]
+		s.item_y = spot[1]
+		s.item_ticks = t.item_life
+		s.ev_item = s.tick
+		return
+	var taken := false
+	var hs := t.item_size / 2
+	for r in s.riders:
+		if r.lives <= 0:
+			continue
+		if absi(SimConst.wrap_delta(r.x - s.item_x)) < half_w(r, t) + hs and absi(r.y - s.item_y) < half_h(r, t) + hs:
+			taken = true
+			r.ev_pickup = s.tick
+			r.pickup_kind = s.item_kind
+			match s.item_kind:
+				ITEM_SPEED:
+					r.speed = t.speed_ticks
+				ITEM_WARD:
+					r.ward = t.ward_ticks
+	s.item_ticks -= 1
+	if taken or s.item_ticks <= 0:
+		s.item_kind = ITEM_NONE
+		s.item_next = s.tick + t.item_gap
 
 
 static func _check_end(s: MatchState, t: SimTunables) -> void:

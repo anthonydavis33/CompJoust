@@ -13,9 +13,8 @@ static func verify(r: Replay) -> Dictionary:
 	var t := r.make_tunables()
 	var s := SimStep.new_match(t, r.match_seed)
 	var cp := 0
-	for i in r.inputs.size():
-		var b := r.inputs[i]
-		SimStep.step(s, t, b & SimInput.MASK, (b >> 4) & SimInput.MASK)
+	for i in r.ticks():
+		SimStep.step(s, t, r.input_at(i, 0), r.input_at(i, 1))
 		if (i + 1) % Replay.CHECKPOINT_INTERVAL == 0:
 			if cp < r.checkpoints.size() and out.first_bad_tick < 0 and s.checksum() != r.checkpoints[cp]:
 				out.first_bad_tick = i

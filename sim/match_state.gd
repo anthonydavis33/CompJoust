@@ -1,6 +1,6 @@
 class_name MatchState
 extends RefCounted
-## The entire state of one round. Small on purpose: a snapshot is ~50 ints, so the
+## The entire state of one round. Small on purpose: a snapshot is ~100 ints, so the
 ## rollback layer can save one every tick.
 
 enum Phase { NORMAL, SINKING, OVERTIME, SUDDEN_DEATH, ENDED }
@@ -10,7 +10,7 @@ const RESULT_P1 := 1
 const RESULT_P2 := 2
 const RESULT_DRAW := 3
 
-const HEADER_COUNT := 8
+const HEADER_COUNT := 14
 
 var tick := 0  ## index of the next tick to simulate (= ticks simulated so far)
 var phase: int = Phase.NORMAL
@@ -20,6 +20,13 @@ var ground_top := SimConst.GROUND_Y
 var lava_y := SimConst.LAVA_Y
 var ev_bounce := -1  ## last tick an equal-height bounce happened
 var sim_version := SimConst.SIM_VERSION
+# The pickup on the field (one at a time): SimStep.ITEM_* (0 = none), where, ticks left.
+var item_kind := 0
+var item_x := 0
+var item_y := 0
+var item_ticks := 0
+var item_next := 0  ## tick the next pickup appears (while none is on the field)
+var ev_item := -1  ## last tick a pickup appeared
 var riders: Array[RiderState] = [RiderState.new(), RiderState.new()]
 
 
@@ -37,6 +44,12 @@ func to_array() -> PackedInt64Array:
 	a.append(ground_top)
 	a.append(lava_y)
 	a.append(ev_bounce)
+	a.append(item_kind)
+	a.append(item_x)
+	a.append(item_y)
+	a.append(item_ticks)
+	a.append(item_next)
+	a.append(ev_item)
 	riders[0].write_to(a)
 	riders[1].write_to(a)
 	return a
@@ -51,6 +64,12 @@ func load_array(a: PackedInt64Array) -> void:
 	ground_top = a[5]
 	lava_y = a[6]
 	ev_bounce = a[7]
+	item_kind = a[8]
+	item_x = a[9]
+	item_y = a[10]
+	item_ticks = a[11]
+	item_next = a[12]
+	ev_item = a[13]
 	var o := riders[0].read_from(a, HEADER_COUNT)
 	riders[1].read_from(a, o)
 
@@ -70,6 +89,12 @@ func copy_from(o: MatchState) -> void:
 	ground_top = o.ground_top
 	lava_y = o.lava_y
 	ev_bounce = o.ev_bounce
+	item_kind = o.item_kind
+	item_x = o.item_x
+	item_y = o.item_y
+	item_ticks = o.item_ticks
+	item_next = o.item_next
+	ev_item = o.ev_item
 	riders[0].copy_from(o.riders[0])
 	riders[1].copy_from(o.riders[1])
 

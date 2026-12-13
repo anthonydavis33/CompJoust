@@ -85,6 +85,7 @@ func _draw() -> void:
 		age = last - r.ev_respawn
 		if r.ev_respawn >= 0 and age < 20:
 			draw_arc(pos, 20.0 - age, 0, TAU, 20, Color(0.6, 0.9, 1, 1.0 - age / 20.0), 1.5)
+	_draw_arsenal(s, last)
 	# Equal-height clash: each rider's own bounce effect on their side of the contact.
 	var bage := last - s.ev_bounce
 	if s.ev_bounce >= 0 and bage < 60:
@@ -105,6 +106,91 @@ func _draw() -> void:
 				drew = Cosmetics.draw_fx(self, bit, bage, side, p == 1) or drew
 			if not drew and bage < 10:
 				_fallback_clash(mid, bage)
+
+
+# ---------------------------------------------------------------- arsenal (sim v8)
+
+const ITEM_COL := [Color.WHITE, Color(1, 0.85, 0.25), Color(1, 0.75, 0.3)]
+const ITEM_ICON := ["", "speed", "ward"]
+const ITEM_TEXT := ["", "SPEED!", "+1 SHIELD"]
+const ABILITY_COL := [Color(0.75, 0.5, 1.0), Color(0.45, 0.9, 0.55), Color(0.5, 0.8, 1.0)]
+
+
+## The pickup on the field, and the moments of the new rules: blink, parry, block, pickups.
+func _draw_arsenal(s: MatchState, last: int) -> void:
+	var font := ThemeDB.fallback_font
+	var now := float(game.view_tick())
+	# The pickup: its icon bobbing in a glow; blinks in its last 2 s.
+	if s.item_kind != SimStep.ITEM_NONE and (s.item_ticks > 120 or int(now / 4.0) % 2 == 0):
+		var at := Vector2(s.item_x, s.item_y) * PX + Vector2(0, sin(now * 0.08) * 2.0)
+		var col: Color = ITEM_COL[s.item_kind]
+		var age := last - s.ev_item
+		var grow := clampf(age / 12.0, 0.0, 1.0)
+		draw_circle(at, 12.0 * grow, Color(col, 0.22 + 0.08 * sin(now * 0.15)))
+		draw_arc(at, 12.0 * grow, 0, TAU, 24, Color(col, 0.7), 1.0)
+		var tex := RiderView.icon(ITEM_ICON[s.item_kind])
+		if tex != null and grow >= 1.0:
+			draw_texture(tex, (at - tex.get_size() * 0.5).round())
+		if age >= 0 and age < 24:  # appearing: a ring spreads out
+			draw_arc(at, 12.0 + age * 1.5, 0, TAU, 24, Color(col, 1.0 - age / 24.0), 2.0)
+	for p in 2:
+		var r := s.riders[p]
+		var pos := game.render_pos(p)
+		# Pickup taken: a burst in its colour and what it gave you.
+		var age := last - r.ev_pickup
+		if r.ev_pickup >= 0 and age < 45 and r.pickup_kind > 0:
+			var col: Color = ITEM_COL[r.pickup_kind]
+			if age < 16:
+				draw_arc(pos, 8.0 + age * 2.0, 0, TAU, 24, Color(col, 1.0 - age / 16.0), 2.5)
+			_float_text(font, pos + Vector2(0, -26 - age * 0.4), ITEM_TEXT[r.pickup_kind], col, 1.0 - age / 45.0)
+		# Blink: a ghost and a purple puff where you left, a puff where you arrived.
+		age = last - r.ev_ability
+		if r.ev_ability >= 0 and age < 24 and r.ability == SimStep.ABILITY_BLINK:
+			var from := Vector2(r.blink_x, r.blink_y) * PX
+			var k := 1.0 - age / 24.0
+			var rv := game.arena.rider_view(p) if game.arena != null else null
+			if rv != null and age < 14:
+				rv.draw_ghost(self, from, Color(0.7, 0.45, 1.0, 0.55 * k))
+			for c in [from, pos]:
+				for i in 6:
+					var a := TAU * i / 6.0 + age * 0.1
+					draw_circle(c + Vector2.from_angle(a) * (6.0 + age * 1.2), 2.0 * k, Color(0.8, 0.6, 1.0, k))
+		elif r.ev_ability >= 0 and age < 14:  # shrink / shield switched on: a ring in its colour
+			draw_arc(pos, 22.0 - age, 0, TAU, 24, Color(ABILITY_COL[r.ability], 1.0 - age / 14.0), 2.0)
+		# Parry: a bright star between the two, and the word.
+		age = last - r.ev_parry
+		if r.ev_parry >= 0 and age < 40:
+			var mid := (pos + game.render_pos(1 - p)) * 0.5 if pos.distance_to(game.render_pos(1 - p)) < 80.0 else pos
+			if age < 12:
+				var k := 1.0 - age / 12.0
+				for i in 4:
+					var dir := Vector2.from_angle(PI * i / 4.0)
+					draw_line(mid - dir * 16.0 * k, mid + dir * 16.0 * k, Color(1, 1, 1, k), 2.0)
+				draw_circle(mid, 5.0 * k, Color(0.8, 0.95, 1, k))
+			_float_text(font, pos + Vector2(0, -28 - age * 0.3), "PARRY!", Color(0.7, 0.95, 1), 1.0 - age / 40.0)
+		# Shield ability blocks: the bubble bursts.
+		age = last - r.ev_block
+		if r.ev_block >= 0 and age < 30:
+			if age < 14:
+				draw_arc(pos, 22.0 + age * 2.0, 0, TAU, 32, Color(0.6, 0.85, 1, 1.0 - age / 14.0), 3.0)
+			_float_text(font, pos + Vector2(0, -28 - age * 0.3), "BLOCKED", Color(0.6, 0.85, 1), 1.0 - age / 30.0)
+		# Temporary shield used up: gold shards.
+		age = last - r.ev_ward
+		if r.ev_ward >= 0 and age < 30:
+			for i in 8:
+				var a := TAU * i / 8.0
+				var q := pos + Vector2.from_angle(a) * (10.0 + age * 1.5)
+				draw_line(q, q + Vector2.from_angle(a) * 4.0, Color(1, 0.82, 0.3, 1.0 - age / 30.0), 2.0)
+			_float_text(font, pos + Vector2(0, -28 - age * 0.3), "SHIELD BROKE", Color(1, 0.82, 0.3), 1.0 - age / 30.0)
+
+
+func _float_text(font: Font, at: Vector2, text: String, col: Color, a: float) -> void:
+	if a <= 0.0:
+		return
+	var w := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 9).x
+	var p := (at - Vector2(w * 0.5, 0)).round()
+	draw_string_outline(font, p, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, 4, Color(0, 0, 0, a))
+	draw_string(font, p, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(col, a))
 
 
 # ---------------------------------------------------------------- armor burst

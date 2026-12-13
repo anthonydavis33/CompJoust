@@ -3,7 +3,7 @@ extends Control
 ## First-time tutorial, on top of a real match against TutorialDummy (Game mode "tutorial":
 ## no ground sinking, no replay). One instruction at a time at the top of the screen, with
 ## animated hints; each step finishes when you've done the thing:
-##   FLAP (5 flaps) > DASH (2 dashes) > JOUST (hit the dummy once) > STAY UP (a tip about
+##   FLAP (5 flaps) > DASH (2 dashes) > DASH UP/DOWN (1) > ABILITY (use it once) > JOUST (hit the dummy once) > STAY UP (a tip about
 ##   the lava and the hand, a few seconds) > FINISH (win the match) > "You're ready!".
 ## Losing restarts the match at the same step; so does winning before the JOUST step. Skip is always there. Done (or skipped) is
 ## remembered in user://menu.cfg, so it runs once, on first launch (Settings has a replay).
@@ -13,6 +13,8 @@ signal finished  ## completed or skipped: leave the tutorial
 const CFG := "user://menu.cfg"
 const W := 640.0
 const DONE_HOLD := 50  ## ticks the "Nice!" shows before the next step
+const ABILITY_STEP := 3
+const JOUST_STEP := 4
 
 const STEPS := [
 	{"id": "flap", "title": "FLAP", "goal": 5,
@@ -21,6 +23,16 @@ const STEPS := [
 	{"id": "dash", "title": "DASH", "goal": 2,
 		"touch": "Swipe left or right to DASH:\na quick burst of speed.",
 		"keys": "Hold Shift and press A or D to DASH."},
+	{"id": "updown", "title": "DASH UP OR DOWN", "goal": 1,
+		"touch": "Swipe UP or DOWN to dash at an angle
+(your weapon strikes that way too).",
+		"keys": "Hold W or S while you dash (Shift+A/D)
+to dash up or down at an angle."},
+	{"id": "ability", "title": "ABILITY", "goal": 1,
+		"touch": "Tap the round button at the bottom to use
+your ability. Change it on the Home screen.",
+		"keys": "Press F to use your ability.
+Change it on the Home screen."},
 	{"id": "joust", "title": "JOUST", "goal": 1,
 		"touch": "The HIGHER lance wins! Get above the\norange rider, then fly down into them.",
 		"keys": "The HIGHER lance wins! Get above the\norange rider, then fly down into them."},
@@ -122,6 +134,12 @@ func on_tick(s: MatchState) -> void:
 		"dash":
 			if me.ev_dash == last:
 				count += 1
+		"updown":
+			if me.ev_dash == last and me.dash_vy != 0:
+				count += 1
+		"ability":
+			if me.ev_ability == last:
+				count += 1
 		"joust":
 			if them.ev_hit == last:
 				count += 1
@@ -137,7 +155,7 @@ func on_tick(s: MatchState) -> void:
 
 ## Called by Game when the tutorial match is over (after the victory sequence).
 func on_match_end(won: bool) -> void:
-	if won and step >= 2:  # jousting reached: a win is the real thing
+	if won and step >= JOUST_STEP:  # jousting reached: a win is the real thing
 		_show_complete()
 	elif won:  # won before learning to flap and dash: a fresh dummy, carry on
 		game.start_match()
@@ -185,6 +203,11 @@ func _show_complete() -> void:
 func _finish() -> void:
 	mark_done()
 	finished.emit()
+
+
+## The ability button appears from the ABILITY step on (one new thing at a time).
+func ability_unlocked() -> bool:
+	return _complete or step >= ABILITY_STEP
 
 
 ## True if a touch at `pos` hits the tutorial's own buttons (it must not flap).
@@ -243,6 +266,18 @@ func _draw() -> void:
 				draw_circle(q, 6.0 - i, Color(1, 1, 1, 0.3 * (1.0 - i / 6.0) * (1.0 - k)))
 			draw_circle(p, 9.0, Color(1, 1, 1, 0.75 * (1.0 - k * 0.6)))
 			draw_string(get_theme_default_font(), Vector2(W * 0.5 - 40, 280), "SWIPE", HORIZONTAL_ALIGNMENT_CENTER, 80, 11, Color(1, 1, 1, 0.8))
+		"updown":  # a finger swiping up, then down
+			var k := fposmod(t * 0.9, 1.0)
+			var dir := 1.0 if fposmod(t * 0.45, 1.0) < 0.5 else -1.0
+			var p := Vector2(W * 0.5, 230.0 - dir * 40.0 + dir * 80.0 * _ease(k))
+			for i in 6:
+				var q := p - Vector2(0, dir * i * 9.0)
+				draw_circle(q, 6.0 - i, Color(1, 1, 1, 0.3 * (1.0 - i / 6.0) * (1.0 - k)))
+			draw_circle(p, 9.0, Color(1, 1, 1, 0.75 * (1.0 - k * 0.6)))
+			draw_string(get_theme_default_font(), Vector2(W * 0.5 + 20, 236), "SWIPE", HORIZONTAL_ALIGNMENT_LEFT, 80, 11, Color(1, 1, 1, 0.8))
+		"ability":  # a ring pulsing round the button
+			var k := fposmod(t * 1.2, 1.0)
+			draw_arc(Game.ABILITY_BTN, Game.ABILITY_BTN_R + 4.0 + k * 16.0, 0, TAU, 32, Color(1, 0.85, 0.3, 0.8 * (1.0 - k)), 3.0)
 		"joust", "finish":  # a bouncing arrow over the target
 			var op := game.render_pos(1) + Vector2(0, -34.0 - 4.0 * absf(sin(t * 5.0)))
 			var col := Color(1.0, 0.55, 0.18)

@@ -1,19 +1,20 @@
 class_name Replay
 extends RefCounted
 ## Match input log. A replay is everything needed to re-simulate a match exactly:
-## sim version, seed, sim tunables, and one byte of input per tick.
+## sim version, seed, sim tunables (which include both players' kits), and the inputs.
 ## Hash checkpoints every CHECKPOINT_INTERVAL ticks pinpoint where a desync starts.
 ##
 ## Binary format (little-endian), see DESIGN.md "Replay format":
 ##   "CJRP" | u32 format_version | u32 sim_version | i64 seed
 ##   u32 n_tunables | n × (pascal_string key, i64 value)       (sorted by key)
 ##   pascal_string meta_json
-##   u32 n_ticks | n_ticks bytes (low nibble = P1 input, high nibble = P2)
+##   u32 n_ticks | 2 × n_ticks bytes (per tick: P1 input, P2 input)   (format 2; format 1 packed
+##                 both 4-bit inputs into one byte per tick)
 ##   u32 n_checkpoints | n × i64 hash
 ##   i64 final_tick | i64 final_hash | u32 result
 
 const MAGIC := "CJRP"
-const FORMAT_VERSION := 1
+const FORMAT_VERSION := 2
 const CHECKPOINT_INTERVAL := 60
 const EXTENSION := "cjr"
 
@@ -21,7 +22,7 @@ var format_version := FORMAT_VERSION
 var sim_version := SimConst.SIM_VERSION
 var match_seed := 0
 var tunables := {}
-var inputs := PackedByteArray()
+var inputs := PackedByteArray()  ## 2 bytes per tick: P1, P2
 var checkpoints := PackedInt64Array()
 var final_tick := 0
 var final_hash := 0
@@ -43,8 +44,9 @@ func begin(t: SimTunables, p_seed: int, mode: String) -> void:
 
 ## Call once per simulated tick, after SimStep.step.
 func record(in0: int, in1: int, after: MatchState) -> void:
-	inputs.append((in0 & SimInput.MASK) | ((in1 & SimInput.MASK) << 4))
-	if inputs.size() % CHECKPOINT_INTERVAL == 0:
+	inputs.append(in0 & SimInput.MASK)
+	inputs.append(in1 & SimInput.MASK)
+	if ticks() % CHECKPOINT_INTERVAL == 0:
 		checkpoints.append(after.checksum())
 
 
@@ -54,10 +56,14 @@ func finish(s: MatchState) -> void:
 	result = s.result
 
 
+func ticks() -> int:
+	return inputs.size() / 2
+
+
 func input_at(tick: int, idx: int) -> int:
-	if tick < 0 or tick >= inputs.size():
+	if tick < 0 or tick >= ticks():
 		return SimInput.NONE
-	return (inputs[tick] >> (4 * idx)) & SimInput.MASK
+	return inputs[tick * 2 + idx] & SimInput.MASK
 
 
 func make_tunables() -> SimTunables:
@@ -81,7 +87,7 @@ func save(path: String) -> Error:
 		f.store_pascal_string(str(k))
 		f.store_64(int(tunables[k]))
 	f.store_pascal_string(JSON.stringify(meta))
-	f.store_32(inputs.size())
+	f.store_32(ticks())
 	f.store_buffer(inputs)
 	f.store_32(checkpoints.size())
 	for h in checkpoints:
@@ -112,7 +118,7 @@ static func load_file(path: String) -> Replay:
 	var m: Variant = JSON.parse_string(f.get_pascal_string())
 	r.meta = m if m is Dictionary else {}
 	var n_ticks := f.get_32()
-	r.inputs = f.get_buffer(n_ticks)
+	r.inputs = f.get_buffer(n_ticks * 2)
 	var n_cp := f.get_32()
 	for i in n_cp:
 		r.checkpoints.append(f.get_64())

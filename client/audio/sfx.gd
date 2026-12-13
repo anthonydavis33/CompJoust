@@ -42,6 +42,16 @@ func _ready() -> void:
 	_streams["warn"] = _tone(700.0, 700.0, 0.08, 0.0, 0.25)
 	_streams["end"] = _tone(300.0, 650.0, 0.6, 0.0, 0.4)
 	_streams["click"] = _tone(1200.0, 900.0, 0.03, 0.0, 0.25)
+	# Arsenal (sim v8)
+	_streams["swing"] = _tone(600.0, 180.0, 0.16, 0.85, 0.4)  # axe whoosh
+	_streams["parry"] = _tone(2400.0, 1700.0, 0.18, 0.15, 0.55)  # sword ring
+	_streams["block"] = _tone(260.0, 420.0, 0.2, 0.3, 0.55)  # shield thud
+	_streams["blink"] = _tone(1800.0, 300.0, 0.14, 0.2, 0.3)
+	_streams["shrink"] = _tone(900.0, 1800.0, 0.2, 0.0, 0.3)
+	_streams["shield"] = _tone(400.0, 800.0, 0.18, 0.05, 0.3)
+	_streams["pickup"] = _tone(700.0, 1600.0, 0.2, 0.0, 0.35)
+	_streams["ward"] = _tone(1300.0, 500.0, 0.25, 0.25, 0.5)  # temporary shield breaks
+	_streams["item"] = _tone(1000.0, 1200.0, 0.1, 0.0, 0.18)  # a pickup appears
 	for i in VOICES:
 		var p := AudioStreamPlayer.new()
 		p.bus = "SFX"

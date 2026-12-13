@@ -1,8 +1,10 @@
 class_name RiderState
 extends RefCounted
 ## One rider. Plain integers only; order in write_to/read_from is the snapshot format.
+## Event ticks (ev_*): the tick on which the event last happened (-1 = never). Rendering
+## and audio read these to trigger effects; they never feed back into rules.
 
-const FIELD_COUNT := 24
+const FIELD_COUNT := 41
 
 var x := 0  ## centre, subpixels
 var y := 0  ## centre, subpixels
@@ -12,15 +14,10 @@ var facing := 1  ## -1 left, +1 right
 var lives := 3  ## 3 = armor intact, 2 = helmet only, 1 = bare, 0 = round lost
 var invuln := 0  ## ticks remaining
 var dash_ticks := 0  ## ticks of dash remaining
-var dash_dir := 0
+var dash_dir := 0  ## -1 / +1
 var dash_cd := 0  ## ticks until a dash is allowed
 var grounded := 0  ## 1 if standing on ground or a ledge after this tick
 var hand_timer := 0  ## ticks inside the hand's reach (it grabs at hand_delay); < 0: just escaped, it can't grab again yet
-var grabbed := 0  ## 1 = held by the hand: pulled down, weak flaps, loses every clash
-var grab_side := 0  ## which side the hand reached in from (-1 left, +1 right): visual only
-var grab_y := 0  ## rider y where the hand caught them: climbing grab_escape above it breaks free
-# Event ticks: the tick on which the event last happened (-1 = never).
-# Rendering and audio read these to trigger effects; they never feed back into rules.
 var ev_flap := -1
 var ev_dash := -1
 var ev_ceiling := -1
@@ -30,6 +27,26 @@ var ev_grab := -1
 var ev_respawn := -1
 var death_x := 0  ## x where the last lava touch / hand grab happened (for effects)
 var dazed := 0  ## 1 = dazed off the ceiling until landing: no control, loses every clash with an undazed rider
+var grabbed := 0  ## 1 = held by the hand: pulled down, weak flaps, loses every clash
+var grab_side := 0  ## which side the hand reached in from (-1 left, +1 right): visual only
+var grab_y := 0  ## rider y where the hand caught them: climbing grab_escape above it breaks free
+var weapon := 0  ## SimStep.WEAPON_*: lance, axe or sword (from the match's kit)
+var ability := 0  ## SimStep.ABILITY_*: blink, shrink or shield (from the match's kit)
+var dash_vy := 0  ## -1 up, +1 down, 0 level: the current/last dash's tilt (45 degrees)
+var atk := 0  ## ticks left of the weapon's special window: the axe's swing arc, the sword's parry
+var stun := 0  ## ticks of stagger after being parried: no dash or ability, loses every clash
+var ab_cd := 0  ## ticks until the ability can be used again
+var ab_ticks := 0  ## ticks left of an active shrink or shield
+var speed := 0  ## ticks left of the speed-boost pickup
+var ward := 0  ## ticks left of the temporary-shield pickup (absorbs one hit)
+var ev_ability := -1
+var ev_parry := -1  ## this rider parried
+var ev_block := -1  ## this rider's shield blocked a hit
+var ev_pickup := -1
+var pickup_kind := 0  ## last pickup: SimStep.ITEM_*
+var ev_ward := -1  ## this rider's temporary shield absorbed a hit
+var blink_x := 0  ## where the last blink started (for effects)
+var blink_y := 0
 
 
 func write_to(a: PackedInt64Array) -> void:
@@ -57,11 +74,28 @@ func write_to(a: PackedInt64Array) -> void:
 	a.append(grabbed)
 	a.append(grab_side)
 	a.append(grab_y)
+	a.append(weapon)
+	a.append(ability)
+	a.append(dash_vy)
+	a.append(atk)
+	a.append(stun)
+	a.append(ab_cd)
+	a.append(ab_ticks)
+	a.append(speed)
+	a.append(ward)
+	a.append(ev_ability)
+	a.append(ev_parry)
+	a.append(ev_block)
+	a.append(ev_pickup)
+	a.append(pickup_kind)
+	a.append(ev_ward)
+	a.append(blink_x)
+	a.append(blink_y)
 
 
 ## Returns the offset just past this rider's fields.
 func read_from(a: PackedInt64Array, o: int) -> int:
-	x = a[o]
+	x = a[o + 0]
 	y = a[o + 1]
 	vx = a[o + 2]
 	vy = a[o + 3]
@@ -85,6 +119,23 @@ func read_from(a: PackedInt64Array, o: int) -> int:
 	grabbed = a[o + 21]
 	grab_side = a[o + 22]
 	grab_y = a[o + 23]
+	weapon = a[o + 24]
+	ability = a[o + 25]
+	dash_vy = a[o + 26]
+	atk = a[o + 27]
+	stun = a[o + 28]
+	ab_cd = a[o + 29]
+	ab_ticks = a[o + 30]
+	speed = a[o + 31]
+	ward = a[o + 32]
+	ev_ability = a[o + 33]
+	ev_parry = a[o + 34]
+	ev_block = a[o + 35]
+	ev_pickup = a[o + 36]
+	pickup_kind = a[o + 37]
+	ev_ward = a[o + 38]
+	blink_x = a[o + 39]
+	blink_y = a[o + 40]
 	return o + FIELD_COUNT
 
 
@@ -113,3 +164,20 @@ func copy_from(o: RiderState) -> void:
 	grabbed = o.grabbed
 	grab_side = o.grab_side
 	grab_y = o.grab_y
+	weapon = o.weapon
+	ability = o.ability
+	dash_vy = o.dash_vy
+	atk = o.atk
+	stun = o.stun
+	ab_cd = o.ab_cd
+	ab_ticks = o.ab_ticks
+	speed = o.speed
+	ward = o.ward
+	ev_ability = o.ev_ability
+	ev_parry = o.ev_parry
+	ev_block = o.ev_block
+	ev_pickup = o.ev_pickup
+	pickup_kind = o.pickup_kind
+	ev_ward = o.ev_ward
+	blink_x = o.blink_x
+	blink_y = o.blink_y

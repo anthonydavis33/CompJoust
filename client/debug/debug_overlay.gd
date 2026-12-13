@@ -21,16 +21,18 @@ func _draw() -> void:
 		var r := s.riders[p]
 		var pos := game.render_pos(p)
 		var col: Color = COLORS[p]
-		var tip_y := pos.y + t.lance_tip_offset_y * PX
+		var tip_y := pos.y + (SimStep.lance_tip_y(r, t) - r.y) * PX
 		tips.append(tip_y)
 		# Equal-height band: if the other rider's tip is inside it, contact = bounce.
 		draw_rect(Rect2(0, tip_y - thr, 640, thr * 2), Color(col, 0.10))
 		draw_line(Vector2(0, tip_y), Vector2(640, tip_y), Color(col, 0.8), 1.0)
 		# Hitbox (+ wrap copy).
-		var box := Rect2(pos.x - t.rider_w * PX * 0.5, pos.y - t.rider_h * PX * 0.5, t.rider_w * PX, t.rider_h * PX)
+		var hw := SimStep.half_w(r, t) * PX
+		var hh := SimStep.half_h(r, t) * PX
+		var box := Rect2(pos.x - hw, pos.y - hh, hw * 2.0, hh * 2.0)
 		for off in [0.0, -640.0, 640.0]:
 			draw_rect(Rect2(box.position + Vector2(off, 0), box.size), Color(0, 1, 1), false, 1.0)
-		draw_circle(Vector2(pos.x + r.facing * (t.rider_w * PX * 0.5 + RiderView.LANCE_REACH), tip_y), 1.5, Color(1, 0, 1))
+		draw_circle(Vector2(pos.x + r.facing * (hw + RiderView.LANCE_REACH), tip_y), 1.5, Color(1, 0, 1))
 		var info := "P%d x%.1f y%.1f v(%.2f,%.2f) L%d inv%d dash%d cd%d hand%d%s" % [
 			p + 1, r.x * PX, r.y * PX, r.vx * PX, r.vy * PX, r.lives, r.invuln, r.dash_ticks, r.dash_cd,
 			r.hand_timer, " G" if r.grounded else ""]

@@ -3,7 +3,7 @@ extends RefCounted
 ## Fixed units and arena layout. Not tunable at runtime: changing anything here
 ## changes simulation results, so bump SIM_VERSION and re-record golden replays.
 
-const SIM_VERSION := 7
+const SIM_VERSION := 8
 
 ## 1 px = 256 subpixel units. All sim positions/velocities are in subpixels.
 const SUB := 256
@@ -24,6 +24,17 @@ const LEDGES := [
 	[40 * SUB, 180 * SUB, 240 * SUB],
 	[460 * SUB, 600 * SUB, 240 * SUB],
 	[250 * SUB, 390 * SUB, 140 * SUB],
+]
+
+## Where pickups appear (centres), mirror-symmetric: over each side ledge, over the top ledge,
+## low in the middle, and high on each side. The match RNG picks one.
+const ITEM_SPOTS := [
+	[110 * SUB, 214 * SUB],
+	[530 * SUB, 214 * SUB],
+	[320 * SUB, 114 * SUB],
+	[320 * SUB, 262 * SUB],
+	[150 * SUB, 84 * SUB],
+	[490 * SUB, 84 * SUB],
 ]
 
 const SPAWN_X := [160 * SUB, 480 * SUB]

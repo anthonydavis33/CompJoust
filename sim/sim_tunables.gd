@@ -35,6 +35,51 @@ extends Resource
 @export var dash_cooldown: int = 90  ## counted from dash start
 @export var flap_cancels_dash: int = 1  ## 1 = a flap during a dash ends it (dash cancel)
 
+# --- Directional dash (sim v8) ---
+## 1 = swiping up or down dashes at 45 degrees (up/down-forward on a pure vertical swipe).
+## The dash covers the same distance; each axis gets dash_speed * 181 / 256.
+@export var dash_vertical: int = 1
+
+# --- Weapons (sim v8). The lance uses the Dash values above. ---
+## Axe: a short lunge whose swing sweeps a half-circle in front of you (tilted with the dash).
+## Anyone in it is hit whatever the heights. One hit per swing; long cooldown.
+@export var axe_dash_ticks: int = 5  ## 30 px lunge
+@export var axe_cooldown: int = 90
+@export var axe_swing_ticks: int = 14  ## the swing's length; its arc is live after the wind-up
+@export var axe_windup: int = 4  ## ticks the axe is raised before the arc goes live (a tell)
+@export var axe_reach: int = 9728  ## 38 px from your centre
+## Sword: a shorter dash that recharges fast. Its first sword_parry_ticks parry: a hit that
+## would land on you from the front is turned back, and the attacker is staggered.
+@export var sword_dash_ticks: int = 7  ## 42 px
+@export var sword_cooldown: int = 75
+@export var sword_parry_ticks: int = 7
+@export var parry_stun: int = 50  ## stagger: no dash or ability, loses every clash
+@export var parry_knockback_x: int = 1024
+
+# --- Abilities (sim v8): one per kit, on the ability button ---
+@export var abilities_on: int = 1
+@export var blink_dist: int = 15360  ## 60 px, the lance dash's distance, the way you face
+@export var blink_cd: int = 300
+@export var shrink_ticks: int = 240
+@export var shrink_pct: int = 60  ## hitbox (and lance height offset) at 60 %
+@export var shrink_cd: int = 600  ## counted from activation
+@export var shield_ticks: int = 90  ## blocks the first hit in this window, from any side
+@export var shield_cd: int = 720
+
+# --- Pickups (sim v8): appear on the field, work the moment you touch them ---
+@export var items_on: int = 1
+@export var item_first: int = 480  ## first pickup at 8 s
+@export var item_gap: int = 420  ## next one 7 s after the last was taken or faded
+@export var item_life: int = 600  ## fades after 10 s
+@export var item_size: int = 5120  ## 20 px pickup box
+@export var speed_ticks: int = 360  ## speed boost: 6 s
+@export var speed_pct: int = 150  ## top speed and flap push
+@export var ward_ticks: int = 900  ## temporary shield: absorbs one hit, fades after 15 s
+
+# --- The players' kits (sim v8): weapon + 4 * ability, set per match ---
+@export var kit_p1: int = 0
+@export var kit_p2: int = 0
+
 # --- Joust ---
 @export var equal_height_threshold: int = 1024  ## 4 px between lance tips = bounce, no damage
 @export var back_hits: int = 1  ## 1 = riding lance-level into an opponent's back always hits, whatever the heights
@@ -86,6 +131,11 @@ const SIM_KEYS := [
 	"normal_ticks", "sink_ticks", "sink_depth", "hand_zone", "hand_delay", "grab_flap_pct", "grab_pull", "grab_escape", "grab_regrab_ticks", "grab_hold_vx_div", "respawn_invuln",
 	"invuln_protects_env", "sudden_death_tick", "lava_rise_interval", "lava_rise_step",
 	"lava_min_y", "hard_cap_tick",
+	"dash_vertical", "axe_dash_ticks", "axe_cooldown", "axe_swing_ticks", "axe_windup", "axe_reach",
+	"sword_dash_ticks", "sword_cooldown", "sword_parry_ticks", "parry_stun", "parry_knockback_x",
+	"abilities_on", "blink_dist", "blink_cd", "shrink_ticks", "shrink_pct", "shrink_cd", "shield_ticks", "shield_cd",
+	"items_on", "item_first", "item_gap", "item_life", "item_size", "speed_ticks", "speed_pct", "ward_ticks",
+	"kit_p1", "kit_p2",
 ]
 const CLIENT_KEYS := ["swipe_min_px", "swipe_max_ms"]
 
@@ -104,7 +154,14 @@ const RANGES := {
 	"grab_escape": [0, 40960], "grab_regrab_ticks": [0, 600], "grab_hold_vx_div": [1, 64],
 	"respawn_invuln": [0, 600], "invuln_protects_env": [0, 1], "sudden_death_tick": [60, 36000],
 	"lava_rise_interval": [1, 600], "lava_rise_step": [0, 4096], "lava_min_y": [0, 92160],
-	"hard_cap_tick": [60, 54000], "swipe_min_px": [4, 320], "swipe_max_ms": [16, 1000],
+	"hard_cap_tick": [60, 54000],
+	"dash_vertical": [0, 1], "axe_dash_ticks": [0, 30], "axe_cooldown": [0, 600], "axe_swing_ticks": [0, 60], "axe_windup": [0, 30],
+	"axe_reach": [0, 20480], "sword_dash_ticks": [0, 30], "sword_cooldown": [0, 600], "sword_parry_ticks": [0, 60],
+	"parry_stun": [0, 300], "parry_knockback_x": [0, 4096], "abilities_on": [0, 1], "blink_dist": [0, 40960],
+	"blink_cd": [0, 1800], "shrink_ticks": [0, 1200], "shrink_pct": [30, 100], "shrink_cd": [0, 1800],
+	"shield_ticks": [0, 600], "shield_cd": [0, 1800], "items_on": [0, 1], "item_first": [0, 3600],
+	"item_gap": [0, 3600], "item_life": [1, 3600], "item_size": [512, 20480], "speed_ticks": [0, 1800],
+	"speed_pct": [100, 300], "ward_ticks": [0, 3600], "kit_p1": [0, 10], "kit_p2": [0, 10], "swipe_min_px": [4, 320], "swipe_max_ms": [16, 1000],
 }
 
 

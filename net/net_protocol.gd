@@ -18,7 +18,7 @@ extends RefCounted
 ##               opp_tick    = opponent's latest reported sim tick (for time sync)
 ##               start/n     = opponent inputs for ticks start..start+n-1
 
-const PROTOCOL := 2  ## 2: leavers play on as NONE inputs, rematch
+const PROTOCOL := 3  ## 2: leavers play on as NONE inputs, rematch. 3: 7-bit inputs, kits (sim v8)
 const DEFAULT_PORT := 7777
 const CHANNELS := 2
 const CH_CONTROL := 0

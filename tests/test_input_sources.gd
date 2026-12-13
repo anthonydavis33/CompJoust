@@ -17,7 +17,7 @@ class RandomSource:
 		if SimRng.pick(rng, 100) >= percent:
 			return SimInput.NONE
 		rng = SimRng.next(rng)
-		return SimRng.pick(rng, 16)  # includes invalid combos on purpose
+		return SimRng.pick(rng, SimInput.MASK + 1)  # includes invalid combos on purpose
 
 
 class PatternSource:
