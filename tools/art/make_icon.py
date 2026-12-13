@@ -5,7 +5,8 @@
 
 Writes art/brand/: icon.png (512, desktop/project icon), icon_192.png (Android legacy),
 icon_fg_432.png and icon_bg_432.png (Android adaptive foreground/background),
-splash.png (1280x720 boot splash) and logo.png (the title on transparent, for later use).
+splash.png (1280x720 boot splash), logo.png (the title on transparent, for later use),
+discord_icon.png (512 server icon) and discord_banner.png (960x540 server banner).
 The title is drawn in an original 5x7 pixel font (below), so no font files are involved.
 """
 from __future__ import annotations
@@ -153,6 +154,10 @@ def main() -> None:
     sp.alpha_composite(r3, ((640 - r3.width) // 2, 316 - r3.height))
     sp.resize((1280, 720), Image.NEAREST).save(OUT / "splash.png")
     logo(["FLYING WITH", "SHARP OBJECTS"], 1).save(OUT / "logo.png")
+    # Discord: server icon (512, shown as a circle: same framing as the launcher icon) and
+    # server banner / invite splash (960x540, the boot splash scaled down).
+    crop.resize((512, 512), Image.LANCZOS).save(OUT / "discord_icon.png")
+    sp.resize((960, 540), Image.NEAREST).save(OUT / "discord_banner.png")
     print("wrote", sorted(p.name for p in OUT.glob("*.png")))
 
 

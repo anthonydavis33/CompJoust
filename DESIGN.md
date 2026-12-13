@@ -440,6 +440,7 @@ The art in `art/brand/` is made from the in-game Knight on the Winged Warhorse (
 | `icon.png` | Project/desktop icon, the same composite at 512 px. |
 | `splash.png` | Boot splash, 640x360 at 2x: the title over the rider. Shown with Keep stretch, no filtering, on a navy background colour. |
 | `logo.png` | The title alone at 1 px per font pixel, for later use. |
+| `discord_icon.png`, `discord_banner.png` | Discord server icon (512, the launcher framing; Discord shows it as a circle) and banner (960x540, the splash scaled down). |
 
 ## Audio and feel
 
