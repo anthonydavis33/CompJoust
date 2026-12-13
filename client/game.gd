@@ -479,6 +479,7 @@ func _play_events() -> void:
 			Sfx.play("respawn")
 	if state.ev_bounce == last:
 		Sfx.play("bounce")
+	_buzz_events(last)
 	# Countdown beeps before the ground sinks.
 	var to_sink := tunables.normal_ticks - state.tick
 	if to_sink > 0 and to_sink <= 180:
@@ -486,6 +487,24 @@ func _play_events() -> void:
 		if sec != _last_warn_sec:
 			_last_warn_sec = sec
 			Sfx.play("warn")
+
+
+## Vibration on the phone for what happened on tick `last`: strong when you are hit or
+## fall into the lava or the hand, lighter when you hit the opponent, a tick on a lance clash.
+## Off for replays and bot-vs-bot (nobody is playing).
+func _buzz_events(last: int) -> void:
+	if mode in ["replay", "botbot"]:
+		return
+	var me := local_player() if mode == "online" else 0
+	for p in 2:
+		var r := state.riders[p]
+		var mine := p == me or mode == "local2p"
+		if r.ev_hit == last:
+			Sfx.buzz(70 if mine else 35, 1.0 if mine else 0.5)
+		if mine and (r.ev_lava == last or r.ev_grab == last):
+			Sfx.buzz(110, 1.0)
+	if state.ev_bounce == last:
+		Sfx.buzz(20, 0.4)
 
 
 # ---------------------------------------------------------------- end of match

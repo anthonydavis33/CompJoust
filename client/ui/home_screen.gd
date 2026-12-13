@@ -79,13 +79,13 @@ func _build_top_bar() -> void:
 	who.pressed.connect(func() -> void: select_tab("profile"))
 	add_child(who)
 	var title := Label.new()
-	title.text = "COMPJOUST"
-	title.add_theme_font_size_override("font_size", 18)
+	title.text = "FLYING WITH SHARP OBJECTS"
+	title.add_theme_font_size_override("font_size", 15)
 	title.add_theme_color_override("font_color", UiStyle.GOLD)
 	title.add_theme_constant_override("outline_size", 5)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	title.position = Vector2(ArenaView.W - 210, 2)
-	title.size = Vector2(200, TOP_H - 4)
+	title.position = Vector2(ArenaView.W - 330, 2)
+	title.size = Vector2(320, TOP_H - 4)
 	add_child(title)
 
 

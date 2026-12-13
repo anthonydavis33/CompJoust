@@ -2,6 +2,13 @@
 
 Living record of every decision and tunable. Update it in the same commit as the code change.
 
+**Working title: Flying With Sharp Objects** (2026-12-12). The app shows this name: the launcher (`config/name`, Android `package/name`) and the home screen title.
+- The repo, folder, server and tool names stay "CompJoust".
+- The Android package id stays `com.compjoust.prototype`, so testers update in place.
+- Renaming moved the PC's `user://` folder (it follows `config/name`), so desktop profiles start fresh. Android isn't affected.
+
+**One round per match, no best-of-N** (2026-12-12). A match is meant to be quick: get in, get out. Players who want more will get it from tournaments (a Later item).
+
 ## Status
 
 - **Phase 1 (deterministic sim + local play):** done. The determinism suite passes on Windows and on a Samsung S24 Ultra (SM-S928U, Snapdragon 8 Gen 3, Android build), with identical golden hashes on both.
@@ -31,7 +38,7 @@ Living record of every decision and tunable. Update it in the same commit as the
 - **RNG:** xorshift32 stored in `MatchState.rng`. Unused by the rules so far; any future randomness must go through it.
 - **Fairness in code.** Each per-rider phase runs for both riders before the next phase. Collision is symmetric. Only the exact-overlap tie-break (`_contact_side`) can fall back to a fixed side, and only when position, velocity and facing are all identical.
 - **Tunables in the match config.** `SimTunables.SIM_KEYS` are stored in every replay and hashed separately (`tunables.checksum()`). In Phase 2 the server sends them at match start. `CLIENT_KEYS` (swipe detection) are local only.
-- **Best-of-N later.** `MatchState` is one round. A series wrapper will own several rounds; the sim doesn't need changes.
+- **One round per match.** `MatchState` is one round, and there is no best-of-N (see the decision at the top). Tournaments will chain matches instead.
 
 ## Input
 
@@ -414,6 +421,39 @@ Every slot without art falls back to a procedural effect.
 - **Cost:** about 1 subscription generation per image or edit, and 1 per "lite" VFX. The starter set (24 items) cost about 35 generations.
 
 **Avoiding Joust's look.** The starter mounts are a winged warhorse and a griffin. A knight on an ostrich is the signature look of *Joust*, and the brief asks for an original look.
+
+## Audio and feel
+
+`Sfx` (autoload, `client/audio/sfx.gd`) owns sound effects, music, vibration and their settings.
+
+**Buses.** Master has two child buses, Music and SFX, created at startup. A volume at 0 mutes its bus.
+
+**Sound effects.** Placeholder tones synthesized at startup; there are no sound files.
+
+**Music.** Placeholder chiptune loops, made by `tools/audio/make_music.py` (numpy, no samples) into `art/audio/`:
+
+| Track | File | Key | Tempo | Length |
+|---|---|---|---|---|
+| menu | `music_menu.wav` | D minor | 96 bpm | 40 s |
+| battle | `music_battle.wav` | A minor | 150 bpm | 25.6 s |
+
+- The files are 22 kHz mono WAV; Godot compresses them to QOA on import.
+- Notes that ring past the end of a loop are wrapped onto its start, so loops don't click.
+- `Sfx.music(track)` cross-fades over 0.6 s and sets the loop in code.
+- Menu screens play "menu"; matches (including replays) play "battle".
+
+**Vibration** (`Sfx.buzz(ms, strength)`; phones only; needs the Android VIBRATE permission). Triggered from `Game._buzz_events`, once per simulated tick:
+
+| Event | Vibration |
+|---|---|
+| You are hit | 70 ms, full strength |
+| You hit the opponent | 35 ms, half strength |
+| You fall in the lava or get grabbed by the hand | 110 ms |
+| Lance clash (bounce) | 20 ms |
+
+There is no vibration in replays or bot-vs-bot. In Local 2P both riders count as "you".
+
+**Settings.** The AUDIO & FEEL section at the top of the Settings tab has Music volume (default 0.6), Sound effects volume (default 0.8) and Vibration (default on). They are saved in `user://settings.cfg`.
 
 ## Profile
 

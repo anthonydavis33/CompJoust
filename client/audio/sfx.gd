@@ -1,17 +1,36 @@
 extends Node
-## Autoload "Sfx". Placeholder sound effects synthesized at startup (no asset files).
-## Client-side only: floats and engine RNG are fine here.
+## Autoload "Sfx": sound effects (placeholder tones synthesized at startup, no asset files),
+## music (art/audio/, made by tools/audio/make_music.py), haptics, and the audio settings
+## (user://settings.cfg). Client-side only: floats and engine RNG are fine here.
 
 const RATE := 22050
 const VOICES := 8
+const SETTINGS_PATH := "user://settings.cfg"
+const TRACKS := {"menu": "res://art/audio/music_menu.wav", "battle": "res://art/audio/music_battle.wav"}
+const FADE := 0.6  ## seconds to cross-fade between tracks
+
+## Settings (0..1 volumes); change with set_setting().
+var music_volume := 0.6
+var sfx_volume := 0.8
+var haptics := true
 
 var muted := false
 var _streams := {}
 var _players: Array[AudioStreamPlayer] = []
 var _next := 0
+var _music: Array[AudioStreamPlayer] = []  ## two players for cross-fades
+var _music_on := 0
+var _track := ""
 
 
 func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	for bus in ["Music", "SFX"]:
+		AudioServer.add_bus()
+		var i := AudioServer.bus_count - 1
+		AudioServer.set_bus_name(i, bus)
+		AudioServer.set_bus_send(i, "Master")
+	_load_settings()
 	_streams["flap"] = _tone(200.0, 120.0, 0.06, 0.35, 0.22)
 	_streams["ceiling"] = _tone(1500.0, 500.0, 0.14, 0.45, 0.55)
 	_streams["hit"] = _tone(320.0, 60.0, 0.28, 0.75, 0.75)
@@ -22,10 +41,19 @@ func _ready() -> void:
 	_streams["respawn"] = _tone(500.0, 1000.0, 0.16, 0.0, 0.3)
 	_streams["warn"] = _tone(700.0, 700.0, 0.08, 0.0, 0.25)
 	_streams["end"] = _tone(300.0, 650.0, 0.6, 0.0, 0.4)
+	_streams["click"] = _tone(1200.0, 900.0, 0.03, 0.0, 0.25)
 	for i in VOICES:
 		var p := AudioStreamPlayer.new()
+		p.bus = "SFX"
 		add_child(p)
 		_players.append(p)
+	for i in 2:
+		var m := AudioStreamPlayer.new()
+		m.bus = "Music"
+		m.volume_db = -80.0
+		add_child(m)
+		_music.append(m)
+	_apply()
 
 
 func play(sound: String) -> void:
@@ -35,6 +63,71 @@ func play(sound: String) -> void:
 	_next = (_next + 1) % _players.size()
 	p.stream = _streams[sound]
 	p.play()
+
+
+## Start a music track ("menu", "battle"), or "" for silence, cross-fading from the current one.
+## Asking for the track already playing does nothing.
+func music(track: String) -> void:
+	if track == _track:
+		return
+	_track = track
+	var old := _music[_music_on]
+	if old.playing:
+		var tw := create_tween()
+		tw.tween_property(old, "volume_db", -80.0, FADE).set_trans(Tween.TRANS_SINE)
+		tw.tween_callback(old.stop)
+	if track == "" or not TRACKS.has(track) or not ResourceLoader.exists(TRACKS[track]):
+		return
+	_music_on = 1 - _music_on
+	var p := _music[_music_on]
+	var w := load(TRACKS[track]) as AudioStreamWAV
+	if w != null:
+		w.loop_mode = AudioStreamWAV.LOOP_FORWARD
+		w.loop_begin = 0
+		w.loop_end = int(w.get_length() * w.mix_rate)
+	p.stream = w
+	p.volume_db = -30.0
+	p.play()
+	create_tween().tween_property(p, "volume_db", 0.0, FADE).set_trans(Tween.TRANS_SINE)
+
+
+## A short vibration (phones only; off in settings = nothing). `strength` 0..1.
+func buzz(ms: int, strength: float = 1.0) -> void:
+	if haptics and OS.has_feature("mobile"):
+		Input.vibrate_handheld(ms, clampf(strength, 0.05, 1.0))
+
+
+## Change a setting ("music", "sfx" volume 0..1; "haptics" bool), apply it and save.
+func set_setting(key: String, value: Variant) -> void:
+	match key:
+		"music":
+			music_volume = clampf(float(value), 0.0, 1.0)
+		"sfx":
+			sfx_volume = clampf(float(value), 0.0, 1.0)
+		"haptics":
+			haptics = bool(value)
+	_apply()
+	var cf := ConfigFile.new()
+	cf.load(SETTINGS_PATH)
+	cf.set_value("audio", "music", music_volume)
+	cf.set_value("audio", "sfx", sfx_volume)
+	cf.set_value("audio", "haptics", haptics)
+	cf.save(SETTINGS_PATH)
+
+
+func _load_settings() -> void:
+	var cf := ConfigFile.new()
+	if cf.load(SETTINGS_PATH) == OK:
+		music_volume = float(cf.get_value("audio", "music", music_volume))
+		sfx_volume = float(cf.get_value("audio", "sfx", sfx_volume))
+		haptics = bool(cf.get_value("audio", "haptics", haptics))
+
+
+func _apply() -> void:
+	for pair in [["Music", music_volume], ["SFX", sfx_volume]]:
+		var i := AudioServer.get_bus_index(pair[0])
+		AudioServer.set_bus_mute(i, pair[1] <= 0.001)
+		AudioServer.set_bus_volume_db(i, linear_to_db(pair[1]))
 
 
 func _tone(f0: float, f1: float, dur: float, noise: float, vol: float) -> AudioStreamWAV:

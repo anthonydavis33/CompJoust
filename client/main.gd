@@ -137,6 +137,7 @@ func _make_screen(title: String) -> VBoxContainer:
 	root.theme = UiStyle.theme()
 	_ui.add_child(root)
 	_screen = root
+	Sfx.music("menu")
 	var bg := ColorRect.new()
 	bg.color = UiStyle.NAVY
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -188,6 +189,7 @@ func show_home(t := "home") -> void:
 			_pick_bot("bot", home.bot_level))
 	_ui.add_child(home)
 	_screen = home
+	Sfx.music("menu")
 
 
 func _on_tab(t: String) -> void:
@@ -232,10 +234,34 @@ func _section(box: Control, text: String) -> void:
 	box.add_child(l)
 
 
-## Settings tab: online options, controls, and the developer tools that used to be on the menu.
+## Settings tab: audio and vibration, online options, controls, and the developer tools that used to be on the menu.
 func _settings_page(box: VBoxContainer) -> void:
 	box.custom_minimum_size = Vector2(460, 0)
 	box.add_theme_constant_override("separation", 4)
+	_section(box, "AUDIO & FEEL")
+	var agrid := GridContainer.new()
+	agrid.columns = 2
+	box.add_child(agrid)
+	for pair in [["music", "Music volume", Sfx.music_volume], ["sfx", "Sound effects volume", Sfx.sfx_volume]]:
+		var sl := HSlider.new()
+		sl.min_value = 0.0
+		sl.max_value = 1.0
+		sl.step = 0.05
+		sl.value = pair[2]
+		sl.custom_minimum_size = Vector2(220, 24)
+		var key: String = pair[0]
+		sl.value_changed.connect(func(v: float) -> void: Sfx.set_setting(key, v))
+		if key == "sfx":
+			sl.drag_ended.connect(func(_c: bool) -> void: Sfx.play("hit"))
+		_grid_row(agrid, pair[1], sl)
+	var hap := CheckButton.new()
+	hap.text = "On" if Sfx.haptics else "Off"
+	hap.button_pressed = Sfx.haptics
+	hap.toggled.connect(func(on: bool) -> void:
+		hap.text = "On" if on else "Off"
+		Sfx.set_setting("haptics", on)
+		Sfx.buzz(40))
+	_grid_row(agrid, "Vibration (phones)", hap)
 	_section(box, "ONLINE")
 	var grid := GridContainer.new()
 	grid.columns = 2
@@ -321,6 +347,7 @@ func start_game(mode: String, playback: Replay = null) -> void:
 	g.exit_requested.connect(show_main_menu)
 	add_child(g)
 	_screen = g
+	Sfx.music("battle")
 
 
 # ---------------------------------------------------------------- online
@@ -423,6 +450,7 @@ func _on_match_started(info: Dictionary) -> void:
 	g.exit_requested.connect(func() -> void: show_online("", false))
 	add_child(g)
 	_screen = g
+	Sfx.music("battle")
 	if OS.get_cmdline_user_args().has("--overlay"):
 		g.overlay.visible = true
 
