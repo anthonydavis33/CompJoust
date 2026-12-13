@@ -10,7 +10,7 @@ const PATH := "user://kit.cfg"
 const WEAPONS := [
 	["LANCE", "Long dash. Always hits an axe or sword that isn't swinging; vs a lance, height wins."],
 	["AXE", "Hits ONLY while you swing (swipe): anyone in front, high or low. Very slow to recharge."],
-	["SWORD", "Hits ONLY while you swing (swipe). Short, fast dash; its start parries hits from the front."],
+	["SWORD", "Hits ONLY while you swing (swipe). Short dash; parries axe swings from the front."],
 ]
 const ABILITIES := [
 	["BLINK", "Teleport a dash-length ahead."],

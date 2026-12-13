@@ -403,6 +403,29 @@ func _check_arsenal() -> void:
 	SimStep._collide(s, t)
 	if s.riders[1].lives != t.lives:
 		bad.append("axe swing cut through a lance dashing at it")
+	# v12 attack directions: up / down beats level; up vs down clangs; through a parry too.
+	# [a weapon, a dash_vy, b weapon, b dash_vy, expected: 1 a hits, -1 b hits, 0 clang]
+	var L := SimStep.WEAPON_LANCE
+	var X := SimStep.WEAPON_AXE
+	var W := SimStep.WEAPON_SWORD
+	for c in [[W, 1, W, 0, 1], [W, 0, W, -1, -1], [W, 1, W, -1, 0], [W, 0, W, 0, 0], [W, 1, W, 1, 0],
+			[W, 0, L, 1, -1], [W, -1, L, 0, 1], [W, 1, L, -1, 0], [X, 0, L, 1, -1], [X, 1, L, 0, 1],
+			[X, 0, W, -1, -1], [X, 1, W, 0, 1], [X, 1, X, 0, 1], [X, 1, X, -1, 0]]:
+		s = _duel(t, 24, 0)
+		for i in 2:
+			var r := s.riders[i]
+			r.weapon = c[i * 2]
+			r.dash_vy = c[i * 2 + 1]
+			r.dash_ticks = 2
+			r.atk = 6
+		SimStep._collide(s, t)
+		var got := 0
+		if s.riders[1].lives < t.lives:
+			got = 1
+		elif s.riders[0].lives < t.lives:
+			got = -1
+		if got != c[4]:
+			bad.append("attack directions %s: got %d" % [str(c), got])
 	# Height needs facing: higher but facing away is a bounce; directly above still counts.
 	s = _duel(t, 20, 14)
 	s.riders[0].facing = -1  # back to back: a is higher but faces away
@@ -475,7 +498,7 @@ func _check_arsenal() -> void:
 				or (kind == SimStep.ITEM_WARD and r.ward == 0):
 			bad.append("pickup kind %d not taken" % kind)
 	if bad.is_empty():
-		_pass("arsenal: angled dash, axe arc (front only), sword parry (front only), stagger, shield, temporary shield, blink, shrink, pickups, blade clashes")
+		_pass("arsenal: angled dash, axe arc (front only), sword parry (front only), stagger, shield, temporary shield, blink, shrink, pickups, blade clashes, attack directions")
 	else:
 		_fail("arsenal: " + "; ".join(bad))
 

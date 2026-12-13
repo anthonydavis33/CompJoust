@@ -40,6 +40,7 @@ const CEILING_MARGIN := [44, 32, 24]  ## px: never plans to have its top above t
 const BLUNDER := [4, 10, 0]  ## 1-in-N: a plan update attacks from below anyway (0 = never)
 const MASH_GAP := [7, 6, 5]  ## ticks between taps when the hand holds it (8.6 / 10 / 12 per second)
 const HISTORY := 32
+const DIR_SENSE := [0, 2, 1]  ## 1-in-N: picks its attack's direction to beat the opponent's (0 = never)
 const ABILITY_CHANCE := [10, 5, 3]  ## 1-in-N per tick: uses its ability when the moment fits
 const ITEM_GREED := [30, 50, 70]  ## % chance a plan update goes for a pickup on the field
 
@@ -160,34 +161,74 @@ func poll(s: MatchState, t: SimTunables, idx: int) -> int:
 	var adx := absi(dx)
 	if me.dash_cd == 0 and o_invuln == 0 and me.stun == 0:
 		var above := dy > 3 * SUB and dy < 26 * SUB
+		var opr := s.riders[1 - idx]
+		# An attack coming at it in a fight with a blade: answer with the direction that
+		# beats it (up / down vs level) or clangs it (the opposite vertical).
+		var reach_x := 64 + (40 if opr.weapon == SimStep.WEAPON_LANCE else 0)  # a lance's dash comes from farther
+		if _blade_fight(t, me, opr) and _attacking(t, opr) and adx < reach_x * SUB and absi(dy) < 64 * SUB \
+				and DIR_SENSE[level] > 0 and _rand(DIR_SENSE[level]) == 0:
+			return input | SimInput.dash(toward, _beat_dir(t, me, opr, dy)) | _maybe_ability(s, t, me, dx, dy, toward, o_invuln, o_dazed)
 		var level_ok := absi(dy) < 26 * SUB and (above or o_dazed > 0)
 		var ahead := toward == me.facing or adx < 20 * SUB
 		if me.weapon == SimStep.WEAPON_AXE:
 			# The swing hits high or low: just be close, in front.
 			if adx < 72 * SUB and absi(dy) < 50 * SUB and _rand(DASH_CHANCE[level]) == 0:
-				input |= SimInput.dash(toward, _vtilt(dx, dy))
+				input |= SimInput.dash(toward, _attack_dir(t, me, opr, dx, dy))
 		elif me.weapon == SimStep.WEAPON_SWORD and dy < -4 * SUB and adx < 50 * SUB and ahead \
 				and _rand(DASH_CHANCE[level] * 2) == 0:
-			input |= SimInput.dash(toward)  # a higher rider is coming: meet it with a parry
+			input |= SimInput.dash(toward, _attack_dir(t, me, opr, dx, dy))  # a higher rider is coming: meet it
 		elif me.weapon == SimStep.WEAPON_SWORD and t.swing_to_hit != 0 and adx < 44 * SUB \
 				and absi(dy) < 30 * SUB and _rand(DASH_CHANCE[level]) == 0:
 			# An idle sword only bounces: swing as it closes in (its dash is short).
-			input |= SimInput.dash(toward, _vtilt(dx, dy))
+			input |= SimInput.dash(toward, _attack_dir(t, me, opr, dx, dy))
 		elif t.dash_vertical != 0 and dy > 24 * SUB and adx > 20 * SUB and adx < 80 * SUB \
 				and absi(adx - dy) < 24 * SUB and _rand(DASH_CHANCE[level] * 2) == 0:
 			input |= SimInput.dash(toward, 1)  # below me at an angle: dive at them
 		elif vs_blade and not blade_ready and absi(dy) < 26 * SUB and adx < DASH_REACH[level] * SUB \
 				and _rand(DASH_CHANCE[level]) == 0:
-			input |= SimInput.dash(toward, _vtilt(dx, dy))  # its swing is recharging: any height hits
+			input |= SimInput.dash(toward, _attack_dir(t, me, opr, dx, dy))  # its swing is recharging: any height hits
 		elif level_ok and adx < DASH_REACH[level] * SUB and _rand(DASH_CHANCE[level]) == 0:
 			input |= SimInput.dash(toward)
 		elif _plan == Plan.EVADE and DODGE_CHANCE[level] > 0 and adx < 70 * SUB \
 				and dy < -4 * SUB and _rand(DODGE_CHANCE[level] * 6) == 0:
 			input |= SimInput.dash(-toward)
+	return input | _maybe_ability(s, t, me, dx, dy, toward, o_invuln, o_dazed)
+
+
+func _maybe_ability(s: MatchState, t: SimTunables, me: RiderState, dx: int, dy: int, toward: int,
+		o_invuln: int, o_dazed: int) -> int:
 	if t.abilities_on != 0 and me.ab_cd == 0 and me.stun == 0 and _rand(ABILITY_CHANCE[level]) == 0:
 		if _ability_fits(me, dx, dy, toward, o_invuln, o_dazed):
-			input |= SimInput.ABILITY
-	return input
+			return SimInput.ABILITY
+	return SimInput.NONE
+
+
+## A fight where attack directions matter: an axe or sword on either side.
+static func _blade_fight(t: SimTunables, me: RiderState, op: RiderState) -> bool:
+	return t.swing_to_hit != 0 and t.vertical_beats_level != 0 \
+		and (me.weapon != SimStep.WEAPON_LANCE or op.weapon != SimStep.WEAPON_LANCE)
+
+
+## `r` is attacking right now: dashing, or a blade's swing still running.
+static func _attacking(t: SimTunables, r: RiderState) -> bool:
+	return r.dash_ticks > 0 or (r.weapon != SimStep.WEAPON_LANCE and r.atk > 0)
+
+
+## The vertical direction that beats (or at least clangs) the opponent's attack.
+func _beat_dir(t: SimTunables, me: RiderState, op: RiderState, dy: int) -> int:
+	if op.dash_vy != 0:
+		return -op.dash_vy  # up vs down: a clang
+	return 1 if dy >= 0 else -1  # up / down beats their level attack
+
+
+## An attack's direction: in a blade fight, mostly up or down (it beats a level answer),
+## toward the opponent's side of level; otherwise a small tilt at someone well above / below.
+func _attack_dir(t: SimTunables, me: RiderState, op: RiderState, dx: int, dy: int) -> int:
+	if _blade_fight(t, me, op) and DIR_SENSE[level] > 0 and _rand(DIR_SENSE[level]) == 0:
+		if _attacking(t, op) and op.dash_vy != 0:
+			return -op.dash_vy
+		return 1 if dy >= 0 else -1
+	return _vtilt(dx, dy)
 
 
 ## A small tilt for an axe swing at someone well above or below.
@@ -301,7 +342,10 @@ func _poll_aggressive(s: MatchState, t: SimTunables, me: RiderState, op: RiderSt
 	elif op.weapon != SimStep.WEAPON_LANCE and t.swing_to_hit != 0 and op.dash_cd > SWING_WAIT:
 		above = true  # a lance vs a blade that can't swing yet: any height hits
 	if me.dash_cd == 0 and reach and (above or absi(op.y - me.y) < 8 * SUB or SimStep.weak(op)):
-		input |= SimInput.dash(toward)
+		var vd := 0
+		if _blade_fight(t, me, op):
+			vd = -op.dash_vy if _attacking(t, op) and op.dash_vy != 0 else (1 if op.y >= me.y else -1)
+		input |= SimInput.dash(toward, vd)
 	if t.abilities_on != 0 and me.ab_cd == 0 and _ability_fits(me, dx, op.y - me.y, toward, op.invuln, 1 if SimStep.weak(op) else 0):
 		input |= SimInput.ABILITY
 	return input

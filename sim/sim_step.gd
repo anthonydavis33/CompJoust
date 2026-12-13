@@ -319,22 +319,38 @@ static func _collide(s: MatchState, t: SimTunables) -> void:
 	# Axe swings first: the arc reaches past the body and hits whatever the heights.
 	var a_arc := _arc_hits(t, a, b)
 	var b_arc := _arc_hits(t, b, a)
-	if a_arc and b_arc:  # both swing into each other: the axes clang
-		a.atk = 0
-		b.atk = 0
-		_bounce(s, t, a, b, sx, dx, dy)
+	if a_arc and b_arc:  # both swing into each other: the direction decides, or they clang
+		var d := _attack_duel(t, a, b)
+		if d == 0:
+			a.atk = 0
+			b.atk = 0
+			_bounce(s, t, a, b, sx, dx, dy)
+		else:
+			_strike(s, t, a, b, a if d > 0 else b, b if d > 0 else a, sx, dx, dy, false)
 		return
-	if (a_arc and _lance_meets(t, b, -sx, dx)) or (b_arc and _lance_meets(t, a, sx, dx)):
-		a.atk = 0  # an axe swing meets a lance dashing at it: they clang
-		b.atk = 0
-		_bounce(s, t, a, b, sx, dx, dy)
-		return
-	if a_arc:
-		_strike(s, t, a, b, a, b, sx, dx, dy)
-		return
-	if b_arc:
-		_strike(s, t, a, b, b, a, sx, dx, dy)
-		return
+	# An axe swing meeting an attack coming at it: a lance dashing or a sword swinging.
+	for side in 2:
+		var x := a if side == 0 else b  # the axe
+		var y := b if side == 0 else a
+		if not (a_arc if side == 0 else b_arc):
+			continue
+		var ys := -sx if side == 0 else sx  # the side the axe is on, seen from y
+		if not (_lance_meets(t, y, ys, dx) or _blade_meets(t, y, ys, dx)):
+			_strike(s, t, a, b, x, y, sx, dx, dy)
+			return
+		var d := _attack_duel(t, x, y)
+		if d > 0:  # the axe's direction beats theirs: through a parry too
+			_strike(s, t, a, b, x, y, sx, dx, dy, false)
+			return
+		if d == 0:
+			if y.weapon == WEAPON_SWORD:
+				_strike(s, t, a, b, x, y, sx, dx, dy)  # a sword meets it: the parry
+			else:
+				a.atk = 0  # a lance meets it: they clang
+				b.atk = 0
+				_bounce(s, t, a, b, sx, dx, dy)
+			return
+		# Their direction beats the axe's: the arc doesn't stop them; body contact decides.
 	if not _overlap(t, a, b, dx, dy):
 		return
 	if t.swing_to_hit != 0 and (a.weapon != WEAPON_LANCE or b.weapon != WEAPON_LANCE):
@@ -377,13 +393,16 @@ static func _blade_clash(s: MatchState, t: SimTunables, a: RiderState, b: RiderS
 	var a_weak := weak(a)
 	var b_weak := weak(b)
 	var w: RiderState = null
+	var parry := true
 	if a_weak != b_weak:
 		w = b if a_weak else a
 		if not armed(w, t):
 			w.ev_noswing = s.tick
 			w = null
-	elif a_swing and b_swing:
-		w = null  # blade on blade
+	elif a_swing and b_swing:  # attack on attack: up / down beats level, otherwise a clang
+		var d := _attack_duel(t, a, b)
+		w = null if d == 0 else (a if d > 0 else b)
+		parry = false
 	elif a_swing:
 		w = a
 	elif b_swing:
@@ -400,7 +419,26 @@ static func _blade_clash(s: MatchState, t: SimTunables, a: RiderState, b: RiderS
 	if w == null:
 		_bounce(s, t, a, b, sx, dx, dy)
 		return
-	_strike(s, t, a, b, w, b if w == a else a, sx, dx, dy)
+	_strike(s, t, a, b, w, b if w == a else a, sx, dx, dy, parry)
+
+
+## Two attacks meeting (sim v12, user 2026-12-12: "down slash can only be opposed by an up
+## slash, up slash can only be opposed by a down slash; down or up vs right or left results
+## in a hit for the down or up"). An up or down attack beats a level one; up vs down, level
+## vs level, and two the same way clang. 1: a wins, -1: b wins, 0: clang.
+static func _attack_duel(t: SimTunables, a: RiderState, b: RiderState) -> int:
+	if t.vertical_beats_level == 0:
+		return 0
+	if a.dash_vy != 0 and b.dash_vy == 0:
+		return 1
+	if b.dash_vy != 0 and a.dash_vy == 0:
+		return -1
+	return 0
+
+
+## True if `r` is a sword swinging at the other rider (on side `side`).
+static func _blade_meets(t: SimTunables, r: RiderState, side: int, dx: int) -> bool:
+	return r.weapon == WEAPON_SWORD and armed(r, t) and _faces(r, side, dx, t)
 
 
 ## True if `r` is a lance dashing at the other rider (on side `side`) and lance_dash_clashes
@@ -457,8 +495,9 @@ static func _arc_hits(t: SimTunables, att: RiderState, tgt: RiderState) -> bool:
 ## invulnerable (bounce), the Shield ability (blocks), a sword's parry from the front
 ## (turns it back, staggering the attacker), the temporary-shield pickup (absorbs the
 ## damage, not the knockback). Otherwise the loser drops a tier.
+## `parry` false: the winner's attack beat a sword's swing on direction, so no parry.
 static func _strike(s: MatchState, t: SimTunables, a: RiderState, b: RiderState,
-		winner: RiderState, loser: RiderState, sx: int, dx: int, dy: int) -> void:
+		winner: RiderState, loser: RiderState, sx: int, dx: int, dy: int, parry := true) -> void:
 	var away := sx if winner == a else -sx  # pushes the loser away from the winner
 	if loser.invuln > 0:
 		if _overlap(t, a, b, dx, dy):
@@ -470,7 +509,7 @@ static func _strike(s: MatchState, t: SimTunables, a: RiderState, b: RiderState,
 		winner.atk = 0
 		_bounce(s, t, a, b, sx, dx, dy)
 		return
-	if loser.weapon == WEAPON_SWORD and loser.atk > 0 and loser.facing == -away and not weak(loser):
+	if parry and loser.weapon == WEAPON_SWORD and loser.atk > 0 and loser.facing == -away and not weak(loser):
 		# Parried: the attacker is thrown back and staggered; the sword can strike again now.
 		loser.atk = 0
 		loser.dash_ticks = 0

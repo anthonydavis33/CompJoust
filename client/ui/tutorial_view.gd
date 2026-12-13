@@ -24,10 +24,10 @@ const STEPS := [
 		"touch": "Swipe left or right to DASH:\na quick burst of speed.",
 		"keys": "Hold Shift and press A or D to DASH."},
 	{"id": "updown", "title": "DASH UP OR DOWN", "goal": 1,
-		"touch": "Swipe UP or DOWN to dash at an angle
-(your weapon strikes that way too).",
-		"keys": "Hold W or S while you dash (Shift+A/D)
-to dash up or down at an angle."},
+		"touch": "Swipe UP or DOWN to dash at an angle.
+Up/down attacks beat sideways ones!",
+		"keys": "Hold W or S while you dash (Shift+A/D) to dash
+at an angle. Up/down attacks beat sideways ones!"},
 	{"id": "ability", "title": "ABILITY", "goal": 1,
 		"touch": "Tap the button at the bottom to use
 your ability. Change it on the Home screen.",
