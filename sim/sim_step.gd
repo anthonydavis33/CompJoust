@@ -324,6 +324,11 @@ static func _collide(s: MatchState, t: SimTunables) -> void:
 		b.atk = 0
 		_bounce(s, t, a, b, sx, dx, dy)
 		return
+	if (a_arc and _lance_meets(t, b, -sx, dx)) or (b_arc and _lance_meets(t, a, sx, dx)):
+		a.atk = 0  # an axe swing meets a lance dashing at it: they clang
+		b.atk = 0
+		_bounce(s, t, a, b, sx, dx, dy)
+		return
 	if a_arc:
 		_strike(s, t, a, b, a, b, sx, dx, dy)
 		return
@@ -331,6 +336,9 @@ static func _collide(s: MatchState, t: SimTunables) -> void:
 		_strike(s, t, a, b, b, a, sx, dx, dy)
 		return
 	if not _overlap(t, a, b, dx, dy):
+		return
+	if t.swing_to_hit != 0 and (a.weapon != WEAPON_LANCE or b.weapon != WEAPON_LANCE):
+		_blade_clash(s, t, a, b, sx, dx, dy)
 		return
 	var diff := lance_tip_y(b, t) - lance_tip_y(a, t)  # > 0: b's lance is lower
 	# Back hit: both face the same way, so the one behind rides lance-first into the
@@ -355,6 +363,51 @@ static func _collide(s: MatchState, t: SimTunables) -> void:
 		_bounce(s, t, a, b, sx, dx, dy)
 		return
 	_strike(s, t, a, b, w, b if a_wins else a, sx, dx, dy)
+
+
+## Body contact with an axe or sword in it (sim v11, user 2026-12-12: "lance v lance is now the
+## only height checking"). No heights: a swing beats anyone not swinging, two swings clang,
+## a lance hits an axe / sword that isn't swinging, and two idle blades bounce. A weak rider
+## (dazed, held, staggered) loses to anyone who can hit. The winner must face the loser.
+static func _blade_clash(s: MatchState, t: SimTunables, a: RiderState, b: RiderState, sx: int, dx: int, dy: int) -> void:
+	var a_hit := armed(a, t)  # a lance, or a blade mid-swing
+	var b_hit := armed(b, t)
+	var a_swing := (a.weapon != WEAPON_LANCE and a_hit) or _lance_meets(t, a, sx, dx)
+	var b_swing := (b.weapon != WEAPON_LANCE and b_hit) or _lance_meets(t, b, -sx, dx)
+	var a_weak := weak(a)
+	var b_weak := weak(b)
+	var w: RiderState = null
+	if a_weak != b_weak:
+		w = b if a_weak else a
+		if not armed(w, t):
+			w.ev_noswing = s.tick
+			w = null
+	elif a_swing and b_swing:
+		w = null  # blade on blade
+	elif a_swing:
+		w = a
+	elif b_swing:
+		w = b
+	elif a.weapon == WEAPON_LANCE:
+		w = a  # b is an idle blade
+	elif b.weapon == WEAPON_LANCE:
+		w = b
+	else:  # two idle blades
+		a.ev_noswing = s.tick
+		b.ev_noswing = s.tick
+	if w != null and t.height_needs_facing != 0 and not _faces(w, sx if w == a else -sx, dx, t):
+		w = null  # its weapon points away from them
+	if w == null:
+		_bounce(s, t, a, b, sx, dx, dy)
+		return
+	_strike(s, t, a, b, w, b if w == a else a, sx, dx, dy)
+
+
+## True if `r` is a lance dashing at the other rider (on side `side`) and lance_dash_clashes
+## is on: it meets a blade's swing head-on (a clang) instead of being cut down.
+static func _lance_meets(t: SimTunables, r: RiderState, side: int, dx: int) -> bool:
+	return t.lance_dash_clashes != 0 and t.swing_to_hit != 0 and r.weapon == WEAPON_LANCE \
+		and r.dash_ticks > 0 and _faces(r, side, dx, t)
 
 
 ## True if `r` can win a clash: the lance always; the axe and sword only while swinging

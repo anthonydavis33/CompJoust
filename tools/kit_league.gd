@@ -16,6 +16,8 @@ func _init() -> void:
 			over[a.get_slice("=", 0)] = int(a.get_slice("=", 1))
 	var w_win := [0, 0, 0]
 	var w_games := [0, 0, 0]
+	var vs_win := [[0, 0, 0], [0, 0, 0], [0, 0, 0]]  ## [mine][theirs]: my wins
+	var vs_games := [[0, 0, 0], [0, 0, 0], [0, 0, 0]]
 	var a_win := [0, 0, 0]
 	var a_games := [0, 0, 0]
 	var ev := {"parry": 0, "block": 0, "ward": 0, "pickup": 0, "ability": 0, "hit": 0, "hazard": 0, "noswing": 0}
@@ -45,14 +47,21 @@ func _init() -> void:
 				for p in 2:
 					var r := s.riders[p]
 					w_games[r.weapon] += 1
+					vs_games[r.weapon][s.riders[1 - p].weapon] += 1
 					a_games[r.ability] += 1
 					var won := (s.result == MatchState.RESULT_P1 and p == 0) or (s.result == MatchState.RESULT_P2 and p == 1)
 					if won:
 						w_win[r.weapon] += 1
+						vs_win[r.weapon][s.riders[1 - p].weapon] += 1
 						a_win[r.ability] += 1
 	print("%d matches, avg %.1f s" % [games, total_ticks / 60.0 / games])
 	for w in 3:
 		print("  %-6s wins %d%%" % [SimStep.WEAPON_NAMES[w], 100 * w_win[w] / maxi(1, w_games[w])])
+	for w in 3:
+		var row := "  %-6s vs" % SimStep.WEAPON_NAMES[w]
+		for o in 3:
+			row += "  %s %d%%" % [SimStep.WEAPON_NAMES[o], 100 * vs_win[w][o] / maxi(1, vs_games[w][o])]
+		print(row)
 	for a in 3:
 		print("  %-6s wins %d%%" % [SimStep.ABILITY_NAMES[a], 100 * a_win[a] / maxi(1, a_games[a])])
 	print("  per match: hits %.1f, parries %.2f, blocks %.2f, temp shields used %.2f, pickups %.2f, abilities %.1f, hazard deaths %.2f, idle axe/sword bounces %.2f" % [

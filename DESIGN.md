@@ -137,12 +137,27 @@ User direction (2026-12-12), from tester feedback ("super fun for a base game", 
 | Weapon | Dash | Cooldown | Special |
 |---|---|---|---|
 | Lance | 10 ticks, 60 px | 90 | none: unchanged, height wins |
-| Axe | 5 ticks, 30 px lunge | 80 | A swing. After a 4-tick wind-up (axe raised behind the head: a tell) the arc is live for 10 ticks: a wedge of ±60 degrees round the swing direction (sim v9; a half-circle in v8), reaching 34 px from your centre to their hitbox. Anyone whose centre is in the wedge and whose hitbox is in reach is hit **whatever the heights**. One hit per swing. Behind you is safe. Two axes hitting each other on the same tick clang (a bounce). |
-| Sword | 7 ticks, 42 px | 45 | The first 10 ticks of its swing **parry**: a hit that would land on you from the front (a lost clash or an axe swing) is turned back. The attacker is staggered for 50 ticks (no dash or ability, loses every clash; orange stars), knocked back, and your dash recharges at once for the riposte. No parry from behind. |
+| Axe | 5 ticks, 30 px lunge | 150 | A swing. After a 4-tick wind-up (axe raised behind the head: a tell) the arc is live for 10 ticks: a wedge of ±60 degrees round the swing direction (sim v9; a half-circle in v8), reaching 34 px from your centre to their hitbox. Anyone whose centre is in the wedge and whose hitbox is in reach is hit **whatever the heights**. One hit per swing. Behind you is safe. Two axes hitting each other on the same tick clang (a bounce). |
+| Sword | 7 ticks, 42 px | 75 | The first 10 ticks of its swing **parry**: a hit that would land on you from the front (a lost clash or an axe swing) is turned back. The attacker is staggered for 50 ticks (no dash or ability, loses every clash; orange stars), knocked back, and your dash recharges at once for the riposte. No parry from behind. |
 
 - The axe wind-up was added after the first recording: with the arc live from the swing's first tick, hits landed while the art still showed the axe raised, so a hit seemed to come from nowhere. Now the chop and the hit line up, and the opponent has a moment to react.
 - Body contact still uses the joust rules for every weapon (lance height, back hits). The rider's weapon is held at the same hand and drawn from art (the lance from its cosmetic, the axe and sword from `art/arsenal/`); the player-colour pennant hangs from every weapon. **Weapon skins** (cosmetic, 2026-12-12): Axe and Sword are cosmetic slots like Lance, each Iron (default), ★ Bone and ★ Void (void uses the "void" shader, like the other void items). Drawn by `tools/art/make_arsenal.py` into `art/cosmetics/axe|sword/<id>/` with the grip in `item.json`; that script adds the two slots to `catalog.json`, and `gen_cosmetics.py` carries slots it doesn't make over when it rewrites the catalog. Browsing a weapon's skins makes the Cosmetics previews hold that weapon; the 2-player Cosmetics screen scrolls its slot list (15 rows no longer fit under the previews).
 - The held-weapon art: the lance from its cosmetic, the axe and sword from their skins (lance: behind the tip; axe: on the haft; sword: from the pommel).
+- **Blade clashes: no heights** (sim v11, user 2026-12-12: "If you're playing against an axe or sword you should bounce off, but if you get hit by a lance and you have sword or axe equipped, it should hit you. Lance v lance is now the only height checking"). Body contact with an axe or sword in it (`SimStep._blade_clash`):
+
+  | Contact | Result |
+  |---|---|
+  | lance vs lance | height, back hits, as before |
+  | lance vs an idle axe / sword | the lance hits, at any height |
+  | a swinging axe / sword vs anyone not swinging | the swing hits, at any height |
+  | swing vs swing, or swing vs a lance **dashing** at it | clang (a bounce) |
+  | idle blade vs idle blade | bounce, "SWING TO HIT!" |
+  | anyone vs a weak rider (dazed, held, staggered) | hits if it can (a lance, or a swinging blade) |
+
+  The winner must still face the loser. The axe's arc (which reaches past the body) follows the same table: it cuts down anything but a lance dashing at it, which clangs; the sword parry now only meets axe swings (a swinging sword simply beats a lance).
+  - Why the lance-dash clang (`lance_dash_clashes`): without it the lance had no answer to a swing (kit league: lance vs axe 8 %, vs sword 23 %). With it the lance can meet a swing head-on, then punish the recharge.
+  - Bots: a lance bot rushes an axe or sword at its height while that swing recharges, and keeps out of reach (80 px) while it is ready; blade bots swing at contact whatever the heights.
+  - Balance (kit league, 576 matches, with the matchup table it now prints): axe cooldown 80 → 150, sword cooldown 45 → 75. **Lance 51 %, axe 47 %, sword 50 %**; every matchup 45–54 %; blink 44 %, shrink 52 %, shield 52 %; matches about 27 s vs bots.
 - **Swing to hit** (sim v10, user 2026-12-12: "sword and axe do not hit unless swiping is happening ... if you're not swiping and you get hit with lance then you get hit"; `swing_to_hit`). An axe or sword wins a clash only while swinging: dashing, or its swing / parry still running (`SimStep.armed`). Otherwise a clash it would win (on height, from behind, or against a weak rider) is a bounce, and "SWING TO HIT!" pops over it (`RiderState.ev_noswing`). It can still be hit as usual: the lance always hits. So the lance is the steady weapon, and the axe and sword are about timing the swing.
   - Teaching: the Home descriptions say "Hits ONLY while you swing (swipe)"; the tutorial's JOUST step, with an axe or sword, says "Your AXE / SWORD only hits while you SWING! Get close, then swipe into the orange rider"; and the pop-up names it the moment it happens.
   - Bots: a sword bot swings as it closes in (within 44 px, level or above, as well as the parry-dash); the aggressive bot too. While an axe or sword bot's swing recharges (more than 12 ticks left), it backs off and climbs above the opponent instead of bumping into them (idle bounces fell from 1.8 to 1.0 per match).
@@ -207,9 +222,10 @@ No ability while dazed, held by the hand, or staggered.
 | hard_cap_tick | 7200 | 120 s |
 | height_needs_facing / facing_slack | 1 / 1536 | sim v9: height wins only facing the other rider; 6 px of "straight above" |
 | dash_vertical | 1 | angled dashes on (sim v8) |
-| axe_dash_ticks / axe_cooldown / axe_swing_ticks / axe_windup / axe_reach / axe_arc_cos | 5 / 80 / 14 / 4 / 8704 / 128 | 30 px lunge; arc live ticks 4–13 of the swing; 34 px; ±60 degrees |
-| sword_dash_ticks / sword_cooldown / sword_parry_ticks | 7 / 45 / 10 | 42 px; the swing (hits and parries) lasts 10 ticks (sim v10) |
-| swing_to_hit | 1 | sim v10: axe and sword win clashes only mid-swing |
+| axe_dash_ticks / axe_cooldown / axe_swing_ticks / axe_windup / axe_reach / axe_arc_cos | 5 / 150 / 14 / 4 / 8704 / 128 | 30 px lunge; arc live ticks 4–13 of the swing; 34 px; ±60 degrees |
+| sword_dash_ticks / sword_cooldown / sword_parry_ticks | 7 / 75 / 10 | 42 px; the swing (hits and parries) lasts 10 ticks (sim v10) |
+| swing_to_hit | 1 | sim v10: axe and sword win clashes only mid-swing; v11: and blade clashes ignore heights |
+| lance_dash_clashes | 1 | sim v11: a lance dashing at a swing clangs with it |
 | parry_stun / parry_knockback_x | 50 / 1024 | stagger 0.83 s; 4 px/tick |
 | abilities_on / blink_dist / blink_cd | 1 / 15360 / 300 | 60 px, 5 s |
 | shrink_ticks / shrink_pct / shrink_cd | 240 / 60 / 600 | |
@@ -247,7 +263,7 @@ i64 final_tick | i64 final_hash | u32 result
 - **Snapshot round-trip.**
 - **Repeatability.**
 - **Rollback consistency:** restore old snapshots, re-simulate, compare every tick against a straight run.
-- **Arsenal rules** (`_check_arsenal`, sim v8): an angled dash moves equally on both axes; the axe misses during its wind-up, then hits a higher rider in front but nobody behind; a sword parries a higher lance from the front (no damage, attacker staggered) but not from behind; a staggered rider loses from above; (v9) higher but back to back bounces, straight above still hits, and a rider 77 degrees below a level axe swing is out of its wedge; (v10) an idle sword above a lance bounces and flags it, a swinging one hits, and an idle axe below a lance is hit; Shield blocks; the temporary shield absorbs; Blink moves `blink_dist`; Shrink makes a 28 px-offset pass miss; a pickup appears at `item_first` and works on touch.
+- **Arsenal rules** (`_check_arsenal`, sim v8): an angled dash moves equally on both axes; the axe misses during its wind-up, then hits a higher rider in front but nobody behind; a sword parries a higher lance from the front (no damage, attacker staggered) but not from behind; a staggered rider loses from above; (v9) higher but back to back bounces, straight above still hits, and a rider 77 degrees below a level axe swing is out of its wedge; (v10) (v11) a lance hits an idle sword above it, a swinging sword beats a lance below it, two idle blades bounce and flag it, two swings clang, a dashing lance clangs with a sword swing and with an axe arc, and an axe arc into a swinging sword from the front is parried; Shield blocks; the temporary shield absorbs; Blink moves `blink_dist`; Shrink makes a 28 px-offset pass miss; a pickup appears at `item_first` and works on touch.
 - **Golden replays:** `tests/golden/*.cjr` must reproduce their recorded hashes. `arsenal_a` (axe + shrink vs sword + shield, two bots) and `arsenal_b` (lance + blink vs sword + shrink, a bot vs random inputs) cover the v8 rules.
 - **Benchmark.**
 

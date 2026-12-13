@@ -340,8 +340,11 @@ func _check_arsenal() -> void:
 	SimStep._collide(s, t)
 	if s.riders[1].lives != t.lives:
 		bad.append("axe hit behind itself")
-	# Sword parry: a higher lance hits a sword rider who has just dashed at it: parried.
-	s = _duel(t, 20, 10)
+	# Sword parry: an axe swing into a sword mid-swing, from the front: parried, the axe
+	# staggered. (Against a lance, a swinging sword simply wins: see below.)
+	s = _duel(t, 24, 0)
+	s.riders[0].weapon = SimStep.WEAPON_AXE
+	s.riders[0].atk = 5
 	var sw := s.riders[1]
 	sw.weapon = SimStep.WEAPON_SWORD
 	sw.atk = 5
@@ -349,31 +352,57 @@ func _check_arsenal() -> void:
 	if sw.lives != t.lives or s.riders[0].stun <= 0 or sw.ev_parry < 0:
 		bad.append("parry: sword lives %d, attacker stun %d" % [sw.lives, s.riders[0].stun])
 	# No parry from behind (sword facing away).
-	s = _duel(t, 20, 10)
+	s = _duel(t, 24, 0)
+	s.riders[0].weapon = SimStep.WEAPON_AXE
+	s.riders[0].atk = 5
 	s.riders[1].weapon = SimStep.WEAPON_SWORD
 	s.riders[1].atk = 5
 	s.riders[1].facing = 1
 	SimStep._collide(s, t)
 	if s.riders[1].lives == t.lives:
 		bad.append("parried a hit from behind")
-	# Swing to hit (v10): a higher sword that isn't swinging bounces (and says so); mid-swing
-	# it hits; a lower idle sword still loses to a lance.
-	s = _duel(t, 20, 14)
+	# v11 body contact with a blade: no heights. A lance hits an idle sword above it; a swing
+	# beats a lance below it; two idle blades bounce (and say so); two swings clang.
+	s = _duel(t, 20, -14)  # the sword (a) is 14 px higher
 	s.riders[0].weapon = SimStep.WEAPON_SWORD
 	SimStep._collide(s, t)
-	if s.riders[1].lives != t.lives or s.riders[0].ev_noswing != s.tick:
-		bad.append("idle sword hit (or no SWING TO HIT event)")
-	s = _duel(t, 20, 14)
+	if s.riders[0].lives != t.lives - 1 or s.riders[1].lives != t.lives:
+		bad.append("lance didn't hit an idle sword above it")
+	s = _duel(t, 20, -14)
 	s.riders[0].weapon = SimStep.WEAPON_SWORD
 	s.riders[0].dash_ticks = 3
 	SimStep._collide(s, t)
-	if s.riders[1].lives != t.lives - 1:
-		bad.append("swinging sword missed")
-	s = _duel(t, 20, -14)
-	s.riders[0].weapon = SimStep.WEAPON_AXE
+	if s.riders[1].lives != t.lives - 1 or s.riders[0].lives != t.lives:
+		bad.append("swinging sword lost to a lance")
+	s = _duel(t, 20, 14)
+	s.riders[0].weapon = SimStep.WEAPON_SWORD
+	s.riders[1].weapon = SimStep.WEAPON_AXE
 	SimStep._collide(s, t)
-	if s.riders[0].lives != t.lives - 1:
-		bad.append("idle axe below a lance wasn't hit")
+	if s.riders[0].lives != t.lives or s.riders[1].lives != t.lives or s.riders[0].ev_noswing != s.tick:
+		bad.append("two idle blades didn't bounce")
+	s = _duel(t, 20, 14)
+	s.riders[0].weapon = SimStep.WEAPON_SWORD
+	s.riders[1].weapon = SimStep.WEAPON_SWORD
+	s.riders[0].dash_ticks = 3
+	s.riders[1].dash_ticks = 3
+	SimStep._collide(s, t)
+	if s.riders[0].lives != t.lives or s.riders[1].lives != t.lives:
+		bad.append("two swords swinging didn't clang")
+	# A lance dashing into a swing (sword or axe arc) clangs.
+	s = _duel(t, 20, 14)
+	s.riders[0].weapon = SimStep.WEAPON_SWORD
+	s.riders[0].dash_ticks = 3
+	s.riders[1].dash_ticks = 3
+	SimStep._collide(s, t)
+	if s.riders[0].lives != t.lives or s.riders[1].lives != t.lives:
+		bad.append("dashing lance vs sword swing didn't clang")
+	s = _duel(t, 30, 0)
+	s.riders[0].weapon = SimStep.WEAPON_AXE
+	s.riders[0].atk = 5
+	s.riders[1].dash_ticks = 3
+	SimStep._collide(s, t)
+	if s.riders[1].lives != t.lives:
+		bad.append("axe swing cut through a lance dashing at it")
 	# Height needs facing: higher but facing away is a bounce; directly above still counts.
 	s = _duel(t, 20, 14)
 	s.riders[0].facing = -1  # back to back: a is higher but faces away
@@ -446,7 +475,7 @@ func _check_arsenal() -> void:
 				or (kind == SimStep.ITEM_WARD and r.ward == 0):
 			bad.append("pickup kind %d not taken" % kind)
 	if bad.is_empty():
-		_pass("arsenal: angled dash, axe arc (front only), sword parry (front only), stagger, shield, temporary shield, blink, shrink, pickups, swing to hit")
+		_pass("arsenal: angled dash, axe arc (front only), sword parry (front only), stagger, shield, temporary shield, blink, shrink, pickups, blade clashes")
 	else:
 		_fail("arsenal: " + "; ".join(bad))
 
