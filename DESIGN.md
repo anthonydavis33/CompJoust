@@ -422,6 +422,25 @@ Every slot without art falls back to a procedural effect.
 
 **Avoiding Joust's look.** The starter mounts are a winged warhorse and a griffin. A knight on an ostrich is the signature look of *Joust*, and the brief asks for an original look.
 
+## App icon and splash
+
+The art in `art/brand/` is made from the in-game Knight on the Winged Warhorse (default loadout, wings-up pose) over a pixel dusk sky with a sun.
+
+**How it's made:**
+1. `tools/art/render_rider.gd` renders the rider through `RiderView` into `build/icon/`. Run it with a window, not headless:
+   `godot --path . --script res://tools/art/render_rider.gd -- build/icon`
+2. `tools/art/make_icon.py` composes the images.
+
+**The title** "FLYING WITH / SHARP OBJECTS" uses an original 5x7 pixel font defined in that script, so there are no font files or licences.
+
+| Image | Use |
+|---|---|
+| `icon_fg_432.png`, `icon_bg_432.png` | Android adaptive icon layers. Drawn on a 108 px grid; the rider sits inside the central 66 px safe circle. |
+| `icon_192.png` | Android legacy icon: both layers, cropped to the visible central 72 px. |
+| `icon.png` | Project/desktop icon, the same composite at 512 px. |
+| `splash.png` | Boot splash, 640x360 at 2x: the title over the rider. Shown with Keep stretch, no filtering, on a navy background colour. |
+| `logo.png` | The title alone at 1 px per font pixel, for later use. |
+
 ## Audio and feel
 
 `Sfx` (autoload, `client/audio/sfx.gd`) owns sound effects, music, vibration and their settings.
