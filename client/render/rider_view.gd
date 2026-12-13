@@ -32,8 +32,11 @@ const RUN_TICKS_DASH := 2
 const BODY_TILT := 0.3  ## radians the body leans on an angled dash (the weapon makes up the rest of 45)
 const GRIP_X := 1.0  ## game px in front of the centre where the hand holds the weapon
 const ARSENAL_DIR := "res://art/arsenal/"
-const READY_FLASH := 14  ## ticks the rider glows when its dash recharges
-const READY_GLOW := 0.5  ## how much brighter at the start of that glow
+const READY_FLASH := 8  ## ticks the rider flashes when its dash recharges
+const READY_GLOW := 0.9  ## how much brighter at the start of that flash
+const READY_OUTLINE := 26  ## ticks the yellow "dash ready" outline shows (fades in over 3, out over the last 10)
+const READY_COLOR := Color(1.0, 0.86, 0.2)
+const READY_OUTLINE_PX := 0.5  ## game px (one art px)
 const OUTLINE_SHADER := """
 shader_type canvas_item;
 uniform vec4 col : source_color;
@@ -56,6 +59,8 @@ var _marks: Node2D
 var _has_art := false
 var _lance_tip := Vector2.ZERO  ## art px tip pixel of the current lance sprite
 var _outline: Node2D
+var _ready_line: Node2D  ## the yellow "dash ready" outline
+var _ready_mat: ShaderMaterial
 var _body: Node2D  ## holds the art: tilted on an angled dash, scaled while shrunk
 var _fx: Node2D  ## shield bubble, temporary shield, speed lines, axe arc, sword guard
 var _weapon_rot := 0.0  ## the held weapon's current rotation (body-local)
@@ -81,6 +86,14 @@ func _ready() -> void:
 	_outline.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	_outline.draw.connect(_draw_outline)
 	_body.add_child(_outline)
+	_ready_line = Node2D.new()  # also under every layer; its own material (its alpha fades)
+	_ready_mat = ShaderMaterial.new()
+	_ready_mat.shader = _outline_mat.shader
+	_ready_mat.set_shader_parameter("col", READY_COLOR)
+	_ready_line.material = _ready_mat
+	_ready_line.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_ready_line.draw.connect(_draw_silhouette.bind(_ready_line, READY_OUTLINE_PX))
+	_body.add_child(_ready_line)
 	for n in ["far_wing", "mount", "rider", "chest", "helmet", "lance", "rider_hand", "chest_hand", "wings"]:  # draw order
 		var s := Sprite2D.new()
 		s.visible = false
@@ -132,6 +145,13 @@ func show_frame(r: RiderState, tick: int, t: SimTunables) -> void:
 	var age := ready_age()
 	var glow := READY_GLOW * (1.0 - age / float(READY_FLASH)) if age >= 0 and age < READY_FLASH else 0.0
 	_body.modulate = Color(1.0 + glow, 1.0 + glow, 1.0 + glow)
+	var line_a := 0.0
+	if age >= 0 and age < READY_OUTLINE:
+		line_a = minf(1.0, (age + 1) / 3.0) * minf(1.0, (READY_OUTLINE - age) / 10.0)
+	_ready_line.visible = line_a > 0.0 and _has_art and r.lives > 0
+	if _ready_line.visible:
+		_ready_mat.set_shader_parameter("col", Color(READY_COLOR, line_a))
+		_ready_line.queue_redraw()
 	_outline.visible = outline and _has_art
 	if _outline.visible:
 		_outline.queue_redraw()
@@ -348,6 +368,12 @@ func draw_ghost(ci: CanvasItem, at: Vector2, col: Color) -> void:
 
 ## Outline: every visible layer's silhouette, flat red, offset 1 game px in 8 directions.
 func _draw_outline() -> void:
+	_draw_silhouette(_outline, 1.0)
+
+
+## Every visible layer's silhouette drawn on `node`, shifted `px` game px in 8 directions:
+## with the outline shader, a `px`-wide outline round the whole rider.
+func _draw_silhouette(node: Node2D, px: float) -> void:
 	for d in [Vector2(-1, 0), Vector2(1, 0), Vector2(0, -1), Vector2(0, 1),
 			Vector2(-1, -1), Vector2(1, -1), Vector2(-1, 1), Vector2(1, 1)]:
 		for n in _layers:
@@ -356,9 +382,9 @@ func _draw_outline() -> void:
 				continue
 			var sz := s.texture.get_size()
 			var sc := Vector2(s.scale.x * (-1.0 if s.flip_h else 1.0), s.scale.y)
-			_outline.draw_set_transform(d + s.position, s.rotation, sc)
-			_outline.draw_texture(s.texture, s.offset - (sz * 0.5 if s.centered else Vector2.ZERO))
-	_outline.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+			node.draw_set_transform(d * px + s.position, s.rotation, sc)
+			node.draw_texture(s.texture, s.offset - (sz * 0.5 if s.centered else Vector2.ZERO))
+	node.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
 ## Texture and local centre (game px, relative to the hitbox centre) of an armor piece

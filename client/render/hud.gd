@@ -121,8 +121,8 @@ func _draw_kit(font: Font, p: int, r: RiderState, t: SimTunables) -> void:
 		if icons[i][0] == "dash":  # just recharged: a quick bright ring, like the rider's flash
 			var rv := game.arena.rider_view(p) if game.arena != null else null
 			var age := rv.ready_age() if rv != null else -1
-			if age >= 0 and age < RiderView.READY_FLASH:
-				var f := 1.0 - age / float(RiderView.READY_FLASH)
+			if age >= 0 and age < RiderView.READY_OUTLINE:
+				var f := 1.0 - age / float(RiderView.READY_OUTLINE)
 				draw_arc(c, 9.0 + 4.0 * (1.0 - f), 0, TAU, 20, Color(1, 1, 1, f), 2.0)
 
 
