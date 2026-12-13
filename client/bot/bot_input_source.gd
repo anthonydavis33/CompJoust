@@ -34,7 +34,8 @@ const AIM := [20, 11, 5]  ## px of error in the height it aims for
 const AGGRO := [45, 70, 90]  ## % chance a plan update picks ATTACK over PATROL
 const DASH_CHANCE := [4, 2, 1]  ## 1-in-N: takes a dash opening when it sees one
 const DODGE_CHANCE := [0, 3, 1]  ## 1-in-N: dashes away when threatened (0 = never)
-const DASH_REACH := [60, 90, 115]  ## px: how far away it starts a dash attack
+const DASH_REACH := [60, 90, 115]
+const SWING_WAIT := 12  ## ticks: an axe / sword bot whose swing is closer than this to ready keeps coming  ## px: how far away it starts a dash attack
 const CEILING_MARGIN := [44, 32, 24]  ## px: never plans to have its top above this
 const BLUNDER := [4, 10, 0]  ## 1-in-N: a plan update attacks from below anyway (0 = never)
 const MASH_GAP := [7, 6, 5]  ## ticks between taps when the hand holds it (8.6 / 10 / 12 per second)
@@ -123,6 +124,11 @@ func poll(s: MatchState, t: SimTunables, idx: int) -> int:
 				var ix := SimConst.wrap_delta(s.item_x - me.x)
 				_hdir = signi(ix) if absi(ix) > 6 * SUB else me.facing
 				target = s.item_y
+	# An axe or sword can't win a clash until it can swing again: keep out of reach meanwhile.
+	if me.weapon != SimStep.WEAPON_LANCE and t.swing_to_hit != 0 and not SimStep.armed(me, t) \
+			and me.dash_cd > SWING_WAIT and absi(dx) < 64 * SUB and absi(dy) < 44 * SUB and o_dazed == 0:
+		_hdir = -toward
+		target = mini(target, oy - 30 * SUB)  # and stay above, where a lance can't reach
 	target = clampi(target, top_y, maxi(top_y, floor_y))
 
 	var input := SimInput.NONE
@@ -152,6 +158,10 @@ func poll(s: MatchState, t: SimTunables, idx: int) -> int:
 		elif me.weapon == SimStep.WEAPON_SWORD and dy < -4 * SUB and adx < 50 * SUB and ahead \
 				and _rand(DASH_CHANCE[level] * 2) == 0:
 			input |= SimInput.dash(toward)  # a higher rider is coming: meet it with a parry
+		elif me.weapon == SimStep.WEAPON_SWORD and t.swing_to_hit != 0 and adx < 44 * SUB \
+				and absi(dy) < 30 * SUB and (dy > -6 * SUB or o_dazed > 0) and _rand(DASH_CHANCE[level]) == 0:
+			# An idle sword only bounces: swing as it closes in (its dash is short).
+			input |= SimInput.dash(toward, _vtilt(dx, dy))
 		elif t.dash_vertical != 0 and dy > 24 * SUB and adx > 20 * SUB and adx < 80 * SUB \
 				and absi(adx - dy) < 24 * SUB and _rand(DASH_CHANCE[level] * 2) == 0:
 			input |= SimInput.dash(toward, 1)  # below me at an angle: dive at them
@@ -271,6 +281,8 @@ func _poll_aggressive(s: MatchState, t: SimTunables, me: RiderState, op: RiderSt
 	if me.weapon == SimStep.WEAPON_AXE:
 		reach = absi(dx) < 44 * SUB and absi(op.y - me.y) < 40 * SUB
 		above = true
+	elif me.weapon == SimStep.WEAPON_SWORD:
+		reach = absi(dx) < 44 * SUB and absi(op.y - me.y) < 30 * SUB  # swing just before contact
 	if me.dash_cd == 0 and reach and (above or absi(op.y - me.y) < 8 * SUB or SimStep.weak(op)):
 		input |= SimInput.dash(toward)
 	if t.abilities_on != 0 and me.ab_cd == 0 and _ability_fits(me, dx, op.y - me.y, toward, op.invuln, 1 if SimStep.weak(op) else 0):

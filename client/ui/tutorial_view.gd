@@ -29,7 +29,7 @@ const STEPS := [
 		"keys": "Hold W or S while you dash (Shift+A/D)
 to dash up or down at an angle."},
 	{"id": "ability", "title": "ABILITY", "goal": 1,
-		"touch": "Tap the round button at the bottom to use
+		"touch": "Tap the button at the bottom to use
 your ability. Change it on the Home screen.",
 		"keys": "Press F to use your ability.
 Change it on the Home screen."},
@@ -222,6 +222,10 @@ func _refresh() -> void:
 	var touch := OS.has_feature("mobile") or DisplayServer.is_touchscreen_available()
 	_title.text = ("NICE!" if _done_ticks >= 0 else "%d/%d   %s" % [step + 1, STEPS.size(), st["title"]])
 	var body: String = st["touch"] if touch else st["keys"]
+	if st["id"] == "joust" and game != null and game.state != null and game.state.riders[0].weapon != SimStep.WEAPON_LANCE:
+		var wn := "AXE" if game.state.riders[0].weapon == SimStep.WEAPON_AXE else "SWORD"
+		body = ("Your %s only hits while you SWING!\nGet close, then swipe into the orange rider." if touch
+			else "Your %s only hits while you SWING!\nGet close, then dash (Shift+A/D) into the orange rider.") % wn
 	if _note != "":
 		body = _note + "\n" + body
 	_text.text = body

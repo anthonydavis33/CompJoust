@@ -4,7 +4,7 @@ extends RefCounted
 ## Event ticks (ev_*): the tick on which the event last happened (-1 = never). Rendering
 ## and audio read these to trigger effects; they never feed back into rules.
 
-const FIELD_COUNT := 41
+const FIELD_COUNT := 42
 
 var x := 0  ## centre, subpixels
 var y := 0  ## centre, subpixels
@@ -47,6 +47,7 @@ var pickup_kind := 0  ## last pickup: SimStep.ITEM_*
 var ev_ward := -1  ## this rider's temporary shield absorbed a hit
 var blink_x := 0  ## where the last blink started (for effects)
 var blink_y := 0
+var ev_noswing := -1  ## this rider (axe / sword) would have won a clash but wasn't swinging: a bounce (sim v10)
 
 
 func write_to(a: PackedInt64Array) -> void:
@@ -91,6 +92,7 @@ func write_to(a: PackedInt64Array) -> void:
 	a.append(ev_ward)
 	a.append(blink_x)
 	a.append(blink_y)
+	a.append(ev_noswing)
 
 
 ## Returns the offset just past this rider's fields.
@@ -136,6 +138,7 @@ func read_from(a: PackedInt64Array, o: int) -> int:
 	ev_ward = a[o + 38]
 	blink_x = a[o + 39]
 	blink_y = a[o + 40]
+	ev_noswing = a[o + 41]
 	return o + FIELD_COUNT
 
 
@@ -181,3 +184,4 @@ func copy_from(o: RiderState) -> void:
 	ev_ward = o.ev_ward
 	blink_x = o.blink_x
 	blink_y = o.blink_y
+	ev_noswing = o.ev_noswing

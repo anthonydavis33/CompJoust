@@ -8,9 +8,9 @@ extends RefCounted
 const PATH := "user://kit.cfg"
 ## [title, one-line description] per weapon / ability (index = SimStep.WEAPON_* / ABILITY_*).
 const WEAPONS := [
-	["LANCE", "Long dash. Height wins."],
-	["AXE", "Short lunge; the swing hits anyone in front, high or low. Slow to recharge."],
-	["SWORD", "Short, fast dash. Its start parries hits from the front."],
+	["LANCE", "Long dash. Height wins, swinging or not."],
+	["AXE", "Hits ONLY while you swing (swipe): anyone in front, high or low. Slow to recharge."],
+	["SWORD", "Hits ONLY while you swing (swipe). Short, fast dash; its start parries hits from the front."],
 ]
 const ABILITIES := [
 	["BLINK", "Teleport a dash-length ahead."],

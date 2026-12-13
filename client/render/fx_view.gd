@@ -168,6 +168,10 @@ func _draw_arsenal(s: MatchState, last: int) -> void:
 					draw_line(mid - dir * 16.0 * k, mid + dir * 16.0 * k, Color(1, 1, 1, k), 2.0)
 				draw_circle(mid, 5.0 * k, Color(0.8, 0.95, 1, k))
 			_float_text(font, pos + Vector2(0, -28 - age * 0.3), "PARRY!", Color(0.7, 0.95, 1), 1.0 - age / 40.0)
+		# An axe / sword won the clash without swinging: a bounce, and the lesson.
+		age = last - r.ev_noswing
+		if r.ev_noswing >= 0 and age < 45:
+			_float_text(font, pos + Vector2(0, -28 - age * 0.25), "SWING TO HIT!", Color(1, 0.6, 0.4), 1.0 - age / 45.0)
 		# Shield ability blocks: the bubble bursts.
 		age = last - r.ev_block
 		if r.ev_block >= 0 and age < 30:

@@ -349,7 +349,18 @@ static func _collide(s: MatchState, t: SimTunables) -> void:
 	elif t.height_needs_facing != 0 and not _faces(a if a_wins else b, sx if a_wins else -sx, dx, t):
 		_bounce(s, t, a, b, sx, dx, dy)  # higher, but its weapon points away from them
 		return
-	_strike(s, t, a, b, a if a_wins else b, b if a_wins else a, sx, dx, dy)
+	var w := a if a_wins else b
+	if not armed(w, t):  # an axe or sword only hits mid-swing: otherwise a bounce
+		w.ev_noswing = s.tick
+		_bounce(s, t, a, b, sx, dx, dy)
+		return
+	_strike(s, t, a, b, w, b if a_wins else a, sx, dx, dy)
+
+
+## True if `r` can win a clash: the lance always; the axe and sword only while swinging
+## (dashing, or the swing / parry still running), when swing_to_hit is on (sim v10).
+static func armed(r: RiderState, t: SimTunables) -> bool:
+	return r.weapon == WEAPON_LANCE or t.swing_to_hit == 0 or r.dash_ticks > 0 or r.atk > 0
 
 
 ## True if `r` faces the other rider, who is on side `side` (+1 right). Within

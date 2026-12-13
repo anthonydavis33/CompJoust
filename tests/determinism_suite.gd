@@ -356,6 +356,24 @@ func _check_arsenal() -> void:
 	SimStep._collide(s, t)
 	if s.riders[1].lives == t.lives:
 		bad.append("parried a hit from behind")
+	# Swing to hit (v10): a higher sword that isn't swinging bounces (and says so); mid-swing
+	# it hits; a lower idle sword still loses to a lance.
+	s = _duel(t, 20, 14)
+	s.riders[0].weapon = SimStep.WEAPON_SWORD
+	SimStep._collide(s, t)
+	if s.riders[1].lives != t.lives or s.riders[0].ev_noswing != s.tick:
+		bad.append("idle sword hit (or no SWING TO HIT event)")
+	s = _duel(t, 20, 14)
+	s.riders[0].weapon = SimStep.WEAPON_SWORD
+	s.riders[0].dash_ticks = 3
+	SimStep._collide(s, t)
+	if s.riders[1].lives != t.lives - 1:
+		bad.append("swinging sword missed")
+	s = _duel(t, 20, -14)
+	s.riders[0].weapon = SimStep.WEAPON_AXE
+	SimStep._collide(s, t)
+	if s.riders[0].lives != t.lives - 1:
+		bad.append("idle axe below a lance wasn't hit")
 	# Height needs facing: higher but facing away is a bounce; directly above still counts.
 	s = _duel(t, 20, 14)
 	s.riders[0].facing = -1  # back to back: a is higher but faces away
@@ -428,7 +446,7 @@ func _check_arsenal() -> void:
 				or (kind == SimStep.ITEM_WARD and r.ward == 0):
 			bad.append("pickup kind %d not taken" % kind)
 	if bad.is_empty():
-		_pass("arsenal: angled dash, axe arc (front only), sword parry (front only), stagger, shield, temporary shield, blink, shrink, pickups")
+		_pass("arsenal: angled dash, axe arc (front only), sword parry (front only), stagger, shield, temporary shield, blink, shrink, pickups, swing to hit")
 	else:
 		_fail("arsenal: " + "; ".join(bad))
 

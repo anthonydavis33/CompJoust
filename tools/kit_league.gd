@@ -18,7 +18,7 @@ func _init() -> void:
 	var w_games := [0, 0, 0]
 	var a_win := [0, 0, 0]
 	var a_games := [0, 0, 0]
-	var ev := {"parry": 0, "block": 0, "ward": 0, "pickup": 0, "ability": 0, "hit": 0, "hazard": 0}
+	var ev := {"parry": 0, "block": 0, "ward": 0, "pickup": 0, "ability": 0, "hit": 0, "hazard": 0, "noswing": 0}
 	var total_ticks := 0
 	var games := 0
 	for k1 in 9:
@@ -37,7 +37,7 @@ func _init() -> void:
 					var last := s.tick - 1
 					for r in s.riders:
 						for e in [["parry", r.ev_parry], ["block", r.ev_block], ["ward", r.ev_ward],
-								["pickup", r.ev_pickup], ["ability", r.ev_ability], ["hit", r.ev_hit], ["hazard", r.ev_lava]]:
+								["pickup", r.ev_pickup], ["ability", r.ev_ability], ["hit", r.ev_hit], ["hazard", r.ev_lava], ["noswing", r.ev_noswing]]:
 							if e[1] == last:
 								ev[e[0]] += 1
 				games += 1
@@ -55,7 +55,7 @@ func _init() -> void:
 		print("  %-6s wins %d%%" % [SimStep.WEAPON_NAMES[w], 100 * w_win[w] / maxi(1, w_games[w])])
 	for a in 3:
 		print("  %-6s wins %d%%" % [SimStep.ABILITY_NAMES[a], 100 * a_win[a] / maxi(1, a_games[a])])
-	print("  per match: hits %.1f, parries %.2f, blocks %.2f, temp shields used %.2f, pickups %.2f, abilities %.1f, hazard deaths %.2f" % [
+	print("  per match: hits %.1f, parries %.2f, blocks %.2f, temp shields used %.2f, pickups %.2f, abilities %.1f, hazard deaths %.2f, idle axe/sword bounces %.2f" % [
 		ev["hit"] / float(games), ev["parry"] / float(games), ev["block"] / float(games), ev["ward"] / float(games),
-		ev["pickup"] / float(games), ev["ability"] / float(games), ev["hazard"] / float(games)])
+		ev["pickup"] / float(games), ev["ability"] / float(games), ev["hazard"] / float(games), ev["noswing"] / float(games)])
 	quit()
