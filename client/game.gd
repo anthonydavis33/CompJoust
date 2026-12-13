@@ -74,6 +74,7 @@ var rematch := ""  ## online, after the match: "", "asked" (we did), "offered" (
 var _stall_since_ms := 0  ## when we last started waiting on the opponent's inputs (0 = not waiting)
 var _again_btn: Button
 var _pause_panel: PanelContainer
+var tutorial: TutorialView  ## mode "tutorial" only
 var _new_btn: Button
 const LAG_SHOW_MS := 300  ## waiting this long on the opponent shows the connection icon
 
@@ -137,6 +138,12 @@ func _exit_tree() -> void:
 func setup(p_mode: String, p_tunables: SimTunables, p_playback: Replay = null, p_bot_level: int = 1) -> void:
 	mode = p_mode
 	tunables = p_tunables
+	if mode == "tutorial":  # no time pressure while learning: the ground never sinks
+		tunables = p_tunables.copy()
+		tunables.normal_ticks = 36000
+		tunables.sudden_death_tick = 36000
+		tunables.hard_cap_tick = 54000
+		skip_intro = true
 	playback = p_playback
 	bot_level = p_bot_level
 
@@ -168,7 +175,7 @@ func _ready() -> void:
 	_dbg_button.size = Vector2(40, 16)
 	_dbg_button.modulate = Color(1, 1, 1, 0.5)
 	_dbg_button.pressed.connect(toggle_debug_menu)
-	_dbg_button.visible = mode != "online"  # live tunables would desync an online match
+	_dbg_button.visible = not (mode in ["online", "tutorial"])  # live tunables would desync an online match
 	_ui.add_child(_dbg_button)
 	debug_menu = DebugMenu.new()
 	debug_menu.game = self
@@ -176,6 +183,11 @@ func _ready() -> void:
 	_ui.add_child(debug_menu)
 	_build_end_panel()
 	_build_pause_panel()
+	if mode == "tutorial":
+		tutorial = TutorialView.new()
+		tutorial.game = self
+		tutorial.finished.connect(func() -> void: exit_requested.emit())
+		_ui.add_child(tutorial)
 	start_match()
 
 
@@ -239,6 +251,10 @@ func _make_sources() -> Array[InputSource]:
 			return [BotInputSource.new(randi(), bot_level), BotInputSource.new(randi(), bot_level)]
 		"replay":
 			return [ReplayInputSource.new(playback), ReplayInputSource.new(playback)]
+		"tutorial":
+			if OS.get_cmdline_user_args().has("--tutorialbot"):  # dev: a bot plays the tutorial (tests)
+				return [BotInputSource.new(randi(), BotInputSource.HARD), TutorialDummy.new()]
+			return [HumanInputSource.new(0, true, self), TutorialDummy.new()]
 		"online":  # only our own side; the opponent's inputs come from the network
 			if local_bot:
 				return [BotInputSource.new(randi(), bot_level)]
@@ -293,6 +309,8 @@ func _tick() -> void:
 	SimStep.step(state, tunables, i0, i1)
 	replay.record(i0, i1, state)
 	_play_events()
+	if tutorial != null:
+		tutorial.on_tick(state)
 	if state.result != MatchState.RESULT_NONE:
 		_on_end()
 
@@ -462,6 +480,9 @@ func player_name(p: int) -> String:
 				return "BOT"
 		"botbot":
 			return "BOT %d" % (p + 1)
+		"tutorial":
+			if p == 1:
+				return "DUMMY"
 		"replay":
 			return "PLAYER %d" % (p + 1)
 	if p == 0 and Profile.has_name():
@@ -498,7 +519,10 @@ func _post_tick() -> void:
 	if post_ticks == VictoryView.BANNER_AT and state.result != MatchState.RESULT_NONE:
 		Sfx.play("end")
 	if post_ticks == POST_END_TICKS:
-		_end_panel.visible = true
+		if tutorial != null:
+			tutorial.on_match_end(state.result == MatchState.RESULT_P1)
+		else:
+			_end_panel.visible = true
 
 
 func step_once() -> void:
@@ -572,6 +596,8 @@ func _on_end() -> void:
 	_ended = true
 	if _fxlog:
 		print("FX tick=%d end %s" % [state.tick, Replay.result_text(state.result)])
+	if mode == "tutorial":
+		return  # no replay; TutorialView takes over after the victory sequence
 	if mode == "online":
 		replay = session.build_replay("online")
 		_replay_note = _save_replay()
@@ -626,7 +652,7 @@ func quit_to_menu() -> void:
 		exit_requested.emit()
 		return
 	# Keep a partial replay of abandoned matches: handy for reproducing bugs.
-	if not _ended and mode != "replay" and state.tick > 60:
+	if not _ended and not (mode in ["replay", "tutorial"]) and state.tick > 60:
 		replay.finish(state)
 		_save_replay()
 	exit_requested.emit()
@@ -642,7 +668,7 @@ func _notification(what: int) -> void:
 		if net != null:
 			net.leave()
 		_net_abort("You left the match (the app was closed)")
-	elif mode in ["bot", "local2p"]:
+	elif mode in ["bot", "local2p", "tutorial"]:
 		set_paused_panel(true)
 
 
@@ -720,6 +746,8 @@ func _build_end_panel() -> void:
 ## True if a touch at `pos` (logical coords) lands on UI and must not flap.
 func ui_blocks(pos: Vector2) -> bool:
 	if _end_panel.visible or _pause_panel.visible:
+		return true
+	if tutorial != null and tutorial.blocks(pos):
 		return true
 	if _dbg_button.get_global_rect().grow(4).has_point(pos):
 		return true

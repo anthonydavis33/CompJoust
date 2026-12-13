@@ -422,6 +422,36 @@ Every slot without art falls back to a procedural effect.
 
 **Avoiding Joust's look.** The starter mounts are a winged warhorse and a griffin. A knight on an ostrich is the signature look of *Joust*, and the brief asks for an original look.
 
+## Tutorial (first launch)
+
+**When it runs.** On first launch, after you pick a name and press Back, the game starts the tutorial. It also runs once for anyone who already has a name, so current testers see it once. After that it only runs from Settings > CONTROLS > "Play the tutorial". Skip is always on screen. Finishing or skipping is saved as `[tutorial] done` in `user://menu.cfg`.
+
+**The match.** It's a real match (Game mode "tutorial") against `TutorialDummy`, an opponent that never attacks.
+- The dummy hovers at y 240, below the middle, so it's easy to get above. It drifts and turns every 200 ticks, and flaps at most every 11 ticks.
+- The ground never sinks. The tutorial uses a copy of the tunables with sink and sudden death at 36000 ticks and the hard cap at 54000.
+- No intro, no replay, no DBG button. If the app goes to the background, it pauses like a bot match.
+
+**Steps** (`TutorialView`; one instruction panel at the top, "n/5 TITLE", and a hint drawn on the field):
+
+| Step | Done when | Hint |
+|---|---|---|
+| FLAP | 5 flaps | pulsing TAP targets on the left and right |
+| DASH | 2 dashes | an animated finger SWIPE |
+| JOUST | hit the dummy once | a bouncing arrow over the dummy |
+| STAY UP | 330 ticks pass (a tip about the lava and the hand) | the floor glows |
+| FINISH | win the match | the arrow over the dummy |
+
+- "NICE!" shows for 50 ticks between steps.
+- Losing restarts the match at the same step with "Try again! Stay higher than them."
+- Winning before the JOUST step restarts too. Winning from JOUST on shows "YOU'RE READY!" with a "Let's go!" button that goes to Home.
+- Without a touchscreen, the text names the keys instead.
+
+**Dev flags:**
+- `--tutorial` starts it.
+- `--tutorialstep=N` starts at step N (for screenshots).
+- `--tutorialbot` has a hard bot play it and prints each step.
+- A bot run reached every step and completed.
+
 ## App icon and splash
 
 The art in `art/brand/` is made from the in-game Knight on the Winged Warhorse (default loadout, wings-up pose) over a pixel dusk sky with a sun.
@@ -569,6 +599,8 @@ Other dev flags:
 - `-- --profile` opens the Profile screen. `--name=X` (with `--online`) plays under name X for that run only.
 - `-- --online=auto|HOST[:PORT] [--bot] [--netsim=lat,jit,loss] [--delay=N] [--overlay]` joins a server straight away. With `--bot` a bot plays your side, and the client prints a `NETRESULT` line and quits when the match is settled.
 - `-- --p1=slot:id,slot:id --p2=...` overrides the loadouts for that run only (never saved); `--arena=background:storm_sea,platform:timber` does the same for the arena, e.g. `--p1=mount:baby_dragon,wings:bat,death:black_hole,dash:sonic`. Used to record premium items.
+- `-- --tutorial [--tutorialstep=N] [--tutorialbot]` runs the tutorial (see Tutorial).
+- `-- --online=... --bot --rematches=N` asks for N rematches before quitting (`tools/net_test.ps1 -Rematches N`). `net_test.ps1 -KillAfterSec S` kills client 2 mid-match.
 - `-- --fxlog` prints a line per hit and dash (tick, player, lives, position), and the match-end tick (the victory sequence starts the frame after). Use it to find frames when checking effects with `--write-movie`.
 
 ## Open tuning questions

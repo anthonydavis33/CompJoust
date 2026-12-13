@@ -107,8 +107,14 @@ func _ready() -> void:
 	if OS.get_cmdline_user_args().has("--profile"):
 		show_profile()
 		return
+	if OS.get_cmdline_user_args().has("--tutorial"):  # dev
+		start_game("tutorial")
+		return
 	if not Profile.has_name():
 		show_profile(true)  # first launch: pick a name before anything else
+		return
+	if not TutorialView.is_done():
+		start_game("tutorial")  # once, for everyone (testers who already had a name too)
 		return
 	show_main_menu()
 
@@ -292,6 +298,7 @@ func _settings_page(box: VBoxContainer) -> void:
 	for ob in [delay, lat, jit, loss]:
 		(ob as OptionButton).item_selected.connect(save)
 	_section(box, "CONTROLS")
+	_button(box, "Play the tutorial", func() -> void: start_game("tutorial"))
 	var help := Label.new()
 	help.add_theme_font_size_override("font_size", 10)
 	help.text = ("Touch: tap left/right half = flap, swipe = dash\n"
@@ -590,7 +597,10 @@ func _profile_page(box: VBoxContainer, first_time: bool) -> void:
 	scr.extra_buttons = [["Player 2 look (local 2P)", show_cosmetics]]
 	scr.back_requested.connect(func() -> void:
 		if save_name.call():
-			show_home("home"))
+			if first_time and not TutorialView.is_done():
+				start_game("tutorial")  # first launch: name, look, then learn to play
+			else:
+				show_home("home"))
 	box.add_child(scr)
 	if first_time:
 		name_edit.grab_focus.call_deferred()
