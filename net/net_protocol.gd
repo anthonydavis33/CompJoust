@@ -6,15 +6,19 @@ extends RefCounted
 ## Channel 1 (unreliable): input packets, compact binary, sent every tick with redundancy
 ## (every input the other side hasn't acknowledged yet), so a lost packet costs nothing.
 ##
-##   C->S INPUT  [type][u32 local_tick][u32 remote_have][u32 start][u8 n][n bytes]
+## Every input packet carries [u8 tag] = match_id & 255 after the type: packets still in
+## flight from the previous match (after a rematch) are dropped instead of corrupting the
+## acknowledgements of the new one.
+##
+##   C->S INPUT  [type][tag][u32 local_tick][u32 remote_have][u32 start][u8 n][n bytes]
 ##               remote_have = opponent inputs I hold contiguously (ticks 0..remote_have-1)
 ##               start/n     = my inputs for ticks start..start+n-1
-##   S->C REMOTE [type][u32 you_acked][u32 opp_tick][u32 start][u8 n][n bytes]
+##   S->C REMOTE [type][tag][u32 you_acked][u32 opp_tick][u32 start][u8 n][n bytes]
 ##               you_acked   = your inputs the server holds contiguously
 ##               opp_tick    = opponent's latest reported sim tick (for time sync)
 ##               start/n     = opponent inputs for ticks start..start+n-1
 
-const PROTOCOL := 1
+const PROTOCOL := 2  ## 2: leavers play on as NONE inputs, rematch
 const DEFAULT_PORT := 7777
 const CHANNELS := 2
 const CH_CONTROL := 0
@@ -39,8 +43,10 @@ const START := 3  ## S->C {player, seed, tunables, opponent_loadout, opponent_na
 const HASH := 6  ## C->S {tick, hash} - confirmed-state checkpoint
 const RESULT := 7  ## S->C {result, tick, hash, reason} - authoritative
 const DESYNC := 8  ## S->C {tick, player, expected, got}
-const OPPONENT_LEFT := 9  ## S->C {}
+const OPPONENT_LEFT := 9  ## S->C {in_match, tick} - mid-match: their inputs are NONE from tick on; after: no rematch
 const REJECT := 10  ## S->C {reason}
+const REMATCH := 11  ## C->S {} - after a match: play the same opponent again
+const REMATCH_OFFER := 12  ## S->C {} - the opponent asked for a rematch
 # Inputs (unreliable)
 const INPUT := 4
 const REMOTE := 5
@@ -60,29 +66,30 @@ static func parse_control(pkt: PackedByteArray) -> Array:
 	return [pkt[0], data if data is Dictionary else null]
 
 
-static func input_packet(type: int, a: int, b: int, start: int, inputs: PackedByteArray) -> PackedByteArray:
+static func input_packet(type: int, match_id: int, a: int, b: int, start: int, inputs: PackedByteArray) -> PackedByteArray:
 	var n := mini(inputs.size(), MAX_INPUTS_PER_PACKET)
 	var out := PackedByteArray()
-	out.resize(14 + n)
+	out.resize(15 + n)
 	out[0] = type
-	out.encode_u32(1, a)
-	out.encode_u32(5, b)
-	out.encode_u32(9, start)
-	out[13] = n
+	out[1] = match_id & 0xFF
+	out.encode_u32(2, a)
+	out.encode_u32(6, b)
+	out.encode_u32(10, start)
+	out[14] = n
 	for i in n:
-		out[14 + i] = inputs[i] & SimInput.MASK
+		out[15 + i] = inputs[i] & SimInput.MASK
 	return out
 
 
-## {type, a, b, start, inputs} or {} if malformed.
+## {type, tag, a, b, start, inputs} or {} if malformed.
 static func parse_input_packet(pkt: PackedByteArray) -> Dictionary:
-	if pkt.size() < 14:
+	if pkt.size() < 15:
 		return {}
-	var n: int = pkt[13]
-	if pkt.size() < 14 + n:
+	var n: int = pkt[14]
+	if pkt.size() < 15 + n:
 		return {}
-	return {"type": pkt[0], "a": pkt.decode_u32(1), "b": pkt.decode_u32(5),
-		"start": pkt.decode_u32(9), "inputs": pkt.slice(14, 14 + n)}
+	return {"type": pkt[0], "tag": pkt[1], "a": pkt.decode_u32(2), "b": pkt.decode_u32(6),
+		"start": pkt.decode_u32(10), "inputs": pkt.slice(15, 15 + n)}
 
 
 ## LAN beacon: "CJSRV <protocol> <sim_version> <port>".

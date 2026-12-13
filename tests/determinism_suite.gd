@@ -335,6 +335,14 @@ func _check_rollback() -> void:
 ## 10% loss on input packets and different input delays. Both clients and the server
 ## must finish on the same tick with the same hash, and every checkpoint must agree.
 func _check_netplay() -> void:
+	_run_netplay(-1)
+	_run_netplay(200)
+
+
+## Two rollback clients and a server over a fake lossy network. With leave_at >= 0, client 2
+## disconnects at that frame: it stops playing, and the server makes its inputs NONE
+## (ServerMatch.leave); client 1 and the server must still agree on every hash.
+func _run_netplay(leave_at: int) -> void:
 	var t := SimTunables.new()
 	t.normal_ticks = 600
 	t.sudden_death_tick = 1500
@@ -351,6 +359,8 @@ func _check_netplay() -> void:
 	var desync := 0
 	while frame < 8000:
 		frame += 1
+		if frame == leave_at:
+			server.leave(1)
 		# Deliver due messages.
 		var keep: Array = []
 		for m in wire:
@@ -371,12 +381,14 @@ func _check_netplay() -> void:
 						x = _xs(x)
 						if x % 10 != 0:
 							wire.append([frame + 2 + x % 5, q, 2, {"acked": server.logs[q].size(), "start": out[0], "inputs": out[1]}])
-			else:
+			elif not (m[1] == 1 and leave_at >= 0 and frame >= leave_at):
 				acked[m[1]] = maxi(acked[m[1]], d["acked"])
 				cl[m[1]].receive_remote(d["start"], d["inputs"])
 		wire = keep
 		# Each client: advance one tick (client 1 runs a little slower), then send.
 		for c in 2:
+			if c == 1 and leave_at >= 0 and frame >= leave_at:
+				continue  # gone: no more ticks, no more packets
 			var ss := cl[c]
 			ss.apply_rollback()
 			if ss.can_advance() and not (c == 1 and frame % 9 == 0):
@@ -390,15 +402,23 @@ func _check_netplay() -> void:
 				var h: Array = ss.confirmed_hashes[hashes_sent[c]]
 				wire.append([frame + 3, 2, c, {"tick": h[0], "hash": h[1]}])
 				hashes_sent[c] += 1
-		if server.is_over() and cl[0].ended_confirmed() and cl[1].ended_confirmed():
+		if server.is_over() and cl[0].ended_confirmed() and (leave_at >= 0 or cl[1].ended_confirmed()):
 			break
 	var hs := [cl[0].state.checksum(), cl[1].state.checksum(), server.state.checksum()]
-	var ok: bool = server.is_over() and hs[0] == hs[2] and hs[1] == hs[2] and desync == 0 \
-		and cl[0].state.tick == server.state.tick and cl[1].state.tick == server.state.tick
+	var ok: bool = server.is_over() and hs[0] == hs[2] and desync == 0 and cl[0].state.tick == server.state.tick
+	if leave_at < 0:
+		ok = ok and hs[1] == hs[2] and cl[1].state.tick == server.state.tick
+	else:  # the one who stayed should win against a rider with no inputs
+		ok = ok and server.state.result == MatchState.RESULT_P1
 	var detail := "%d ticks, %s, rollbacks %d/%d (max depth %d/%d), %d checkpoints" % [server.state.tick,
 		Replay.result_text(server.state.result), cl[0].rollbacks, cl[1].rollbacks, cl[0].max_depth, cl[1].max_depth,
 		hashes_sent[0] + hashes_sent[1]]
-	if ok and cl[0].rollbacks > 0 and cl[1].rollbacks > 0:
+	if leave_at >= 0:
+		if ok:
+			_pass("netplay: P2 leaves at frame %d, P1 and server agree, P1 wins: %s" % [leave_at, detail])
+		else:
+			_fail("netplay with a leaver: hashes %s, desyncs %d, %s" % [str(hs), desync, detail])
+	elif ok and cl[0].rollbacks > 0 and cl[1].rollbacks > 0:
 		_pass("netplay: 2 rollback clients + server over a lossy link agree: " + detail)
 	else:
 		_fail("netplay disagreement: hashes %s, desyncs %d, %s" % [str(hs), desync, detail])

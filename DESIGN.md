@@ -509,7 +509,25 @@ There is no vibration in replays or bot-vs-bot. In Local 2P both riders count as
 - **Time sync.** Each client reports its tick, and the server forwards it to the opponent. A client more than 1 tick ahead (opponent's tick plus one round trip) holds every 4th frame until the other catches up. This keeps the rollback load even between the two players.
 - **Desync detection.** Every 60 ticks each client sends the hash of its confirmed state (all inputs real) to the server, which compares it with its own sim. A mismatch is logged on the server and shown to both players. The server's result counts either way.
 - **Match end.** A client only ends the match when the result is reached on confirmed inputs, never on a prediction. The end panel then waits for the server's RESULT and shows whether it matches.
-- **Forfeit.** A disconnect, or 10 s with no packets during a match, loses the match for that player. The silence clock starts at match start: a player waiting in the queue sends nothing (fixed after the first phone test forfeited the waiting player at tick 0).
+- **Leaving mid-match (2026-12-12; replaced forfeits).** A disconnect, or 3 s with no packets during a match, makes that player "gone". The match is not abandoned:
+  - From the tick their input log ended, the server fills their inputs with NONE (`ServerMatch.leave`). Their rider goes limp, falls, and is easy to finish off.
+  - The remaining client gets those NONE inputs like any others, so every sim stays in step, and the match ends with a normal, server-confirmed result and replay.
+  - The other client receives `OPPONENT_LEFT {in_match: true, tick}`. It stops time-syncing against the leaver and shows a crossed-out signal icon with "LEFT" over that rider.
+  - A pulsing amber signal icon shows while we wait more than 300 ms on the opponent's inputs (a stall past the prediction window).
+  - The silence clock starts at match start: a player waiting in the queue sends nothing.
+  - If both players leave, the match is dropped.
+- **App sent to the background** (`NOTIFICATION_APPLICATION_PAUSED`):
+  - Online: you leave the match ("You left the match").
+  - Bot and Local 2P: the game pauses, with a Resume / Menu panel.
+- **Rematch.** After a match, the two players stay paired on the server until one leaves.
+  - The end panel offers Rematch, New opponent and Menu.
+  - The first Rematch is sent to the other player as an offer ("NAME wants a rematch!", and their button becomes "Accept rematch").
+  - When both have asked, a new match starts with the sides swapped, so the other player's arena is used.
+  - If either leaves, the other sees "Your opponent left" and Rematch is disabled.
+  - New opponent disconnects and searches again.
+  - Messages: REMATCH (client to server), REMATCH_OFFER and OPPONENT_LEFT {in_match: false} (server to client).
+- **Match tag on input packets** (protocol 2). Every INPUT/REMOTE packet carries `match_id & 255`, and packets for another match are dropped. Without it, a packet still in flight from the last match told the client its match-2 inputs were already acknowledged up to tick 700, and the rematch hung (found by `net_test -Rematches 1`).
+- **Quick Match screen.** While queued it shows "Searching for an opponent ... 0:12", with Cancel.
 - **Finding a server (no typed address).** Play Online starts searching straight away:
   1. **LAN:** every server broadcasts `CJSRV <protocol> <sim> <port>` to UDP 7778 every 500 ms. The client listens for 1.2 s and joins the first matching server. Broadcasting from the server means only the *phone* receives on 7778; the PC needs no extra firewall rule. VPS servers run with `--no-beacon`.
   2. **Internet:** otherwise it joins `NetProtocol.PUBLIC_SERVER`, the address built into the app (currently the NYC1 droplet).
@@ -523,6 +541,7 @@ There is no vibration in replays or bot-vs-bot. In Local 2P both riders count as
 
 **Testing:**
 - **Unit test.** `DeterminismSuite` "netplay" runs two `RollbackSession`s and a `ServerMatch` through a fake network with 1–7 frames of delay, 10% loss and different input delays. Both clients and the server must finish on the same tick and hash, and every checkpoint must agree. It runs on the phone too.
+  - A second run has P2 leave at frame 200. P1 and the server must agree, and P1 must win.
 - **End to end.** `tools/net_test.ps1 [-NetSim "lat,jit,loss"] [-Delay n]` runs a real server and two headless bot clients over ENet on localhost, with the network simulator on both clients. Results so far:
 
 | Simulated network (per client, each way) | Delay | Result |
@@ -530,7 +549,8 @@ There is no vibration in replays or bot-vs-bot. In Local 2P both riders count as
 | none | 2 | in sync, 0 rollbacks |
 | 50 ms, ±15 ms jitter, 5% loss | 2 | in sync, ~80–200 rollbacks, max depth 6–7 |
 | 120 ms, ±40 ms jitter, 15% loss (~500 ms round trip) | 1 | in sync, max depth 12, ~150 stall ticks (past the prediction window) |
-| client killed mid-match | 2 | other client gets "Opponent left - you win by forfeit" |
+| client killed mid-match (`-KillAfterSec 11`) | 2 | the leaver plays on as NONE inputs; the other client finishes on the server's exact hash and wins |
+| `-Rematches 1` | 2 | rematch with the sides swapped; both matches in sync |
 
 ## Dev shortcuts
 

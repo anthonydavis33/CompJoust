@@ -4,6 +4,11 @@ extends RefCounted
 ## Pure logic (no sockets). The server advances its sim only on real inputs from both
 ## players, so its result is the authority on hits and the winner. Clients report hash
 ## checkpoints of their confirmed state; a mismatch is a desync.
+##
+## A player who disconnects mid-match is "gone": from the tick their input log ended, their
+## inputs are NONE (no flap, no dash) for the rest of the match, so their rider goes limp
+## and falls, and the match plays out to a normal result. The opponent's client gets those
+## NONE inputs like any others, so the sims stay in step.
 
 var tunables: SimTunables
 var match_seed := 0
@@ -12,7 +17,8 @@ var state: MatchState
 var logs: Array[PackedByteArray] = [PackedByteArray(), PackedByteArray()]
 var reported_tick := [0, 0]  ## each client's latest sim tick (for time sync)
 var opp_acked := [0, 0]  ## how many of the opponent's inputs each client already holds
-var forfeit := -1  ## player who left, if any
+var gone := [false, false]  ## player disconnected: inputs are NONE from left_at on
+var left_at := [-1, -1]  ## tick each gone player's inputs end (their log size when they left)
 var desyncs: Array = []  ## [{tick, player, expected, got}]
 var _pending: Array = [{}, {}]
 var _hashes := {}  ## tick -> server hash at that tick (checkpoints)
@@ -27,6 +33,8 @@ func _init(t: SimTunables, p_seed: int, p_id: int) -> void:
 
 
 func receive_inputs(p: int, start: int, inputs: PackedByteArray) -> void:
+	if gone[p]:
+		return  # late packets from a player who left: their log is NONE from left_at on
 	var log := logs[p]
 	for i in inputs.size():
 		var tk := start + i
@@ -41,6 +49,7 @@ func receive_inputs(p: int, start: int, inputs: PackedByteArray) -> void:
 
 ## Step the authoritative sim as far as both logs allow. Returns new desyncs found.
 func advance() -> Array:
+	_pad_gone()
 	var n := mini(logs[0].size(), logs[1].size())
 	while state.tick < n and state.result == MatchState.RESULT_NONE:
 		SimStep.step(state, tunables, logs[0][state.tick], logs[1][state.tick])
@@ -72,16 +81,40 @@ func _check_claims() -> Array:
 	return found
 
 
+## Player p disconnected: their inputs are NONE from now on (see the class comment).
+func leave(p: int) -> void:
+	if gone[p]:
+		return
+	gone[p] = true
+	_pending[p] = {}
+	left_at[p] = logs[p].size()
+	_pad_gone()
+
+
+## Both players gone: nobody is left to play it out.
+func abandoned() -> bool:
+	return gone[0] and gone[1]
+
+
+## Extend a gone player's log with NONE up to the other player's, and mirror the other's
+## reported tick so the remaining client's time sync never waits for them.
+func _pad_gone() -> void:
+	for p in 2:
+		if gone[p] and not gone[1 - p]:
+			var lg := logs[p]  # packed arrays are values: modify a copy, then store it
+			while lg.size() < logs[1 - p].size():
+				lg.append(SimInput.NONE)
+			logs[p] = lg
+			reported_tick[p] = reported_tick[1 - p]
+
+
 func is_over() -> bool:
-	return state.result != MatchState.RESULT_NONE or forfeit >= 0
+	return state.result != MatchState.RESULT_NONE
 
 
 func result_dict() -> Dictionary:
-	if forfeit >= 0 and state.result == MatchState.RESULT_NONE:
-		var r := MatchState.RESULT_P2 if forfeit == 0 else MatchState.RESULT_P1
-		return {"result": r, "tick": state.tick, "hash": state.checksum(), "reason": "forfeit"}
 	return {"result": state.result, "tick": state.tick, "hash": state.checksum(), "reason": "",
-		"desyncs": desyncs.size()}
+		"desyncs": desyncs.size(), "left": gone.duplicate()}
 
 
 ## Inputs of player p's opponent that p hasn't acknowledged yet.

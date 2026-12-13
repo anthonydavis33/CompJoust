@@ -2,12 +2,15 @@ class_name MatchServer
 extends Node
 ## Headless relay + authority. Pairs clients in join order, relays inputs between them,
 ## runs every match's sim on real inputs only (ServerMatch) and reports the result.
+## A player who drops mid-match plays on as NONE inputs (ServerMatch.leave); the opponent is
+## told (OPPONENT_LEFT) and the match ends normally. After a match the two stay paired until
+## one leaves: if both send REMATCH, a new match starts with the sides swapped.
 ##
 ##   godot --headless --path . -- --server [--port=7777] [--short] [--no-beacon]
 ##
 ## Logs one line per event to stdout (and so to journald when run as a service).
 
-const TIMEOUT_MS := 10000  ## no packets from a player in a match for this long = forfeit
+const TIMEOUT_MS := 3000  ## no packets from a player in a match for this long = they left
 const MAX_PEERS := 64
 
 var port := NetProtocol.DEFAULT_PORT
@@ -75,6 +78,8 @@ func _on_packet(peer: ENetPacketPeer, pkt: PackedByteArray, channel: int) -> voi
 	match c[0]:
 		NetProtocol.HELLO:
 			_on_hello(peer, c[1])
+		NetProtocol.REMATCH:
+			_on_rematch(peer)
 		NetProtocol.HASH:
 			var inf: Dictionary = _info[peer]
 			var m: ServerMatch = inf["match"]
@@ -123,20 +128,24 @@ func _on_input(peer: ENetPacketPeer, pkt: PackedByteArray) -> void:
 	var d := NetProtocol.parse_input_packet(pkt)
 	var inf: Dictionary = _info[peer]
 	var m: ServerMatch = inf["match"]
-	if d.is_empty() or d["type"] != NetProtocol.INPUT or m == null or m.is_over():
+	if d.is_empty() or d["type"] != NetProtocol.INPUT or m == null or m.is_over() or d["tag"] != m.match_id & 0xFF:
 		return
 	var p: int = inf["player"]
 	m.reported_tick[p] = d["a"]
 	m.opp_acked[p] = maxi(m.opp_acked[p], d["b"])
 	m.receive_inputs(p, d["start"], d["inputs"])
+	_relay(m)
+
+
+## Step the authoritative sim, send each side what it hasn't acknowledged, end if decided.
+func _relay(m: ServerMatch) -> void:
 	_report_desyncs(m, m.advance())
-	# Relay: everything each side hasn't acknowledged yet.
 	for q in 2:
 		var qp := _peer_of(m, q)
 		if qp == null:
 			continue
 		var out := m.outgoing_for(q)
-		_send(qp, NetProtocol.input_packet(NetProtocol.REMOTE, m.logs[q].size(), m.reported_tick[1 - q],
+		_send(qp, NetProtocol.input_packet(NetProtocol.REMOTE, m.match_id, m.logs[q].size(), m.reported_tick[1 - q],
 			out[0], out[1]), NetProtocol.CH_INPUT, 0)
 	if m.state.result != MatchState.RESULT_NONE:
 		_finish(m)
@@ -153,13 +162,44 @@ func _report_desyncs(m: ServerMatch, found: Array) -> void:
 
 func _finish(m: ServerMatch) -> void:
 	var res := m.result_dict()
+	var peers := [_peer_of(m, 0), _peer_of(m, 1)]
 	for q in 2:
-		var qp := _peer_of(m, q)
+		var qp: ENetPacketPeer = peers[q]
 		if qp != null:
 			_send(qp, NetProtocol.control(NetProtocol.RESULT, res))
 			_info[qp]["match"] = null
+			_info[qp]["partner"] = peers[1 - q]  # for a rematch; null if they left
+			_info[qp]["rematch"] = false
+	var left := ""
+	for q in 2:
+		if m.gone[q]:
+			left += " (P%d left at tick %d)" % [q + 1, m.left_at[q]]
 	_log("match %d end: %s at tick %d hash %08x%s, desyncs %d" % [m.match_id, Replay.result_text(res["result"]),
-		res["tick"], res["hash"], " (forfeit)" if res["reason"] == "forfeit" else "", m.desyncs.size()])
+		res["tick"], res["hash"], left, m.desyncs.size()])
+
+
+## After a match: play the same opponent again once both ask; the first ask is offered to the other.
+func _on_rematch(peer: ENetPacketPeer) -> void:
+	var inf: Dictionary = _info[peer]
+	if inf["match"] != null:
+		return
+	var other: ENetPacketPeer = inf.get("partner")
+	if other == null or not _info.has(other) or _info[other]["match"] != null:
+		_send(peer, NetProtocol.control(NetProtocol.OPPONENT_LEFT, {"in_match": false}))
+		return
+	inf["rematch"] = true
+	if not _info[other].get("rematch", false):
+		_send(other, NetProtocol.control(NetProtocol.REMATCH_OFFER))
+		_log("%s asks %s for a rematch" % [_addr(peer), _addr(other)])
+		return
+	for q in [peer, other]:
+		_info[q]["partner"] = null
+		_info[q]["rematch"] = false
+	# Swap sides, so the other player's arena is used this time (the arena is P1's).
+	if int(inf["player"]) == 1:
+		_start_match(peer, other)
+	else:
+		_start_match(other, peer)
 
 
 func _on_disconnect(peer: ENetPacketPeer) -> void:
@@ -172,11 +212,22 @@ func _on_disconnect(peer: ENetPacketPeer) -> void:
 	var m: ServerMatch = inf["match"]
 	_info.erase(peer)
 	if m != null and not m.is_over():
-		m.forfeit = inf["player"]
-		var other := _peer_of(m, 1 - inf["player"])
+		var p: int = inf["player"]
+		m.leave(p)
+		if m.abandoned():
+			_log("match %d abandoned: both players left" % m.match_id)
+			return
+		_log("match %d: P%d left at tick %d, playing on with no inputs" % [m.match_id, p + 1, m.left_at[p]])
+		var other := _peer_of(m, 1 - p)
 		if other != null:
-			_send(other, NetProtocol.control(NetProtocol.OPPONENT_LEFT))
-		_finish(m)
+			_send(other, NetProtocol.control(NetProtocol.OPPONENT_LEFT, {"in_match": true, "tick": m.left_at[p]}))
+		_relay(m)
+		return
+	var partner: ENetPacketPeer = inf.get("partner")
+	if partner != null and _info.has(partner) and _info[partner].get("partner") == peer:
+		_info[partner]["partner"] = null
+		_info[partner]["rematch"] = false
+		_send(partner, NetProtocol.control(NetProtocol.OPPONENT_LEFT, {"in_match": false}))
 
 
 func _check_timeouts() -> void:

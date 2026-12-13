@@ -11,6 +11,7 @@ extends Node2D
 ##             F6 replay speed (replay mode), Esc menu.
 
 signal exit_requested
+signal search_requested  ## online: leave this opponent and find a new one
 
 const TICK_DT := 1.0 / 60.0
 const MAX_STEPS_PER_FRAME := 8
@@ -58,6 +59,7 @@ var session: RollbackSession = null
 var input_delay := 2
 var local_bot := false  ## dev: a bot plays our side (automated network tests)
 var auto_quit := false  ## dev: print a summary and quit when the match is settled
+var auto_rematch := false  ## dev: instead of quitting, ask for a rematch (net_test -Rematches)
 var net_result := {}  ## the server's RESULT message, once it arrives
 var net_desync := {}
 var net_note := ""  ## "opponent left" / "connection lost: ..."
@@ -66,6 +68,14 @@ var sync_skips := 0  ## frames slowed down to let the opponent catch up
 var _cosmetics_backup: Array = []
 var _replay_note := ""
 var _frame := 0
+var opp_left_tick := -1  ## online: the opponent disconnected mid-match; their inputs are NONE from this tick
+var opp_gone := false  ## online: the opponent has left the server (no rematch possible)
+var rematch := ""  ## online, after the match: "", "asked" (we did), "offered" (they did)
+var _stall_since_ms := 0  ## when we last started waiting on the opponent's inputs (0 = not waiting)
+var _again_btn: Button
+var _pause_panel: PanelContainer
+var _new_btn: Button
+const LAG_SHOW_MS := 300  ## waiting this long on the opponent shows the connection icon
 
 
 ## Online match from the server's START message. Must be called before the node enters the tree.
@@ -83,7 +93,11 @@ func setup_online(p_net: NetClient, info: Dictionary, p_delay: int, p_bot: bool,
 		if net_desync.is_empty():
 			net_desync = d
 		push_warning("DESYNC reported by server: %s" % str(d)))
-	net.opponent_left.connect(func() -> void: _net_abort("Opponent left - you win by forfeit"))
+	net.opponent_left.connect(_on_opponent_left)
+	net.rematch_offered.connect(func() -> void:
+		if rematch == "":
+			rematch = "offered"
+		_refresh_end_label())
 	net.connection_lost.connect(func(why: String) -> void: _net_abort("Connection lost: " + why))
 	# Show each player's own cosmetics: ours from our P1 loadout, theirs from the server.
 	_cosmetics_backup = [Cosmetics.loadouts.duplicate(true), Cosmetics.arena.duplicate()]
@@ -161,6 +175,7 @@ func _ready() -> void:
 	debug_menu.visible = false
 	_ui.add_child(debug_menu)
 	_build_end_panel()
+	_build_pause_panel()
 	start_match()
 
 
@@ -286,7 +301,10 @@ func _net_tick() -> void:
 	session.apply_rollback()
 	if not session.can_advance():
 		stalls += 1
+		if _stall_since_ms == 0:
+			_stall_since_ms = Time.get_ticks_msec()
 		return
+	_stall_since_ms = 0
 	session.advance(sources[0].poll(state, tunables, session.local))
 	_play_events()
 
@@ -299,7 +317,31 @@ func frame_advantage() -> int:
 	return state.tick - (net.opp_tick + int(net.rtt_ms() * 60 / 1000))
 
 
+## The opponent's connection, for the icon over their rider: 0 fine, 1 lagging (we're
+## waiting on their inputs), 2 gone (disconnected; their rider has no inputs).
+func opponent_link() -> int:
+	if mode != "online":
+		return 0
+	if opp_left_tick >= 0 or opp_gone:
+		return 2
+	if _stall_since_ms > 0 and Time.get_ticks_msec() - _stall_since_ms > LAG_SHOW_MS and not _ended:
+		return 1
+	return 0
+
+
+func _on_opponent_left(d: Dictionary) -> void:
+	if bool(d.get("in_match", false)) and not _ended:
+		opp_left_tick = int(d.get("tick", state.tick))
+		Sfx.play("warn")
+	else:
+		opp_gone = true
+		rematch = ""
+	_refresh_end_label()
+
+
 func _time_sync_skip() -> bool:
+	if opp_left_tick >= 0:
+		return false  # nobody to wait for
 	if net.opp_tick == 0 or frame_advantage() < 2 or _frame % 4 != 0:
 		return false
 	sync_skips += 1
@@ -310,8 +352,6 @@ func _on_net_result(res: Dictionary) -> void:
 	net_result = res
 	if _ended:
 		_refresh_end_label()
-	if res.get("reason", "") == "forfeit":
-		_net_abort("Opponent left - you win by forfeit")
 
 
 func _net_abort(why: String) -> void:
@@ -335,12 +375,26 @@ func _refresh_end_label() -> void:
 		if net_result.is_empty():
 			lines.append("Waiting for the server to confirm ...")
 		elif int(net_result.get("hash", -1)) == state.checksum() and int(net_result.get("tick", -1)) == state.tick:
-			lines.append("Result confirmed by the server")
+			lines.append("Confirmed by the server")
 		else:
 			lines.append("SERVER RESULT DIFFERS: %s at tick %d" % [Replay.result_text(int(net_result.get("result", 0))), int(net_result.get("tick", 0))])
+		if opp_left_tick >= 0:
+			lines.append("Your opponent disconnected")
 		lines.append(_replay_note)
 	if not net_desync.is_empty():
 		lines.append("Desync detected at tick %d" % int(net_desync.get("tick", 0)))
+	if mode == "online":
+		var can := net_note == "" and not opp_gone and opp_left_tick < 0 and not net_result.is_empty()
+		match rematch:
+			"asked":
+				lines.append("Waiting for your opponent ...")
+			"offered":
+				lines.append("%s wants a rematch!" % player_name(1 - local_player()))
+		if opp_gone and opp_left_tick < 0:
+			lines.append("Your opponent left")
+		if _again_btn != null:
+			_again_btn.disabled = not can or rematch == "asked"
+			_again_btn.text = "Accept rematch" if rematch == "offered" and can else "Rematch"
 	_end_label.text = "\n".join(lines)
 	if auto_quit and not net_result.is_empty():
 		_auto_quit_report()
@@ -355,6 +409,9 @@ func _auto_quit_report() -> void:
 		session.rollbacks, session.max_depth, session.resimulated, stalls, sync_skips,
 		"none" if net_desync.is_empty() else str(net_desync), net_note if net_note != "" else "-"])
 	auto_quit = false
+	if auto_rematch:
+		_request_rematch()
+		return
 	get_tree().create_timer(0.5).timeout.connect(func() -> void: get_tree().quit())
 
 
@@ -542,7 +599,24 @@ func _save_replay() -> String:
 	var err := replay.save(path)
 	if err != OK:
 		return "Replay save failed: " + error_string(err)
-	return "Replay saved: " + path.get_file()
+	return "Replay saved"
+
+
+func _request_rematch() -> void:
+	if mode != "online":
+		start_match()
+		return
+	if rematch == "asked":
+		return
+	rematch = "asked"
+	net.request_rematch()
+	_refresh_end_label()
+
+
+func _new_opponent() -> void:
+	if net != null:
+		net.leave()
+	search_requested.emit()
 
 
 func quit_to_menu() -> void:
@@ -558,27 +632,81 @@ func quit_to_menu() -> void:
 	exit_requested.emit()
 
 
+## Phone: the app went to the background (home button, call, notification opened).
+## Online you leave the match (your rider plays on with no inputs and falls); offline the
+## game pauses, with a panel to resume.
+func _notification(what: int) -> void:
+	if what != NOTIFICATION_APPLICATION_PAUSED or _ended:
+		return
+	if mode == "online":
+		if net != null:
+			net.leave()
+		_net_abort("You left the match (the app was closed)")
+	elif mode in ["bot", "local2p"]:
+		set_paused_panel(true)
+
+
+func set_paused_panel(on: bool) -> void:
+	paused = on
+	_pause_panel.visible = on
+
+
+func _build_pause_panel() -> void:
+	_pause_panel = PanelContainer.new()
+	_pause_panel.theme = UiStyle.theme()  # a CanvasLayer doesn't inherit the window's theme
+	_pause_panel.position = Vector2(220, 120)
+	_pause_panel.custom_minimum_size = Vector2(200, 110)
+	var v := VBoxContainer.new()
+	v.alignment = BoxContainer.ALIGNMENT_CENTER
+	_pause_panel.add_child(v)
+	var l := Label.new()
+	l.text = "PAUSED"
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.add_theme_font_size_override("font_size", 20)
+	l.add_theme_color_override("font_color", UiStyle.GOLD)
+	v.add_child(l)
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	v.add_child(row)
+	var go := Button.new()
+	go.text = "Resume"
+	go.pressed.connect(set_paused_panel.bind(false))
+	row.add_child(go)
+	var menu := Button.new()
+	menu.text = "Menu"
+	menu.pressed.connect(quit_to_menu)
+	row.add_child(menu)
+	_pause_panel.visible = false
+	_ui.add_child(_pause_panel)
+
+
 func _build_end_panel() -> void:
 	_end_panel = PanelContainer.new()
-	_end_panel.position = Vector2(170, 212)  # below the zoomed-in winner
-	_end_panel.size = Vector2(300, 140)
-	_end_panel.custom_minimum_size = Vector2(300, 140)
+	_end_panel.theme = UiStyle.theme()
+	_end_panel.position = Vector2(150, 212)  # below the zoomed-in winner
+	_end_panel.size = Vector2(340, 140)
+	_end_panel.custom_minimum_size = Vector2(340, 140)
 	var v := VBoxContainer.new()
 	v.alignment = BoxContainer.ALIGNMENT_CENTER
 	_end_panel.add_child(v)
 	_end_label = Label.new()
 	_end_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_end_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_end_label.custom_minimum_size = Vector2(280, 0)
+	_end_label.custom_minimum_size = Vector2(320, 0)
 	v.add_child(_end_label)
 	var row := HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	v.add_child(row)
 	var again := Button.new()
 	again.text = "Watch again" if mode == "replay" else "Rematch"
-	again.pressed.connect(start_match)
-	again.visible = mode != "online"  # online: back to the online screen to queue again
+	again.pressed.connect(_request_rematch)
 	row.add_child(again)
+	_again_btn = again
+	if mode == "online":
+		_new_btn = Button.new()
+		_new_btn.text = "New opponent"
+		_new_btn.pressed.connect(_new_opponent)
+		row.add_child(_new_btn)
 	var menu := Button.new()
 	menu.text = "Menu"
 	menu.pressed.connect(quit_to_menu)
@@ -591,7 +719,7 @@ func _build_end_panel() -> void:
 
 ## True if a touch at `pos` (logical coords) lands on UI and must not flap.
 func ui_blocks(pos: Vector2) -> bool:
-	if _end_panel.visible:
+	if _end_panel.visible or _pause_panel.visible:
 		return true
 	if _dbg_button.get_global_rect().grow(4).has_point(pos):
 		return true

@@ -56,7 +56,7 @@ func _draw() -> void:
 		_draw_net(font)
 	if game.mode == "replay":
 		draw_string(font, Vector2(0, 352), "REPLAY  x%d  (F6 speed)" % game.speed, HORIZONTAL_ALIGNMENT_CENTER, 640, 10, Color(1, 1, 1, 0.7))
-	if game.paused:
+	if game.paused and not game._pause_panel.visible:
 		draw_string(font, Vector2(0, 100), "PAUSED (F3)  F4 = step", HORIZONTAL_ALIGNMENT_CENTER, 640, 12)
 
 
@@ -122,6 +122,21 @@ func _draw_victory(font: Font) -> void:
 
 
 ## Online status line: who you are, ping, delay, rollback stats, sync; desync warning.
+## Signal-bars icon centred on `c`: link 1 = lagging (amber, pulsing), 2 = gone (red slash, "LEFT").
+func _draw_link_icon(font: Font, c: Vector2, link: int) -> void:
+	var t := Time.get_ticks_msec() / 1000.0
+	var col := Color(1.0, 0.75, 0.2, 0.55 + 0.45 * sin(t * 8.0)) if link == 1 else Color(0.85, 0.85, 0.9)
+	draw_circle(c, 10.0, Color(0, 0, 0, 0.55))
+	for i in 3:  # signal bars, short to tall
+		var h := 3.0 + i * 3.0
+		var r := Rect2(c.x - 6.0 + i * 4.5, c.y + 5.0 - h, 3.0, h)
+		draw_rect(r, col if (link == 2 or i <= int(t * 4.0) % 3) else Color(col, 0.25))
+	if link == 2:
+		draw_line(c + Vector2(-7, -7), c + Vector2(7, 7), Color(0, 0, 0), 4.0)
+		draw_line(c + Vector2(-7, -7), c + Vector2(7, 7), Color(1, 0.25, 0.2), 2.0)
+		draw_string(font, c + Vector2(-20, -12), "LEFT", HORIZONTAL_ALIGNMENT_CENTER, 40, 8, Color(1, 0.35, 0.3))
+
+
 func _draw_net(font: Font) -> void:
 	var ss := game.session
 	var you := "P%d (you)" % (ss.local + 1)
@@ -135,6 +150,12 @@ func _draw_net(font: Font) -> void:
 	var p := game.render_pos(ss.local)
 	if not game.is_over() and not game.in_intro():
 		draw_string(font, p + Vector2(-20, -22), "YOU", HORIZONTAL_ALIGNMENT_CENTER, 40, 9, COLORS[ss.local])
+	# The opponent's connection: a pulsing signal icon while we wait on them, crossed out in
+	# red once they've disconnected (their rider plays on with no inputs and falls).
+	var link := game.opponent_link()
+	if link > 0 and not game.in_intro() and (not game.is_over() or game.post_time() < 30):
+		var op := game.render_pos(1 - ss.local) + Vector2(0, -42)
+		_draw_link_icon(font, op, link)
 	if not game.net_desync.is_empty():
 		draw_string(font, Vector2(0, 104), "DESYNC at tick %d - the server's result counts" % int(game.net_desync.get("tick", 0)),
 			HORIZONTAL_ALIGNMENT_CENTER, 640, 12, Color(1, 0.3, 0.3))

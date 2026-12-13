@@ -12,6 +12,8 @@ var _ui: CanvasLayer
 var net: NetClient  ## one connection for the app, kept across screens
 var finder: ServerFinder  ## LAN beacon / built-in server lookup for Play Online
 ## server "" = find one automatically; otherwise "host" or "host:port" typed in Settings.
+var _net_rematches := 0  ## dev: --rematches=N
+var _net_matches := 0
 var net_cfg := {"server": "", "delay": 2, "latency": 0, "jitter": 0, "loss": 0}
 var _net_bot := false  ## dev: a bot plays our side online
 var _net_auto := false  ## dev: quit after the match (tools/net_test)
@@ -370,11 +372,23 @@ func show_online(status := "", auto_search := true) -> void:
 	box.add_child(row)
 	var again := _button(row, "Find a match", func() -> void: pass)
 	again.custom_minimum_size = Vector2(150, 30)
-	var back := _button(row, "Back", func() -> void:
+	var back := _button(row, "Cancel", func() -> void:
 		finder.stop()
 		net.leave()
 		show_main_menu())
 	back.custom_minimum_size = Vector2(90, 30)
+	# While queued: "Searching for an opponent ... 0:12", ticking.
+	var since := [0]
+	var tick := Timer.new()
+	tick.wait_time = 0.5
+	tick.autostart = true
+	box.add_child(tick)
+	tick.timeout.connect(func() -> void:
+		if since[0] > 0:
+			var s: int = (Time.get_ticks_msec() - int(since[0])) / 1000
+			var dots := ".".repeat(1 + (Time.get_ticks_msec() / 500) % 3)
+			status_lbl.text = "Searching for an opponent %s  %d:%02d" % [dots, s / 60, s % 60])
+	var on_waiting := func() -> void: since[0] = Time.get_ticks_msec()
 	var search := func() -> void:
 		net.leave()
 		again.disabled = true
@@ -391,15 +405,20 @@ func show_online(status := "", auto_search := true) -> void:
 	var on_failed := func(why: String) -> void:
 		status_lbl.text = why
 		again.disabled = false
-	var on_status := func(t: String) -> void: status_lbl.text = t
+	var on_status := func(t: String) -> void:
+		if since[0] == 0:
+			status_lbl.text = t
 	var on_lost := func(why: String) -> void:
+		since[0] = 0
 		status_lbl.text = "Not connected: " + why
 		again.disabled = false
 	finder.found.connect(on_found)
 	finder.failed.connect(on_failed)
 	net.status_changed.connect(on_status)
 	net.connection_lost.connect(on_lost)
+	net.waiting.connect(on_waiting)
 	box.tree_exiting.connect(func() -> void:
+		net.waiting.disconnect(on_waiting)
 		finder.found.disconnect(on_found)
 		finder.failed.disconnect(on_failed)
 		net.status_changed.disconnect(on_status)
@@ -447,7 +466,10 @@ func _on_match_started(info: Dictionary) -> void:
 	var g := Game.new()
 	g.setup_online(net, info, int(net_cfg["delay"]), _net_bot)
 	g.auto_quit = _net_auto
-	g.exit_requested.connect(func() -> void: show_online("", false))
+	_net_matches += 1
+	g.auto_rematch = _net_auto and _net_matches <= _net_rematches
+	g.exit_requested.connect(show_main_menu)
+	g.search_requested.connect(func() -> void: show_online())
 	add_child(g)
 	_screen = g
 	Sfx.music("battle")
@@ -462,6 +484,8 @@ func _auto_online(target: String) -> void:
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--delay="):
 			net_cfg["delay"] = int(arg.get_slice("=", 1))
+		elif arg.begins_with("--rematches="):  # dev: ask for N rematches before quitting
+			_net_rematches = int(arg.get_slice("=", 1))
 		elif arg.begins_with("--name="):  # this run only; not saved
 			Profile.ensure_loaded()
 			Profile.player_name = Profile.sanitize(arg.get_slice("=", 1))

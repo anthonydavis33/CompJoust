@@ -5,7 +5,12 @@
 #   .\tools\net_test.ps1                       # 50 ms each way, ±15 ms jitter, 5% loss
 #   .\tools\net_test.ps1 -NetSim "100,30,10"   # latency,jitter,loss% (per client, each way)
 #   .\tools\net_test.ps1 -Delay 1
+#   .\tools\net_test.ps1 -KillAfterSec 12      # kill client 2 mid-match: client 1 must still
+#                                              # finish on the server's hash (the leaver plays on as no inputs)
+#   .\tools\net_test.ps1 -Rematches 1        # both clients ask for a rematch after each match
 param(
+    [int]$KillAfterSec = 0,
+    [int]$Rematches = 0,
     [string]$NetSim = "50,15,5",
     [int]$Delay = 2,
     [int]$Port = 7790,
@@ -25,26 +30,35 @@ $srv = Start-Process $godot -ArgumentList ($common + @("--", "--server", "--port
 Start-Sleep -Seconds 2
 $clients = @()
 foreach ($i in 1, 2) {
-    $clients += Start-Process $godot -ArgumentList ($common + @("--", "--online=127.0.0.1:$Port", "--bot", "--netsim=$NetSim", "--delay=$Delay")) `
+    $clients += Start-Process $godot -ArgumentList ($common + @("--", "--online=127.0.0.1:$Port", "--bot", "--netsim=$NetSim", "--delay=$Delay", "--rematches=$Rematches")) `
         -RedirectStandardOutput "$out\client$i.log" -RedirectStandardError "$out\client$i.err.log" -PassThru -NoNewWindow
     Start-Sleep -Milliseconds 300
 }
 $deadline = (Get-Date).AddSeconds($TimeoutSec)
+if ($KillAfterSec -gt 0) {
+    Start-Sleep -Seconds $KillAfterSec
+    Stop-Process -Id $clients[1].Id -Force
+    Write-Host "killed client 2 after $KillAfterSec s"
+}
 while ((Get-Date) -lt $deadline -and ($clients | Where-Object { -not $_.HasExited })) { Start-Sleep -Milliseconds 500 }
 foreach ($c in $clients) { if (-not $c.HasExited) { Stop-Process -Id $c.Id -Force } }
 Stop-Process -Id $srv.Id -Force -ErrorAction SilentlyContinue
 
 Write-Host "--- server"
-Get-Content "$out\server.log" | Select-String "match|DESYNC|listening" | ForEach-Object { $_.Line }
+Get-Content "$out\server.log" | Select-String "match|DESYNC|listening|left" | ForEach-Object { $_.Line }
 $results = @()
 foreach ($i in 1, 2) {
-    $line = Get-Content "$out\client$i.log" | Select-String "^NETRESULT" | Select-Object -Last 1
+    $lines = @(Get-Content "$out\client$i.log" | Select-String "^NETRESULT")
+    $line = $lines | Select-Object -Last 1
     Write-Host "--- client $i"
+    if ($lines.Count -lt $Rematches + 1) { Write-Host "only $($lines.Count) of $($Rematches + 1) matches"; $line = $null }
+    foreach ($l in $lines) { if ($l.Line -notmatch "match=yes" -or $l.Line -notmatch "desync=none") { $line = $null } }
     if ($line) { Write-Host $line.Line; $results += $line.Line } else { Write-Host "(no result)"; Get-Content "$out\client$i.log" -Tail 15 }
 }
-$ok = $results.Count -eq 2
+$need = if ($KillAfterSec -gt 0) { 1 } else { 2 }
+$ok = $results.Count -eq $need
 foreach ($r in $results) { if ($r -notmatch "match=yes" -or $r -notmatch "desync=none") { $ok = $false } }
-if ($ok) {
+if ($ok -and $need -eq 2) {
     $h = $results | ForEach-Object { ($_ -split " " | Where-Object { $_ -like "hash=*" }) }
     if ($h[0] -ne $h[1]) { $ok = $false }
 }

@@ -8,7 +8,9 @@ signal status_changed(text: String)
 signal match_started(info: Dictionary)
 signal result_received(res: Dictionary)
 signal desync_reported(d: Dictionary)
-signal opponent_left
+signal opponent_left(info: Dictionary)  ## {in_match, tick}: see NetProtocol.OPPONENT_LEFT
+signal rematch_offered
+signal waiting  ## queued on the server, looking for an opponent
 signal connection_lost(reason: String)
 
 const CONNECT_TIMEOUT_MS := 6000
@@ -18,6 +20,7 @@ var sim_in := NetSim.new()  ## applied to packets we receive
 var session: RollbackSession = null
 var opp_tick := 0  ## opponent's latest reported tick (time sync)
 var connected := false
+var match_id := 0  ## from START; tags our input packets (see NetProtocol)
 
 var _conn: ENetConnection = null
 var _peer: ENetPacketPeer = null
@@ -117,13 +120,19 @@ func _process(_delta: float) -> void:
 		_send_now(q[0], q[1], q[2])
 
 
+## After a match: ask the server for a rematch with the same opponent.
+func request_rematch() -> void:
+	if connected:
+		_send(NetProtocol.control(NetProtocol.REMATCH), NetProtocol.CH_CONTROL, true)
+
+
 ## Send our unacknowledged inputs (redundantly) plus any new hash checkpoints.
 func send_inputs() -> void:
 	if session == null or not connected:
 		return
 	var start := _you_acked
 	var mine := session.local_inputs.slice(start, mini(session.local_inputs.size(), start + NetProtocol.MAX_INPUTS_PER_PACKET))
-	_send(NetProtocol.input_packet(NetProtocol.INPUT, session.state.tick, session.remote_inputs.size(), start, mine),
+	_send(NetProtocol.input_packet(NetProtocol.INPUT, match_id, session.state.tick, session.remote_inputs.size(), start, mine),
 		NetProtocol.CH_INPUT, false)
 	while _hashes_sent < session.confirmed_hashes.size():
 		var h: Array = session.confirmed_hashes[_hashes_sent]
@@ -134,7 +143,7 @@ func send_inputs() -> void:
 func _handle(pkt: PackedByteArray, ch: int) -> void:
 	if ch == NetProtocol.CH_INPUT:
 		var d := NetProtocol.parse_input_packet(pkt)
-		if d.is_empty() or d["type"] != NetProtocol.REMOTE or session == null:
+		if d.is_empty() or d["type"] != NetProtocol.REMOTE or session == null or d["tag"] != match_id & 0xFF:
 			return
 		_you_acked = maxi(_you_acked, d["a"])
 		opp_tick = maxi(opp_tick, d["b"])
@@ -146,8 +155,10 @@ func _handle(pkt: PackedByteArray, ch: int) -> void:
 	var data: Dictionary = c[1]
 	match c[0]:
 		NetProtocol.WAITING:
-			status_changed.emit("Waiting for an opponent ...")
+			waiting.emit()
+			status_changed.emit("Searching for an opponent ...")
 		NetProtocol.START:
+			match_id = int(data.get("match_id", 0))
 			_you_acked = 0
 			_hashes_sent = 0
 			opp_tick = 0
@@ -157,7 +168,9 @@ func _handle(pkt: PackedByteArray, ch: int) -> void:
 		NetProtocol.DESYNC:
 			desync_reported.emit(data)
 		NetProtocol.OPPONENT_LEFT:
-			opponent_left.emit()
+			opponent_left.emit(data)
+		NetProtocol.REMATCH_OFFER:
+			rematch_offered.emit()
 		NetProtocol.REJECT:
 			var why: String = data.get("reason", "rejected")
 			leave()
