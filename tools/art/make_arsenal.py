@@ -23,6 +23,22 @@ WOOD = [(193, 119, 63, 255), (152, 85, 33, 255), (117, 51, 28, 255)]
 LEATHER = [(120, 72, 52, 255), (88, 50, 38, 255), (60, 34, 28, 255)]
 STEEL = [(236, 240, 248, 255), (186, 192, 206, 255), (132, 138, 156, 255), (92, 96, 112, 255)]
 GOLD = [(255, 226, 120, 255), (232, 176, 52, 255), (168, 110, 30, 255)]
+BONE = [(250, 244, 222, 255), (222, 210, 176, 255), (170, 152, 118, 255), (118, 102, 78, 255)]
+VOID = [(206, 140, 255, 255), (98, 40, 170, 255), (52, 18, 96, 255), (24, 8, 44, 255)]
+
+# Materials: (handle, wrap, blade 4 tones, trim 3 tones). Bone: ivory blade, bone handle with
+# dark sinew wrap. Void: near-black handle, deep purple blade with a bright violet edge (and the
+# "void" shader in game, like the shadow lance).
+MATERIALS = {
+    "iron": {"handle": WOOD, "wrap": LEATHER, "blade": STEEL, "trim": GOLD},
+    "bone": {"handle": BONE[1:], "wrap": [(92, 70, 56, 255), (70, 52, 42, 255), (48, 34, 28, 255)],
+             "blade": BONE, "trim": [BONE[0], BONE[2], BONE[3]]},
+    "void": {"handle": [(70, 58, 92, 255), (44, 34, 62, 255), (26, 20, 40, 255)],
+             "wrap": [(120, 60, 190, 255), (84, 36, 140, 255), (52, 20, 92, 255)],
+             "blade": [VOID[0], VOID[1], VOID[2], VOID[3]], "trim": [VOID[0], VOID[1], VOID[2]]},
+}
+# Cosmetic items per weapon: id, name, material, premium, shader.
+SKINS = [("iron", "Iron", "iron", False, ""), ("bone", "Bone", "bone", True, ""), ("void", "Void", "void", True, "void")]
 
 
 def outline(im):
@@ -56,9 +72,11 @@ def shaft(d, x0, x1, yc, cols):
     d.line([(x0, yc + 1), (x1, yc + 1)], fill=cols[2])
 
 
-def make_axe():
+def make_axe(m=None):
     """Shaft along +x; the blade hangs on the +y side, so when the rider holds the axe up and
     swings it forward (clockwise on screen), the cutting edge leads."""
+    m = m or MATERIALS["iron"]
+    STEEL, WOOD, LEATHER = m["blade"], m["handle"], m["wrap"]
     w, h = 48, 31
     im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     d = ImageDraw.Draw(im)
@@ -77,10 +95,19 @@ def make_axe():
     d.rectangle([34, 2, 42, 10], fill=STEEL[2])  # socket over the shaft
     d.line([(34, 3), (43, 3)], fill=STEEL[1])
     d.polygon([(37, 2), (39, 0), (40, 2)], fill=STEEL[3])  # small top spike
+    if m is MATERIALS["bone"]:  # a jawbone blade: teeth along the edge, a socket hole
+        for x in (31, 35, 39, 43):
+            d.point((x, 29), fill=BONE[3])
+        d.point((38, 13), fill=BONE[3])
+        d.point((39, 13), fill=BONE[3])
+    if m is MATERIALS["void"]:  # cracks of light through the blade
+        d.line([(33, 22), (37, 19), (40, 23), (44, 21)], fill=VOID[0])
     return outline(im), [7, yc + 1]
 
 
-def make_sword():
+def make_sword(m=None):
+    m = m or MATERIALS["iron"]
+    STEEL, LEATHER, GOLD = m["blade"], m["wrap"], m["trim"]
     w, h = 48, 11
     im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     d = ImageDraw.Draw(im)
@@ -97,6 +124,12 @@ def make_sword():
     d.line([(13, yc + 2), (42, yc + 2)], fill=STEEL[2])
     d.line([(14, yc), (38, yc)], fill=STEEL[2])  # fuller
     d.line([(43, yc - 1), (46, yc)], fill=STEEL[0])
+    if m is MATERIALS["bone"]:  # notched, serrated bone edge
+        for x in range(16, 41, 4):
+            d.point((x, yc + 2), fill=(0, 0, 0, 0))
+            d.point((x, yc - 2), fill=STEEL[2])
+    if m is MATERIALS["void"]:  # a glowing core instead of a fuller
+        d.line([(14, yc), (40, yc)], fill=VOID[0])
     return outline(im), [7, yc + 1]
 
 
@@ -181,9 +214,10 @@ def icon_shield():
 
 
 def icon_ward():
+    """The temporary shield pickup reads as health: green, with a white plus."""
     im, d = icon_canvas()
-    shield_shape(d, GOLD)
-    d.rectangle([7, 4, 10, 12], fill=(255, 255, 255, 255))  # a plus: an extra life
+    shield_shape(d, [(150, 240, 150, 255), (60, 190, 90, 255), (210, 255, 210, 255)])
+    d.rectangle([7, 4, 10, 12], fill=(255, 255, 255, 255))
     d.rectangle([5, 6, 12, 9], fill=(255, 255, 255, 255))
     return outline(im)
 
@@ -201,27 +235,62 @@ def main():
     meta = {}
     for name, fn in (("axe", make_axe), ("sword", make_sword)):
         im, grip = fn()
-        im.save(os.path.join(OUT, name + ".png"))
+        im.save(os.path.join(OUT, name + ".png"))  # the default (iron): icons, previews
         meta[name] = {"grip": grip, "size": list(im.size)}
+        # Cosmetic skins: art/cosmetics/<axe|sword>/<id>/ like any other item.
+        for sid, sname, mat, premium, shader in SKINS:
+            d = os.path.join(ROOT, "art", "cosmetics", name, sid)
+            os.makedirs(d, exist_ok=True)
+            sim, sgrip = fn(MATERIALS[mat])
+            sim.save(os.path.join(d, name + ".png"))
+            with open(os.path.join(d, "item.json"), "w", encoding="utf-8") as f:
+                json.dump({"name": "%s %s" % (sname, name.capitalize()), "grip": sgrip}, f, indent=2)
     for name, fn in (("lance", icon_lance), ("axe", icon_axe), ("sword", icon_sword),
                      ("blink", icon_blink), ("shrink", icon_shrink), ("shield", icon_shield),
                      ("ward", icon_ward), ("speed", icon_speed)):
         fn().save(os.path.join(OUT, "icon_%s.png" % name))
-    with open(os.path.join(OUT, "arsenal.json"), "w") as f:
+    with open(os.path.join(OUT, "arsenal.json"), "w", encoding="utf-8") as f:
         json.dump(meta, f, indent=2)
+    _catalog()
     # Contact sheet for review (not used by the game).
-    sheet = Image.new("RGBA", (420, 150), (30, 34, 60, 255))
-    x = 4
-    for name in ("axe", "sword"):
-        im = Image.open(os.path.join(OUT, name + ".png"))
-        sheet.paste(im.resize((im.width * 3, im.height * 3), Image.NEAREST), (x, 4), im.resize((im.width * 3, im.height * 3), Image.NEAREST))
-        x += im.width * 3 + 8
+    sheet = Image.new("RGBA", (420, 380), (30, 34, 60, 255))
+    for row, (sid, *_r) in enumerate(SKINS):
+        x = 4
+        for name in ("axe", "sword"):
+            im = Image.open(os.path.join(ROOT, "art", "cosmetics", name, sid, name + ".png"))
+            big = im.resize((im.width * 3, im.height * 3), Image.NEAREST)
+            sheet.paste(big, (x, 4 + row * 100), big)
+            x += im.width * 3 + 8
     x = 4
     for name in ("lance", "axe", "sword", "blink", "shrink", "shield", "ward", "speed"):
         im = Image.open(os.path.join(OUT, "icon_%s.png" % name)).resize((60, 60), Image.NEAREST)
-        sheet.paste(im, (x, 96), im)
+        sheet.paste(im, (x, 310), im)
         x += 52
     sheet.save(os.path.join(ROOT, "art", "_work", "arsenal_sheet.png"))
+
+
+def _catalog():
+    """Put the skins into art/cosmetics/catalog.json (gen_cosmetics.py keeps them: it
+    copies the "axe" / "sword" slots through when it rewrites the catalog)."""
+    p = os.path.join(ROOT, "art", "cosmetics", "catalog.json")
+    with open(p, encoding="utf-8") as f:
+        cat = json.load(f)
+    for name in ("axe", "sword"):
+        items = []
+        for sid, sname, mat, premium, shader in SKINS:
+            d = os.path.join(ROOT, "art", "cosmetics", name, sid)
+            with open(os.path.join(d, "item.json"), encoding="utf-8") as f:
+                it = json.load(f)
+            if premium:
+                it["premium"] = True
+            if shader:
+                it["shader"] = shader
+            it["id"] = sid
+            it["dir"] = "res://art/cosmetics/%s/%s/" % (name, sid)
+            items.append(it)
+        cat["slots"][name] = items
+    with open(p, "w", encoding="utf-8", newline="\n") as f:
+        f.write(json.dumps(cat, indent=1) + "\n")
 
 
 if __name__ == "__main__":

@@ -110,7 +110,7 @@ func _draw() -> void:
 
 # ---------------------------------------------------------------- arsenal (sim v8)
 
-const ITEM_COL := [Color.WHITE, Color(1, 0.85, 0.25), Color(1, 0.75, 0.3)]
+const ITEM_COL := [Color.WHITE, Color(1, 0.85, 0.2), Color(0.35, 0.9, 0.45)]  ## speed yellow, health green
 const ITEM_ICON := ["", "speed", "ward"]
 const ITEM_TEXT := ["", "SPEED!", "+1 SHIELD"]
 const ABILITY_COL := [Color(0.75, 0.5, 1.0), Color(0.45, 0.9, 0.55), Color(0.5, 0.8, 1.0)]
@@ -180,8 +180,8 @@ func _draw_arsenal(s: MatchState, last: int) -> void:
 			for i in 8:
 				var a := TAU * i / 8.0
 				var q := pos + Vector2.from_angle(a) * (10.0 + age * 1.5)
-				draw_line(q, q + Vector2.from_angle(a) * 4.0, Color(1, 0.82, 0.3, 1.0 - age / 30.0), 2.0)
-			_float_text(font, pos + Vector2(0, -28 - age * 0.3), "SHIELD BROKE", Color(1, 0.82, 0.3), 1.0 - age / 30.0)
+				draw_line(q, q + Vector2.from_angle(a) * 4.0, Color(0.4, 0.95, 0.5, 1.0 - age / 30.0), 2.0)
+			_float_text(font, pos + Vector2(0, -28 - age * 0.3), "SHIELD BROKE", Color(0.4, 0.95, 0.5), 1.0 - age / 30.0)
 
 
 func _float_text(font: Font, at: Vector2, text: String, col: Color, a: float) -> void:

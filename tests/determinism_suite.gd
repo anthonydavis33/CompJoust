@@ -251,7 +251,7 @@ func _check_joust_rules() -> void:
 		[-1, -1, false, 0], # both face left, b behind a, b lower -> a loses (back hit)
 		# Replay 2026-12-09_20-21-56 tick 906: a dashed over b and ended 6 px ahead, a full
 		# body above, both facing left. b's lance passes under a: height decides, b loses.
-		[-1, -1, false, 1, 27],
+		[-1, -1, false, -1, 27],  # (sim v8: a is higher but faces away from b: a bounce)
 		# Ceiling daze (6th field = which rider is dazed): the dazed one loses even when higher.
 		[1, -1, false, 0, 0, 0],   # face to face, a higher but dazed -> a loses
 		[1, 1, true, 0, 0, 0],     # a behind b would win by back hit, but a is dazed -> a loses
@@ -282,7 +282,7 @@ func _check_joust_rules() -> void:
 			ok = false
 			_fail("joust rule %s: loser P%d, expected P%d" % [str(c), loser + 1, c[3] + 1])
 	if ok:
-		_pass("joust rules: height face-to-face, lance-level back hits beat height, ceiling daze loses")
+		_pass("joust rules: height face-to-face, lance-level back hits beat height, ceiling daze loses, facing away bounces")
 
 
 ## Two riders face to face in mid-air, a to the left of b; b `dy_px` lower than a (negative: higher).
@@ -356,6 +356,25 @@ func _check_arsenal() -> void:
 	SimStep._collide(s, t)
 	if s.riders[1].lives == t.lives:
 		bad.append("parried a hit from behind")
+	# Height needs facing: higher but facing away is a bounce; directly above still counts.
+	s = _duel(t, 20, 14)
+	s.riders[0].facing = -1  # back to back: a is higher but faces away
+	s.riders[1].facing = 1
+	SimStep._collide(s, t)
+	if s.riders[1].lives != t.lives or s.riders[0].lives != t.lives:
+		bad.append("facing away still hit")
+	s = _duel(t, 3, 30)
+	s.riders[0].facing = -1
+	SimStep._collide(s, t)
+	if s.riders[1].lives != t.lives - 1:
+		bad.append("stomp from straight above missed")
+	# Axe wedge: a rider far below the swing's line is out of it, even when close.
+	s = _duel(t, 10, 44)  # in reach, but 77 degrees below the swing's line
+	s.riders[0].weapon = SimStep.WEAPON_AXE
+	s.riders[0].atk = 5
+	SimStep._collide(s, t)
+	if s.riders[1].lives != t.lives:
+		bad.append("axe hit outside its wedge")
 	# A staggered rider loses even from above.
 	s = _duel(t, 20, 10)
 	s.riders[0].stun = 10

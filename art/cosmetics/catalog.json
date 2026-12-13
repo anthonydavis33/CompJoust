@@ -1391,6 +1391,70 @@
     "id": "asteroid",
     "dir": "res://art/cosmetics/platform/asteroid/"
    }
+  ],
+  "axe": [
+   {
+    "name": "Iron Axe",
+    "grip": [
+     7,
+     7
+    ],
+    "id": "iron",
+    "dir": "res://art/cosmetics/axe/iron/"
+   },
+   {
+    "name": "Bone Axe",
+    "grip": [
+     7,
+     7
+    ],
+    "premium": true,
+    "id": "bone",
+    "dir": "res://art/cosmetics/axe/bone/"
+   },
+   {
+    "name": "Void Axe",
+    "grip": [
+     7,
+     7
+    ],
+    "premium": true,
+    "shader": "void",
+    "id": "void",
+    "dir": "res://art/cosmetics/axe/void/"
+   }
+  ],
+  "sword": [
+   {
+    "name": "Iron Sword",
+    "grip": [
+     7,
+     6
+    ],
+    "id": "iron",
+    "dir": "res://art/cosmetics/sword/iron/"
+   },
+   {
+    "name": "Bone Sword",
+    "grip": [
+     7,
+     6
+    ],
+    "premium": true,
+    "id": "bone",
+    "dir": "res://art/cosmetics/sword/bone/"
+   },
+   {
+    "name": "Void Sword",
+    "grip": [
+     7,
+     6
+    ],
+    "premium": true,
+    "shader": "void",
+    "id": "void",
+    "dir": "res://art/cosmetics/sword/void/"
+   }
   ]
  }
 }

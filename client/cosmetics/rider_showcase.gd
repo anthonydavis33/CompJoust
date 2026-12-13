@@ -30,6 +30,7 @@ var _back: Node2D
 var _front: Node2D
 var _view: RiderView
 var _r := RiderState.new()
+var weapon := -1  ## SimStep.WEAPON_*: what the rider holds (-1: the player's kit weapon)
 var _acc := 0.0
 var _tick := 0
 var _pos := Vector2.ZERO
@@ -87,6 +88,8 @@ func _process(delta: float) -> void:
 		_acc -= STEP
 		_step()
 	_r.lives = 0 if _dead else show_lives
+	Kit.ensure_loaded()
+	_r.weapon = weapon if weapon >= 0 else Kit.weapon
 	_view.visible = not _dead
 	_view.position = _pos.round()
 	_view.show_frame(_r, _tick, tunables)

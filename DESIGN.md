@@ -48,7 +48,7 @@ Living record of every decision and tunable. Update it in the same commit as the
 - Same-tick order: flap first, then dash. So flap+dash in one tick still dashes.
 - **Touch:** the left or right half of the screen chooses the direction. The client queues inputs (max 4) and the sim consumes one per tick, so fast taps are never lost.
 - **Swipe dash:** travel ≥ `swipe_min_px` (40) within `swipe_max_ms` (120) of touch-down queues a dash. The flap already fired on touch-down. Direction (`HumanInputSource.swipe_input`): an axis counts if it is at least 0.45 × the other (within about 24 degrees of an axis it is that axis alone), so a sideways swipe dashes level, a diagonal one dashes diagonally that way, and a straight up/down swipe dashes up/down-forward.
-- **Ability button:** a round button at the bottom centre (`Game.ABILITY_BTN`, radius 24 px, 6 px of slack) for the touch player. A touch on it uses the ability and doesn't flap. It shows the ability's icon, a dark sweep with the seconds left while it recharges, a coloured ring while Shrink or Shield is running, and a pulsing gold rim when ready.
+- **Ability button:** a raised square key at the bottom centre (`Game.ABILITY_BTN_RECT`, 60x44 px, 6 px of slack) for the touch player. Round glowing things on the field are pickups, so the button is deliberately not round (user, 2026-12-12: "the UX should read as a clickable button"). A touch on it uses the ability and doesn't flap. It shows the ability's icon and name; it sinks for a moment when used; while it recharges its face is dark (the shade shrinks as it fills) with the seconds left; a coloured bar over it shows a running Shrink or Shield; a gold rim pulses when ready.
 - **Keyboard dev mode:**
   - P1: A/D flap; Left-Shift+A/D or Q/E dash; hold W/S to tilt the dash up/down (Left-Shift+W/S alone: up/down the way you face); F ability.
   - P2: ←/→ flap; Right-Shift+←/→ dash; hold ↑/↓ to tilt it (Right-Shift+↑/↓ alone); Enter or Right-Ctrl ability.
@@ -78,6 +78,7 @@ Living record of every decision and tunable. Update it in the same commit as the
   6. Ceiling bounce.
   7. Landing.
 - **Ceiling:** reflects upward speed downward at `ceiling_restitution_pct`, with an impact flash and sound.
+- **Height needs facing** (sim v9, `height_needs_facing`). Winning a clash on height needs the higher rider to face the other one (weapon pointed at them); higher but facing away, it's a bounce. Within `facing_slack` (6 px) of straight above, either way counts (a stomp). Back hits are unchanged (hitting someone from behind, facing them, at lance level). Found by auditing the user's phone replays (2026-12-12, "I ended up hitting the enemy where I was facing away", "I don't want the player to feel like they were cheated out of a hit in a competitive game"): `tools/audit_hits.gd` explained all 29 blows in 7 matches, and 4 body hits were won by a rider facing away from the victim, e.g. 25–32 px apart and 30 px higher, back turned. The lance points forward, so a hit with it pointing away reads as a cheat.
 - **Ceiling daze** (sim v6, user direction 2026-12-12: "Ranked games should be about skill, not cheating the top of the map"). Height wins a clash and nobody can get above a rider at the ceiling, so the top band was the safest place in the arena: tapping fast pinned you there, and the aggressive bot spent 56% of a match within 40 px of the top (phone replay 2026-12-12_09-43-55). Touching the ceiling now dazes you **until you land on a platform or the ground**: all your inputs are ignored (you fall) and you lose every clash with an undazed rider, whatever the heights or a back hit. Stars circle the dazed rider's helmet. It's brutal on purpose: falling through a gap once the lava has risen is fatal. Hovering just under the ceiling without touching is still allowed; it takes control. `RiderState.dazed` (1 = dazed); landing and respawn clear it. Tests: two daze cases in `_check_joust_rules`, and `_check_ceiling_camping` (flapping every 2 ticks at the ceiling for 3 s must drop at least 40 px and stay out of the top 6 px most of the time; it drops 208 px). History: sim v5 tried a slam after 3 quick bounces; the bot just climbed back within a second.
 - **Replay analysis:** `godot --headless --path . -s tools/analyze_replay.gd -- <file.cjr> [--trace]` prints each rider's time near the ceiling, flaps per second, ceiling bounces and dazes, and every life lost (hit, dazed hit, hazard, or dragged under by the hand). `tools/make_grab_replay.gd` writes a scripted grab-escape-drag replay; watch any replay with the dev flag `--playreplay=<file.cjr>`.
 - **Landing:** one-way surfaces, only while vy ≥ 0. Landing stops vy. Ground friction removes vx/16 per tick and snaps below 1/16 px.
@@ -99,11 +100,11 @@ Living record of every decision and tunable. Update it in the same commit as the
 - **The hazard ends the match** (sim v7, user decision 2026-12-12): touching the lava (or the background's own death floor), including burning on the sinking ground or being dragged in by the hand, loses the match on the spot, whatever the lives. The victory screen goes to the rider who isn't in it.
   - `invuln_protects_env=0`: invulnerability does **not** protect from the hazard or the hand (tuning item).
 - **Timeline (ticks):**
-  - 0–3599 NORMAL.
-  - 3600–3779 SINKING: the ground sinks 24 px linearly. It is removed once its top reaches the lava, about 1 s in, so riders left standing on it get burned.
-  - 3780–7199 OVERTIME: the hand is active.
-  - From 7200 SUDDEN_DEATH: lava rises 1 px every 6 ticks, never above y=60.
-  - At 9000, hard cap: more lives wins, otherwise a draw.
+  - 0–1799 NORMAL (30 s; 60 s before sim v9: user, 2026-12-12: matches against people are mostly over in 15 s, and the minute mark felt too long).
+  - 1800–1979 SINKING: the ground sinks 24 px linearly. It is removed once its top reaches the lava, about 1 s in, so riders left standing on it get burned.
+  - 1980–5399 OVERTIME: the hand is active.
+  - From 5400 (90 s) SUDDEN_DEATH: lava rises 1 px every 6 ticks, never above y=60.
+  - At 7200 (120 s), hard cap: more lives wins, otherwise a draw. (Sudden death and the cap moved 30 s earlier with the sink, keeping the same gaps.)
 - **The hand** (sim v7, Joust-style; user direction 2026-12-12: "you can flap your way back up and if you get far enough up then you're free. While you're grasped though you can be hit, which is the dangerous part"). One per rider, so it is fair when both are low. It counts consecutive ticks with the rider's bottom inside `hand_zone` above the hazard; at `hand_delay` it **grabs**:
   - The catch stops the rider's fall, then it pulls down (`grab_pull` extra gravity) and drags sideways speed (`grab_hold_vx_div`).
   - While held, only flaps work, at `grab_flap_pct` strength; no dashing, and the rider passes through ledges.
@@ -136,12 +137,14 @@ User direction (2026-12-12), from tester feedback ("super fun for a base game", 
 | Weapon | Dash | Cooldown | Special |
 |---|---|---|---|
 | Lance | 10 ticks, 60 px | 90 | none: unchanged, height wins |
-| Axe | 5 ticks, 30 px lunge | 90 | A swing. After a 4-tick wind-up (axe raised behind the head: a tell) the arc is live for 10 ticks: a half-circle of radius 38 px from your centre, facing the swing direction. Anyone whose hitbox touches it is hit **whatever the heights**. One hit per swing. Behind you is safe. Two axes hitting each other on the same tick clang (a bounce). |
+| Axe | 5 ticks, 30 px lunge | 90 | A swing. After a 4-tick wind-up (axe raised behind the head: a tell) the arc is live for 10 ticks: a wedge of ±60 degrees round the swing direction (sim v9; a half-circle in v8), reaching 34 px from your centre to their hitbox. Anyone whose centre is in the wedge and whose hitbox is in reach is hit **whatever the heights**. One hit per swing. Behind you is safe. Two axes hitting each other on the same tick clang (a bounce). |
 | Sword | 7 ticks, 42 px | 75 | The first 7 ticks of its dash **parry**: a hit that would land on you from the front (a lost clash or an axe swing) is turned back. The attacker is staggered for 50 ticks (no dash or ability, loses every clash; orange stars), knocked back, and your dash recharges at once for the riposte. No parry from behind. |
 
 - The axe wind-up was added after the first recording: with the arc live from the swing's first tick, hits landed while the art still showed the axe raised, so a hit seemed to come from nowhere. Now the chop and the hit line up, and the opponent has a moment to react.
-- Body contact still uses the joust rules for every weapon (lance height, back hits). The rider's weapon is held at the same hand and drawn from art (the lance from its cosmetic, the axe and sword from `art/arsenal/`); the player-colour pennant hangs from every weapon (lance: behind the tip; axe: on the haft; sword: from the pommel).
-- Readability: the axe's live arc is drawn at its true reach (a thin half-circle, plus a smear of the chop), and the sword shows a bright guard in front while its parry is live.
+- Body contact still uses the joust rules for every weapon (lance height, back hits). The rider's weapon is held at the same hand and drawn from art (the lance from its cosmetic, the axe and sword from `art/arsenal/`); the player-colour pennant hangs from every weapon. **Weapon skins** (cosmetic, 2026-12-12): Axe and Sword are cosmetic slots like Lance, each Iron (default), ★ Bone and ★ Void (void uses the "void" shader, like the other void items). Drawn by `tools/art/make_arsenal.py` into `art/cosmetics/axe|sword/<id>/` with the grip in `item.json`; that script adds the two slots to `catalog.json`, and `gen_cosmetics.py` carries slots it doesn't make over when it rewrites the catalog. Browsing a weapon's skins makes the Cosmetics previews hold that weapon; the 2-player Cosmetics screen scrolls its slot list (15 rows no longer fit under the previews).
+- The held-weapon art: the lance from its cosmetic, the axe and sword from their skins (lance: behind the tip; axe: on the haft; sword: from the pommel).
+- **Axe arc tightened** (sim v9, from the same phone-replay audit): the v8 half-circle hit a rider 50 px straight below a level swing (dx 7, dy 50) because only their hitbox's nearest corner had to be in reach. Now their centre must be inside the swing's ±60 degree wedge (`axe_arc_cos` 128 = cos 60 x 256) and reach is 34 px (was 38). Kit league after: lance 45 %, axe 42 %, sword 62 % (432 matches).
+- Readability: the axe's live wedge is drawn as the sim tests it (a faint fill out to where a centre can be, plus a smear of the chop), and the sword shows a bright guard in front while its parry is live.
 
 **Abilities** (the button; one per kit; cooldowns count from use):
 
@@ -157,8 +160,8 @@ No ability while dazed, held by the hand, or staggered.
 
 | Pickup | Effect |
 |---|---|
-| Speed boost (lightning) | Top speed and flap push × 1.5 for 6 s. Speed lines trail the rider. |
-| Temporary shield (gold shield with a plus) | Absorbs the next hit: knockback and invulnerability as usual, but no armour lost. Lasts until used or 15 s. Two gold sparks circle the rider. |
+| Speed boost (yellow lightning) | Top speed and flap push × 1.5 for 6 s. Speed lines trail the rider. |
+| Temporary shield (green shield with a white plus: reads as health) | Absorbs the next hit: knockback and invulnerability as usual, but no armour lost. Lasts until used or 15 s. Two green sparks circle the rider. |
 
 **Order of defences** when a blow lands (`SimStep._strike`): invulnerable (bounce) → Shield ability (blocks) → sword parry (from the front only) → temporary shield (absorbs the damage) → lose a tier.
 
@@ -192,14 +195,15 @@ No ability while dazed, held by the hand, or staggered.
 | hit_winner_recoil_x | 256 | 1 px/tick |
 | bounce_base_x / bounce_offset_y | 384 / 384 | tie-bounce shape |
 | lives | 3 | |
-| normal_ticks / sink_ticks / sink_depth | 3600 / 180 / 6144 | 60 s / 3 s / 24 px |
+| normal_ticks / sink_ticks / sink_depth | 1800 / 180 / 6144 | 30 s / 3 s / 24 px |
 | hand_zone / hand_delay | 10240 / 30 | 40 px / 0.5 s |
 | grab_flap_pct / grab_pull / grab_escape / grab_regrab_ticks / grab_hold_vx_div | 50 / 4 / 10240 / 60 / 4 | half-strength flaps, +4 gravity, free 40 px above the catch, 1 s before a new grab |
 | respawn_invuln / invuln_protects_env | 90 / 0 | |
-| sudden_death_tick / lava_rise_interval / lava_rise_step / lava_min_y | 7200 / 6 / 256 / 15360 | 120 s, 1 px per 6 ticks, cap at y=60 |
-| hard_cap_tick | 9000 | 150 s |
+| sudden_death_tick / lava_rise_interval / lava_rise_step / lava_min_y | 5400 / 6 / 256 / 15360 | 90 s, 1 px per 6 ticks, cap at y=60 |
+| hard_cap_tick | 7200 | 120 s |
+| height_needs_facing / facing_slack | 1 / 1536 | sim v9: height wins only facing the other rider; 6 px of "straight above" |
 | dash_vertical | 1 | angled dashes on (sim v8) |
-| axe_dash_ticks / axe_cooldown / axe_swing_ticks / axe_windup / axe_reach | 5 / 90 / 14 / 4 / 9728 | 30 px lunge; arc live ticks 4–13 of the swing; 38 px |
+| axe_dash_ticks / axe_cooldown / axe_swing_ticks / axe_windup / axe_reach / axe_arc_cos | 5 / 90 / 14 / 4 / 8704 / 128 | 30 px lunge; arc live ticks 4–13 of the swing; 34 px; ±60 degrees |
 | sword_dash_ticks / sword_cooldown / sword_parry_ticks | 7 / 75 / 7 | 42 px |
 | parry_stun / parry_knockback_x | 50 / 1024 | stagger 0.83 s; 4 px/tick |
 | abilities_on / blink_dist / blink_cd | 1 / 15360 / 300 | 60 px, 5 s |
@@ -223,7 +227,7 @@ u32 n_cp | n_cp × i64                            state hash every 60 ticks
 i64 final_tick | i64 final_hash | u32 result
 ```
 
-- About 18 KB for a full 150 s match.
+- About 14 KB for a full 120 s match.
 - The kits are in the tunables (`kit_p1`, `kit_p2`).
 - Checkpoints locate the first second where a desync starts.
 - Replays save to `user://replays/` at match end, including partial matches when quitting. A match with sim tunables edited mid-match is not saved.
@@ -238,7 +242,7 @@ i64 final_tick | i64 final_hash | u32 result
 - **Snapshot round-trip.**
 - **Repeatability.**
 - **Rollback consistency:** restore old snapshots, re-simulate, compare every tick against a straight run.
-- **Arsenal rules** (`_check_arsenal`, sim v8): an angled dash moves equally on both axes; the axe misses during its wind-up, then hits a higher rider in front but nobody behind; a sword parries a higher lance from the front (no damage, attacker staggered) but not from behind; a staggered rider loses from above; Shield blocks; the temporary shield absorbs; Blink moves `blink_dist`; Shrink makes a 28 px-offset pass miss; a pickup appears at `item_first` and works on touch.
+- **Arsenal rules** (`_check_arsenal`, sim v8): an angled dash moves equally on both axes; the axe misses during its wind-up, then hits a higher rider in front but nobody behind; a sword parries a higher lance from the front (no damage, attacker staggered) but not from behind; a staggered rider loses from above; (v9) higher but back to back bounces, straight above still hits, and a rider 77 degrees below a level axe swing is out of its wedge; Shield blocks; the temporary shield absorbs; Blink moves `blink_dist`; Shrink makes a 28 px-offset pass miss; a pickup appears at `item_first` and works on touch.
 - **Golden replays:** `tests/golden/*.cjr` must reproduce their recorded hashes. `arsenal_a` (axe + shrink vs sword + shield, two bots) and `arsenal_b` (lance + blink vs sword + shrink, a bot vs random inputs) cover the v8 rules.
 - **Benchmark.**
 
@@ -405,8 +409,8 @@ Effects are PixelLab VFX spritesheets with per-frame durations and a pivot. Each
 | 0–40 | light screen flash; the loser rises out of the lava and blinks white/red, faster and faster |
 | 40 | the loser shatters: every visible layer (mount, rider, armor, lance) breaks into chunks; big flash, starburst, screen shake; the loser's own death cosmetic plays there (instead of at the lava) |
 | 30–80 | camera eases to 2× zoom on the winner, who hovers with their Win Aura behind them (default: light rays, gold + player colour) |
-| 60 | "P1 WINS!" slams in with a shine sweep and the winner's Confetti; end sound |
-| 160 | results panel, placed below the winner |
+| 60 | "P1 WINS!" slams in (near the top; near the bottom when the winner is in the top half of the screen, so it never covers them: user report 2026-12-12) with a shine sweep and the winner's Confetti; end sound |
+| 160 | results panel, above or below the winner, whichever side is clear (`Game._show_end_panel`; the band between its two places, y 118–242, is taller than the zoomed rider); the banner hides (the panel names the winner) |
 
 A draw shatters both riders with no zoom. Tunables are constants at the top of `client/render/victory_view.gd`.
 
@@ -664,6 +668,7 @@ Other dev flags:
 - `-- --tutorial [--tutorialstep=N] [--tutorialbot]` runs the tutorial (see Tutorial).
 - `-- --online=... --bot --rematches=N` asks for N rematches before quitting (`tools/net_test.ps1 -Rematches N`). `net_test.ps1 -KillAfterSec S` kills client 2 mid-match.
 - `-- --kit=W,A` plays weapon W (0 lance, 1 axe, 2 sword) and ability A (0 blink, 1 shrink, 2 shield) for that run (not saved); `--kit2=W,A` sets the bot's / P2's (in bot vs bot, `--kit` is P1's). `tools/net_test.ps1 -Kit1 "1,2" -Kit2 "2,0"` (the defaults) gives the two online clients different kits.
+- `godot --headless --path . -s tools/audit_hits.gd -- <file.cjr> ...` explains every blow in replays (hit, temporary shield, parry, block): axe arc or body contact, which rule decided it, both riders' positions, facing and dash, and whether the winner faced the victim. Phone replays: `adb exec-out run-as com.compjoust.prototype cat files/replays/<name>.cjr > <name>.cjr`.
 - `godot --headless --path . -s tools/kit_league.gd -- [N] [key=value ...]` plays every pair of kits, Hard vs Hard, and prints win rates per weapon and ability.
 - `python tools/art/make_arsenal.py` redraws the axe, sword and the icons (`art/arsenal/`; pixel art drawn in code, no generation credits).
 - `-- --fxlog` prints a line per hit and dash (tick, player, lives, position), and the match-end tick (the victory sequence starts the frame after). Use it to find frames when checking effects with `--write-movie`.

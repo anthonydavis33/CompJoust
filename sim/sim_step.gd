@@ -346,22 +346,42 @@ static func _collide(s: MatchState, t: SimTunables) -> void:
 	elif absi(diff) <= t.equal_height_threshold:
 		_bounce(s, t, a, b, sx, dx, dy)
 		return
+	elif t.height_needs_facing != 0 and not _faces(a if a_wins else b, sx if a_wins else -sx, dx, t):
+		_bounce(s, t, a, b, sx, dx, dy)  # higher, but its weapon points away from them
+		return
 	_strike(s, t, a, b, a if a_wins else b, b if a_wins else a, sx, dx, dy)
+
+
+## True if `r` faces the other rider, who is on side `side` (+1 right). Within
+## facing_slack of straight above or below, either way counts.
+static func _faces(r: RiderState, side: int, dx: int, t: SimTunables) -> bool:
+	return r.facing == side or absi(dx) < t.facing_slack
 
 
 static func _overlap(t: SimTunables, a: RiderState, b: RiderState, dx: int, dy: int) -> bool:
 	return absi(dx) < half_w(a, t) + half_w(b, t) and absi(dy) < half_h(a, t) + half_h(b, t)
 
 
-## True if `att`'s axe swing is live (past its wind-up) and its half-circle (radius axe_reach from its centre,
-## facing its swing direction) touches `tgt`'s hitbox.
+## True if `att`'s axe swing is live (past its wind-up), `tgt`'s centre is inside the swing's
+## wedge, and its hitbox comes within axe_reach of the swinger's centre.
 static func _arc_hits(t: SimTunables, att: RiderState, tgt: RiderState) -> bool:
 	if att.weapon != WEAPON_AXE or att.atk <= 0 or att.atk > t.axe_swing_ticks - t.axe_windup:
 		return false  # no swing, or still winding up
 	var dx := SimConst.wrap_delta(tgt.x - att.x)
 	var dy := tgt.y - att.y
-	if dx * att.facing + dy * att.dash_vy < 0:
+	# The target's centre must be inside the swing's wedge: within acos(axe_arc_cos / 256)
+	# of its direction (f = facing, tilted 45 degrees on an angled swing). Compared squared,
+	# at 1/16 px so the products stay small: dot * 256 >= axe_arc_cos * |d| * |f|.
+	var fx := att.facing
+	var fy := att.dash_vy
+	var qx := dx / 16
+	var qy := dy / 16
+	var dot := qx * fx + qy * fy
+	if dot < 0:
 		return false  # behind the swing
+	var c := t.axe_arc_cos
+	if dot * dot * 65536 < (qx * qx + qy * qy) * (fx * fx + fy * fy) * c * c:
+		return false  # outside the wedge (too far above or below it)
 	var hw := half_w(tgt, t)
 	var hh := half_h(tgt, t)
 	var px := clampi(0, dx - hw, dx + hw)  # the target box's closest point to the swinger

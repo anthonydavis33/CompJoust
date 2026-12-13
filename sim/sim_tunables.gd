@@ -47,7 +47,8 @@ extends Resource
 @export var axe_cooldown: int = 90
 @export var axe_swing_ticks: int = 14  ## the swing's length; its arc is live after the wind-up
 @export var axe_windup: int = 4  ## ticks the axe is raised before the arc goes live (a tell)
-@export var axe_reach: int = 9728  ## 38 px from your centre
+@export var axe_reach: int = 8704  ## 34 px from your centre to the nearest point of their hitbox
+@export var axe_arc_cos: int = 128  ## the swing's wedge: cos(half-angle) x 256; 128 = +-60 degrees
 ## Sword: a shorter dash that recharges fast. Its first sword_parry_ticks parry: a hit that
 ## would land on you from the front is turned back, and the attacker is staggered.
 @export var sword_dash_ticks: int = 7  ## 42 px
@@ -82,6 +83,10 @@ extends Resource
 
 # --- Joust ---
 @export var equal_height_threshold: int = 1024  ## 4 px between lance tips = bounce, no damage
+## 1 = winning a clash on height needs the higher rider to face the other (weapon pointed at
+## them); facing away it's a bounce. Within facing_slack of straight above, either way counts.
+@export var height_needs_facing: int = 1
+@export var facing_slack: int = 1536  ## 6 px
 @export var back_hits: int = 1  ## 1 = riding lance-level into an opponent's back always hits, whatever the heights
 @export var hit_invuln: int = 60
 @export var hit_dash_lock: int = 45  ## after being hit, no dash for this many ticks (uses the dash cooldown)
@@ -93,7 +98,7 @@ extends Resource
 @export var lives: int = 3  ## armor, helmet, round
 
 # --- Match timeline ---
-@export var normal_ticks: int = 3600  ## 60 s
+@export var normal_ticks: int = 1800  ## 30 s (60 s before 2026-12-12: matches were over in ~15 s)
 @export var sink_ticks: int = 180  ## 3 s
 @export var sink_depth: int = 6144  ## ground sinks 24 px (ends below the lava surface)
 @export var hand_zone: int = 10240  ## 40 px above lava
@@ -110,11 +115,11 @@ extends Resource
 @export var grab_hold_vx_div: int = 4  ## lose vx/div per tick while held
 @export var respawn_invuln: int = 90  ## 1.5 s after lava/hand respawn
 @export var invuln_protects_env: int = 0  ## 1 = invulnerable riders are safe from lava/hand
-@export var sudden_death_tick: int = 7200  ## 120 s
+@export var sudden_death_tick: int = 5400  ## 90 s
 @export var lava_rise_interval: int = 6  ## ticks per lava step
 @export var lava_rise_step: int = 256  ## 1 px
 @export var lava_min_y: int = 15360  ## lava never rises above y = 60 px
-@export var hard_cap_tick: int = 9000  ## 150 s
+@export var hard_cap_tick: int = 7200  ## 120 s
 
 # --- Client-only (not hashed, not in replays) ---
 @export var swipe_min_px: int = 40  ## logical px of horizontal travel for a dash swipe
@@ -131,7 +136,7 @@ const SIM_KEYS := [
 	"normal_ticks", "sink_ticks", "sink_depth", "hand_zone", "hand_delay", "grab_flap_pct", "grab_pull", "grab_escape", "grab_regrab_ticks", "grab_hold_vx_div", "respawn_invuln",
 	"invuln_protects_env", "sudden_death_tick", "lava_rise_interval", "lava_rise_step",
 	"lava_min_y", "hard_cap_tick",
-	"dash_vertical", "axe_dash_ticks", "axe_cooldown", "axe_swing_ticks", "axe_windup", "axe_reach",
+	"dash_vertical", "axe_dash_ticks", "axe_cooldown", "axe_swing_ticks", "axe_windup", "axe_reach", "axe_arc_cos", "height_needs_facing", "facing_slack",
 	"sword_dash_ticks", "sword_cooldown", "sword_parry_ticks", "parry_stun", "parry_knockback_x",
 	"abilities_on", "blink_dist", "blink_cd", "shrink_ticks", "shrink_pct", "shrink_cd", "shield_ticks", "shield_cd",
 	"items_on", "item_first", "item_gap", "item_life", "item_size", "speed_ticks", "speed_pct", "ward_ticks",
@@ -155,7 +160,7 @@ const RANGES := {
 	"respawn_invuln": [0, 600], "invuln_protects_env": [0, 1], "sudden_death_tick": [60, 36000],
 	"lava_rise_interval": [1, 600], "lava_rise_step": [0, 4096], "lava_min_y": [0, 92160],
 	"hard_cap_tick": [60, 54000],
-	"dash_vertical": [0, 1], "axe_dash_ticks": [0, 30], "axe_cooldown": [0, 600], "axe_swing_ticks": [0, 60], "axe_windup": [0, 30],
+	"dash_vertical": [0, 1], "axe_dash_ticks": [0, 30], "axe_cooldown": [0, 600], "axe_swing_ticks": [0, 60], "axe_windup": [0, 30], "axe_arc_cos": [0, 256], "height_needs_facing": [0, 1], "facing_slack": [0, 8192],
 	"axe_reach": [0, 20480], "sword_dash_ticks": [0, 30], "sword_cooldown": [0, 600], "sword_parry_ticks": [0, 60],
 	"parry_stun": [0, 300], "parry_knockback_x": [0, 4096], "abilities_on": [0, 1], "blink_dist": [0, 40960],
 	"blink_cd": [0, 1800], "shrink_ticks": [0, 1200], "shrink_pct": [30, 100], "shrink_cd": [0, 1800],

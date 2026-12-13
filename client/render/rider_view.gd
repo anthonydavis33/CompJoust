@@ -201,8 +201,10 @@ func _update_layers(r: RiderState, st: String) -> void:
 	var ls: Sprite2D = _layers["lance"]
 	var weap_tex: Texture2D = null
 	var pivot := Vector2.ZERO
+	var wshader := ""
 	if r.weapon == SimStep.WEAPON_LANCE:
 		var lance := Cosmetics.item(lp, "lance")
+		wshader = lance.get("shader", "")
 		weap_tex = Cosmetics.tex(lance, "lance.png")
 		if weap_tex != null:
 			var tip_px := _vec(lance.get("tip", [weap_tex.get_width() - 1, weap_tex.get_height() / 2]))
@@ -210,10 +212,19 @@ func _update_layers(r: RiderState, st: String) -> void:
 			var reach := _t.rider_w / 512.0 + LANCE_REACH - GRIP_X  # hand to tip, game px
 			pivot = Vector2(tip_px.x + 1.0 - reach / k, tip_px.y + 0.5)
 	else:
-		var info := arsenal("axe" if r.weapon == SimStep.WEAPON_AXE else "sword")
-		weap_tex = info.get("tex")
-		pivot = info.get("grip", Vector2.ZERO)
+		var wname := "axe" if r.weapon == SimStep.WEAPON_AXE else "sword"
+		var skin := Cosmetics.item(lp, wname)  # Iron / Bone / Void
+		wshader = skin.get("shader", "")
+		weap_tex = Cosmetics.tex(skin, wname + ".png")
+		if weap_tex != null:
+			var g := _vec(skin.get("grip", [0, 0]))
+			pivot = g + Vector2(0.5, 0.5)
+		else:
+			var info := arsenal(wname)
+			weap_tex = info.get("tex")
+			pivot = info.get("grip", Vector2.ZERO)
 	ls.visible = weap_tex != null
+	ls.material = CosmeticShaders.material(wshader)
 	if weap_tex != null:
 		ls.texture = weap_tex
 		ls.flip_h = false
@@ -438,7 +449,15 @@ func _draw_fx() -> void:
 		var dir := Vector2(f, _r.dash_vy).normalized()
 		var base := dir.angle()
 		if _r.atk > 0 and _r.atk <= _t.axe_swing_ticks - _t.axe_windup:
-			_fx.draw_arc(Vector2.ZERO, reach, base - PI / 2.0, base + PI / 2.0, 24, Color(1, 1, 1, 0.35), 1.0)
+			# The live wedge, as the sim tests it: centres within +-half of the swing direction,
+			# hitboxes within `reach` of you (drawn at reach + a half body: where a centre can be).
+			var half := acos(clampf(_t.axe_arc_cos / 256.0, -1.0, 1.0))
+			var far := reach + _t.rider_w / 512.0
+			var wedge := PackedVector2Array([Vector2.ZERO])
+			for i in 13:
+				wedge.append(Vector2.from_angle(base - half + 2.0 * half * i / 12.0) * far)
+			_fx.draw_colored_polygon(wedge, Color(1, 1, 1, 0.08))
+			_fx.draw_arc(Vector2.ZERO, far, base - half, base + half, 16, Color(1, 1, 1, 0.4), 1.0)
 		var sweep := axe_sweep(age, _t)
 		var a1 := base + f * lerpf(-2.3, 1.0, sweep)
 		var a0 := base + f * lerpf(-2.3, 1.0, maxf(0.0, sweep - 0.6))
@@ -462,14 +481,14 @@ func _draw_fx() -> void:
 		_fx.draw_circle(Vector2.ZERO, rad, Color(0.4, 0.7, 1.0, 0.18))
 		_fx.draw_arc(Vector2.ZERO, rad, 0, TAU, 32, Color(0.6, 0.85, 1.0, 0.85), 1.5)
 		_fx.draw_arc(Vector2.ZERO, rad - 3.0, -2.4, -1.6, 8, Color(1, 1, 1, 0.7), 1.5)
-	# Temporary shield (pickup): two gold sparks circling, a faint gold ring.
+	# Temporary shield (pickup): two green sparks circling, a faint green ring.
 	if _r.ward > 0 and (_r.ward > 90 or (_tick / 4) % 2 == 0):
 		var rad := hw + 6.0
-		_fx.draw_arc(Vector2.ZERO, rad, 0, TAU, 28, Color(1, 0.82, 0.3, 0.35), 1.0)
+		_fx.draw_arc(Vector2.ZERO, rad, 0, TAU, 28, Color(0.35, 0.9, 0.45, 0.4), 1.0)
 		for i in 2:
 			var p := Vector2.from_angle(tk * 0.12 + PI * i) * rad
-			_fx.draw_circle(p, 2.2, Color(1, 0.85, 0.3))
-			_fx.draw_circle(p, 1.0, Color(1, 1, 0.9))
+			_fx.draw_circle(p, 2.2, Color(0.35, 0.9, 0.45))
+			_fx.draw_circle(p, 1.0, Color(0.9, 1, 0.9))
 	# Speed boost: streaks trailing behind.
 	if _r.speed > 0:
 		var back := -signf(_r.vx) if _r.vx != 0 else -f

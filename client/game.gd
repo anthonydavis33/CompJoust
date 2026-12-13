@@ -399,7 +399,7 @@ func _net_abort(why: String) -> void:
 	_ended = true
 	post_ticks = POST_END_TICKS  # no victory sequence: the sim never reached a result
 	_refresh_end_label()
-	_end_panel.visible = true
+	_show_end_panel()
 	if auto_quit:
 		_auto_quit_report()
 
@@ -542,7 +542,7 @@ func _post_tick() -> void:
 		if tutorial != null:
 			tutorial.on_match_end(state.result == MatchState.RESULT_P1)
 		else:
-			_end_panel.visible = true
+			_show_end_panel()
 
 
 func step_once() -> void:
@@ -742,12 +742,24 @@ func _build_pause_panel() -> void:
 	_ui.add_child(_pause_panel)
 
 
+## The results panel goes above or below the zoomed-in winner, whichever side is clear:
+## the band between the two places (y 118..242) is taller than the zoomed rider.
+func _show_end_panel() -> void:
+	var sy := hud.winner_screen_y(VictoryView.winner(state)) if hud != null else 180.0
+	_end_panel.position = Vector2(150, 8 if sy > 180.0 else 242)
+	_end_panel.visible = true
+
+
+func end_panel_shown() -> bool:
+	return _end_panel != null and _end_panel.visible
+
+
 func _build_end_panel() -> void:
 	_end_panel = PanelContainer.new()
 	_end_panel.theme = UiStyle.theme()
-	_end_panel.position = Vector2(150, 212)  # below the zoomed-in winner
-	_end_panel.size = Vector2(340, 140)
-	_end_panel.custom_minimum_size = Vector2(340, 140)
+	_end_panel.position = Vector2(150, 242)  # (placed when shown: _show_end_panel)
+	_end_panel.size = Vector2(340, 110)
+	_end_panel.custom_minimum_size = Vector2(340, 110)
 	var v := VBoxContainer.new()
 	v.alignment = BoxContainer.ALIGNMENT_CENTER
 	_end_panel.add_child(v)
@@ -779,9 +791,10 @@ func _build_end_panel() -> void:
 
 # ---------------------------------------------------------------- input & UI
 
-## The on-screen ability button (touch player only): centre and radius, logical px.
-const ABILITY_BTN := Vector2(320, 316)
-const ABILITY_BTN_R := 24.0
+## The on-screen ability button (touch player only), logical px. A raised square button,
+## unlike the round glowing pickups on the field.
+const ABILITY_BTN_RECT := Rect2(290, 296, 60, 44)
+const ABILITY_BTN := Vector2(320, 318)  ## its centre
 
 
 ## Which player the touch controls drive (the ability button shows their ability).
@@ -798,7 +811,7 @@ func shows_ability_button() -> bool:
 func ability_button_hit(pos: Vector2, p: int) -> bool:
 	if p != 0 or not shows_ability_button() or _end_panel.visible or _pause_panel.visible:
 		return false
-	return pos.distance_to(ABILITY_BTN) <= ABILITY_BTN_R + 6.0
+	return ABILITY_BTN_RECT.grow(6.0).has_point(pos)
 
 
 ## True if a touch at `pos` (logical coords) lands on UI and must not flap.

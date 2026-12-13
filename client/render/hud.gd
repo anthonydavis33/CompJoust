@@ -117,35 +117,66 @@ func _draw_kit(font: Font, p: int, r: RiderState, t: SimTunables) -> void:
 			draw_arc(c, 9.0, -PI / 2.0, -PI / 2.0 + TAU * k, 16, Color(1, 1, 1, 0.9), 1.5)
 
 
-## The on-screen ability button for the touch player: its icon, a dark sweep while it
-## recharges (with seconds left), a coloured ring while it's running, a gold rim when ready.
+## The on-screen ability button for the touch player: a raised square key (round glowing
+## things on the field are pickups; this must read as something you press). Its face sinks
+## for a moment when used; while it recharges the face is dark, wiping up as it fills, with
+## the seconds left; a coloured bar shows a running Shrink / Shield; a gold rim pulses when ready.
 func _draw_ability_button(font: Font, r: RiderState, t: SimTunables) -> void:
-	var c := Game.ABILITY_BTN
-	var rad := Game.ABILITY_BTN_R
+	var rect := Game.ABILITY_BTN_RECT
 	var ready := r.ab_cd == 0 and r.stun == 0 and r.lives > 0
-	draw_circle(c, rad, Color(0.06, 0.07, 0.14, 0.72))
+	var pressed := r.ev_ability >= 0 and game.state.tick - 1 - r.ev_ability < 6
+	var depth := 1.0 if pressed else 4.0
+	var face := Rect2(rect.position + Vector2(0, 4.0 - depth), rect.size - Vector2(0, 4))
+	# The key's side (its thickness), then its face.
+	var side := StyleBoxFlat.new()
+	side.bg_color = Color(0.03, 0.04, 0.09, 0.85)
+	side.set_corner_radius_all(8)
+	draw_style_box(side, Rect2(rect.position + Vector2(0, 4), rect.size - Vector2(0, 4)))
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.2, 0.24, 0.42) if ready else Color(0.12, 0.13, 0.22)
+	sb.set_corner_radius_all(8)
+	sb.set_border_width_all(2)
+	var pulse := 0.65 + 0.35 * sin(Time.get_ticks_msec() / 180.0)
+	sb.border_color = Color(UiStyle.GOLD, pulse) if ready else Color(0.45, 0.48, 0.6)
+	draw_style_box(sb, face)
+	draw_line(face.position + Vector2(8, 3), face.position + Vector2(face.size.x - 8, 3), Color(1, 1, 1, 0.25), 1.0)  # top light
 	var tex := RiderView.icon(ABILITY_ICONS[r.ability])
+	var ic := Rect2(face.get_center() - Vector2(13, 17), Vector2(26, 26))
 	if tex != null:
-		draw_texture_rect(tex, Rect2(c - Vector2(18, 18), Vector2(36, 36)), false, Color(1, 1, 1, 1.0 if ready else 0.4))
+		draw_texture_rect(tex, ic, false, Color(1, 1, 1, 1.0 if ready else 0.35))
+	var name: String = Kit.ABILITIES[r.ability][0]
+	draw_string(font, Vector2(face.position.x, face.end.y - 4), name, HORIZONTAL_ALIGNMENT_CENTER, face.size.x, 8,
+		Color(1, 1, 1, 0.9 if ready else 0.5))
 	if r.ab_cd > 0:
 		var k := r.ab_cd / float(maxi(1, ability_cd(r, t)))
-		var pts := PackedVector2Array([c])
-		for i in 25:
-			pts.append(c + Vector2.from_angle(-PI / 2.0 + TAU * k * i / 24.0) * rad)
-		if k > 0.02:
-			draw_colored_polygon(pts, Color(0, 0, 0, 0.45))
+		var shade := Rect2(face.position.x + 2, face.position.y + 2, face.size.x - 4, (face.size.y - 4) * k)
+		draw_rect(shade, Color(0, 0, 0, 0.4))
 		var secs := "%d" % ceili(r.ab_cd / 60.0)
-		draw_string_outline(font, c + Vector2(-12, 6), secs, HORIZONTAL_ALIGNMENT_CENTER, 24, 16, 4, Color(0, 0, 0))
-		draw_string(font, c + Vector2(-12, 6), secs, HORIZONTAL_ALIGNMENT_CENTER, 24, 16, Color(1, 1, 1))
+		var at := Vector2(face.position.x, face.get_center().y + 3)
+		draw_string_outline(font, at, secs, HORIZONTAL_ALIGNMENT_CENTER, face.size.x, 16, 4, Color(0, 0, 0))
+		draw_string(font, at, secs, HORIZONTAL_ALIGNMENT_CENTER, face.size.x, 16, Color(1, 1, 1))
 	if r.ab_ticks > 0:
 		var dur := t.shrink_ticks if r.ability == SimStep.ABILITY_SHRINK else t.shield_ticks
-		draw_arc(c, rad + 2.0, -PI / 2.0, -PI / 2.0 + TAU * r.ab_ticks / float(maxi(1, dur)), 32,
-			FxView.ABILITY_COL[r.ability], 3.0)
-	var pulse := 0.6 + 0.4 * sin(Time.get_ticks_msec() / 180.0)
-	draw_arc(c, rad, 0, TAU, 32, Color(UiStyle.GOLD, pulse) if ready else Color(1, 1, 1, 0.3), 2.0)
+		var w := (face.size.x - 12) * r.ab_ticks / float(maxi(1, dur))
+		draw_rect(Rect2(face.position.x + 6, face.position.y - 5, w, 3), FxView.ABILITY_COL[r.ability])
 
 
 # ---------------------------------------------------------------- match-end sequence
+
+## The winner's height on screen (the zoom is clamped to the arena, so a winner near the
+## ceiling or the floor stays near the top or bottom of the screen); 180 without one.
+func winner_screen_y(w: int) -> float:
+	var rv := game.arena.rider_view(w) if w >= 0 and game.arena != null else null
+	if rv == null:
+		return 180.0
+	return game.arena.position.y + game.arena.scale.y * rv.position.y
+
+
+## The banner's height on screen: near the top, unless the winner is up there: then near
+## the bottom, so it never covers them.
+func banner_y(w: int) -> float:
+	return 76.0 if winner_screen_y(w) > 160.0 else 292.0
+
 
 ## Screen-space parts of VictoryView's sequence: flashes, the winner banner and confetti.
 func _draw_victory(font: Font) -> void:
@@ -160,8 +191,8 @@ func _draw_victory(font: Font) -> void:
 	if st >= 0.0 and st < 10.0:
 		draw_rect(Rect2(0, 0, 640, 360), Color(1, 1, 0.95, 0.45 * (1.0 - st / 10.0)))
 	var bt: float = t - VictoryView.BANNER_AT
-	if bt < 0.0:
-		return
+	if bt < 0.0 or game.end_panel_shown():
+		return  # (the results panel names the winner, and may sit where the banner was)
 	var w := VictoryView.winner(s)
 	var col: Color = COLORS[w] if w >= 0 else Color(0.9, 0.9, 0.9)
 	VictoryFx.draw_confetti(self, Cosmetics.item(w, "confetti") if w >= 0 else {}, bt, col, Vector2(640, 360))
@@ -169,7 +200,7 @@ func _draw_victory(font: Font) -> void:
 	# Slam in: big and transparent -> normal size with a little overshoot.
 	var k := clampf(bt / 10.0, 0.0, 1.0)
 	var sc := 1.0 + 2.2 * pow(1.0 - k, 3.0) - 0.12 * sin(clampf((bt - 10.0) / 8.0, 0.0, 1.0) * PI)
-	var center := Vector2(320, 76)
+	var center := Vector2(320, banner_y(w))
 	draw_set_transform(center, 0.0, Vector2(sc, sc))
 	var size := 36
 	var width := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x

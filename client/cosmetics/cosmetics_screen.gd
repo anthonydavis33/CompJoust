@@ -91,9 +91,19 @@ func _player_column(p: int) -> Control:
 	_previews.append(v)
 	var rs := RiderState.new()
 	rs.facing = 1
+	Kit.ensure_loaded()
+	rs.weapon = Kit.weapon
 	_states.append(rs)
+	# Under the preview the rows don't all fit: they scroll (drag or wheel).
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.custom_minimum_size = Vector2(0, 218)
+	col.add_child(scroll)
+	var rows := VBoxContainer.new()
+	rows.add_theme_constant_override("separation", 1)
+	scroll.add_child(rows)
 	for slot in Cosmetics.RIDER_SLOTS:
-		col.add_child(_slot_row(p, slot))
+		rows.add_child(_slot_row(p, slot))
 	return col
 
 
@@ -174,6 +184,17 @@ func _arena_column() -> Control:
 	return col
 
 
+## Browsing a weapon's skins: the previews hold that weapon.
+func _hold(slot: String) -> void:
+	var w: int = {"lance": SimStep.WEAPON_LANCE, "axe": SimStep.WEAPON_AXE, "sword": SimStep.WEAPON_SWORD}.get(slot, -1)
+	if w < 0:
+		return
+	for r in _states:
+		r.weapon = w
+	if _showcase != null:
+		_showcase.weapon = w
+
+
 func _slot_row(p: int, slot: String) -> Control:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 2)
@@ -197,6 +218,7 @@ func _slot_row(p: int, slot: String) -> Control:
 		b.focus_mode = Control.FOCUS_NONE
 		b.pressed.connect(func() -> void:
 			_show_item(name_lbl, Cosmetics.cycle(p, slot, step))
+			_hold(slot)
 			if p < 0:
 				_refresh_thumb())
 		row.add_child(b)

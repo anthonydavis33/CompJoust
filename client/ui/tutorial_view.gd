@@ -37,8 +37,8 @@ Change it on the Home screen."},
 		"touch": "The HIGHER lance wins! Get above the\norange rider, then fly down into them.",
 		"keys": "The HIGHER lance wins! Get above the\norange rider, then fly down into them."},
 	{"id": "lava", "title": "STAY UP", "goal": 0, "time": 330,
-		"touch": "In a real match the ground sinks into lava after\n60 seconds, and a hand grabs riders who fall. Keep flying!",
-		"keys": "In a real match the ground sinks into lava after\n60 seconds, and a hand grabs riders who fall. Keep flying!"},
+		"touch": "In a real match the ground sinks into lava after\n30 seconds, and a hand grabs riders who fall. Keep flying!",
+		"keys": "In a real match the ground sinks into lava after\n30 seconds, and a hand grabs riders who fall. Keep flying!"},
 	{"id": "finish", "title": "FINISH", "goal": 0,
 		"touch": "Knock off all of their armour to win!",
 		"keys": "Knock off all of their armour to win!"},
@@ -275,9 +275,9 @@ func _draw() -> void:
 				draw_circle(q, 6.0 - i, Color(1, 1, 1, 0.3 * (1.0 - i / 6.0) * (1.0 - k)))
 			draw_circle(p, 9.0, Color(1, 1, 1, 0.75 * (1.0 - k * 0.6)))
 			draw_string(get_theme_default_font(), Vector2(W * 0.5 + 20, 236), "SWIPE", HORIZONTAL_ALIGNMENT_LEFT, 80, 11, Color(1, 1, 1, 0.8))
-		"ability":  # a ring pulsing round the button
+		"ability":  # a frame pulsing round the button
 			var k := fposmod(t * 1.2, 1.0)
-			draw_arc(Game.ABILITY_BTN, Game.ABILITY_BTN_R + 4.0 + k * 16.0, 0, TAU, 32, Color(1, 0.85, 0.3, 0.8 * (1.0 - k)), 3.0)
+			draw_rect(Game.ABILITY_BTN_RECT.grow(4.0 + k * 14.0), Color(1, 0.85, 0.3, 0.8 * (1.0 - k)), false, 3.0)
 		"joust", "finish":  # a bouncing arrow over the target
 			var op := game.render_pos(1) + Vector2(0, -34.0 - 4.0 * absf(sin(t * 5.0)))
 			var col := Color(1.0, 0.55, 0.18)

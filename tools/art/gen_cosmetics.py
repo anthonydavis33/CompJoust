@@ -1023,6 +1023,12 @@ def write_catalog() -> Path:
             meta["dir"] = f"res://art/cosmetics/{slot}/{rec['id']}/"
             items.append(meta)
         cat["slots"][slot] = items
+    # Slots drawn by tools/art/make_arsenal.py (axe, sword skins): carried over as they are.
+    old = OUT / "catalog.json"
+    if old.exists():
+        for slot, items in json.loads(old.read_text()).get("slots", {}).items():
+            if slot not in cat["slots"]:
+                cat["slots"][slot] = items
     p = OUT / "catalog.json"
     OUT.mkdir(parents=True, exist_ok=True)
     p.write_text(json.dumps(cat, indent=1) + "\n")
