@@ -6,9 +6,13 @@ extends Node
 ## told (OPPONENT_LEFT) and the match ends normally. After a match the two stay paired until
 ## one leaves: if both send REMATCH, a new match starts with the sides swapped.
 ##
-##   godot --headless --path . -- --server [--port=7777] [--short] [--no-beacon]
+##   godot --headless --path . -- --server [--port=7777] [--short] [--no-beacon] [--accounts=FILE]
 ##
-## Logs one line per event to stdout (and so to journald when run as a service).
+## With --accounts, players need a ticket from the account server and results are recorded
+## there (AccountGate). Without it anyone can join under a typed name, and nothing is kept.
+##
+## Logs one line per event to stdout (and so to journald when run as a service). Players are
+## logged as connection numbers (#12) or account ids: never addresses or names.
 
 const TIMEOUT_MS := 3000  ## no packets from a player in a match for this long = they left
 const MAX_PEERS := 64
@@ -19,6 +23,8 @@ var _host: ENetConnection
 var _waiting: ENetPacketPeer = null
 var _info := {}  ## peer -> {hello, match, player, last_ms}
 var _next_id := 1
+var _next_conn := 1
+var _gate: AccountGate = null  ## only with --accounts
 var _beacon: PacketPeerUDP = null  ## LAN discovery broadcast (off with --no-beacon)
 var _beacon_ms := 0
 
@@ -26,6 +32,13 @@ var _beacon_ms := 0
 func start(p_port: int, t: SimTunables) -> bool:
 	port = p_port
 	tunables = t
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--accounts="):
+			_gate = AccountGate.new()
+			add_child(_gate)
+			if not _gate.setup(a.substr("--accounts=".length()), _log):
+				_log("cannot use the accounts file")  # never fall back to letting everyone in
+				return false
 	_host = ENetConnection.new()
 	var err := _host.create_host_bound("*", port, MAX_PEERS, NetProtocol.CHANNELS)
 	if err != OK:
@@ -52,7 +65,8 @@ func _process(_delta: float) -> void:
 		match type:
 			ENetConnection.EVENT_CONNECT:
 				_info[peer] = {"hello": {}, "match": null, "player": -1, "last_ms": Time.get_ticks_msec(),
-					"addr": "%s:%d" % [peer.get_remote_address(), peer.get_remote_port()]}
+					"addr": "#%d" % _next_conn}
+				_next_conn += 1
 				_log("connect %s" % _addr(peer))
 			ENetConnection.EVENT_DISCONNECT:
 				_on_disconnect(peer)
@@ -93,6 +107,16 @@ func _on_hello(peer: ENetPacketPeer, hello: Dictionary) -> void:
 			"version mismatch: server protocol %d / sim v%d" % [NetProtocol.PROTOCOL, SimConst.SIM_VERSION]}))
 		peer.peer_disconnect_later()
 		return
+	if not _info[peer]["hello"].is_empty():
+		return  # already joined
+	if _gate != null:
+		hello = _gate.check(str(hello.get("ticket", "")))
+		if hello.is_empty():
+			_reject(peer, "sign-in failed: try again, or update the game")
+			return
+		_info[peer]["addr"] += " " + hello["account"]
+		if not _only_connection(peer, hello["account"]):
+			return
 	_info[peer]["hello"] = hello
 	if _waiting == null or not _info.has(_waiting):
 		_waiting = peer
@@ -104,6 +128,25 @@ func _on_hello(peer: ENetPacketPeer, hello: Dictionary) -> void:
 	_start_match(a, peer)
 
 
+func _reject(peer: ENetPacketPeer, why: String) -> void:
+	_send(peer, NetProtocol.control(NetProtocol.REJECT, {"reason": why}))
+	peer.peer_disconnect_later()
+
+
+## An account plays once at a time, so nobody can be matched against themselves for free wins.
+## A second phone takes over, unless the first is in the middle of a match.
+func _only_connection(peer: ENetPacketPeer, account: String) -> bool:
+	for other in _info.keys():
+		if other == peer or _info[other]["hello"].get("account") != account:
+			continue
+		if _info[other]["match"] != null:
+			_reject(peer, "this account is already in a match")
+			return false
+		_reject(other, "this account joined from somewhere else")
+		_on_disconnect(other)
+	return true
+
+
 func _start_match(a: ENetPacketPeer, b: ENetPacketPeer) -> void:
 	var seed := randi() & 0x7FFFFFFF
 	var peers := [a, b]
@@ -113,6 +156,7 @@ func _start_match(a: ENetPacketPeer, b: ENetPacketPeer) -> void:
 	mt.kit_p1 = SimStep.offered_kit(int(hellos[0].get("kit", 0)))
 	mt.kit_p2 = SimStep.offered_kit(int(hellos[1].get("kit", 0)))
 	var m := ServerMatch.new(mt, seed, _next_id)
+	m.accounts = [str(hellos[0].get("account", "")), str(hellos[1].get("account", ""))]
 	_next_id += 1
 	var names: Array = [Profile.sanitize(str(hellos[0].get("name", ""))), Profile.sanitize(str(hellos[1].get("name", "")))]
 	var now := Time.get_ticks_msec()
@@ -125,7 +169,7 @@ func _start_match(a: ENetPacketPeer, b: ENetPacketPeer) -> void:
 			"opponent_loadout": hellos[1 - p].get("loadout", {}), "arena": hellos[0].get("arena", {}),
 			"opponent_name": names[1 - p],
 		}))
-	_log("match %d start: %s '%s' (P1) vs %s '%s' (P2), seed %d" % [m.match_id, _addr(a), names[0], _addr(b), names[1], seed])
+	_log("match %d start: %s (P1) vs %s (P2), seed %d" % [m.match_id, _addr(a), _addr(b), seed])
 
 
 func _on_input(peer: ENetPacketPeer, pkt: PackedByteArray) -> void:
@@ -180,6 +224,8 @@ func _finish(m: ServerMatch) -> void:
 			left += " (P%d left at tick %d)" % [q + 1, m.left_at[q]]
 	_log("match %d end: %s at tick %d hash %08x%s, desyncs %d" % [m.match_id, Replay.result_text(res["result"]),
 		res["tick"], res["hash"], left, m.desyncs.size()])
+	if _gate != null:
+		_gate.report(m, m.accounts)
 
 
 ## After a match: play the same opponent again once both ask; the first ask is offered to the other.
@@ -220,6 +266,8 @@ func _on_disconnect(peer: ENetPacketPeer) -> void:
 		m.leave(p)
 		if m.abandoned():
 			_log("match %d abandoned: both players left" % m.match_id)
+			if _gate != null:
+				_gate.report(m, m.accounts)
 			return
 		_log("match %d: P%d left at tick %d, playing on with no inputs" % [m.match_id, p + 1, m.left_at[p]])
 		var other := _peer_of(m, 1 - p)
@@ -259,7 +307,7 @@ func _send(peer: ENetPacketPeer, pkt: PackedByteArray, ch := NetProtocol.CH_CONT
 func _addr(peer: ENetPacketPeer) -> String:
 	if _info.has(peer):
 		return _info[peer]["addr"]
-	return "%s:%d" % [peer.get_remote_address(), peer.get_remote_port()]
+	return "#?"
 
 
 func _log(line: String) -> void:

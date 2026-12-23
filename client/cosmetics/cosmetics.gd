@@ -85,6 +85,17 @@ static func resolved_loadout(player: int) -> Dictionary:
 	return d
 
 
+## A look from an account: unknown items and empty slots become the slot's first item, so an
+## opponent sees exactly what the player sees at home.
+static func with_defaults(look: Dictionary) -> Dictionary:
+	var d := {}
+	for slot in RIDER_SLOTS:
+		var ids := items(slot).map(func(it: Dictionary) -> String: return it["id"])
+		if not ids.is_empty():
+			d[slot] = look[slot] if look.get(slot) in ids else ids[0]
+	return d
+
+
 static func select(player: int, slot: String, id: String) -> void:
 	if player < 0:
 		arena[slot] = id

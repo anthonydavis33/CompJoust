@@ -1,15 +1,17 @@
 """Test the account server end to end: python tools/backend_test.py  (about a minute)
 
-Starts a throwaway copy (own database and ports, wiped first), plays several phones against it,
-each a real headless copy of the game with its own save folder, then tries what a cheater
-or a stranger might try. Stops the server at the end.
+Runs two halves at once (accounts, matches), each on a throwaway copy of the servers (own database
+and ports, wiped first). Phones are real headless copies of the game with their own save folders.
+Then it tries what a cheater or a stranger might try. Stops the servers at the end.
+One half: python tools/backend_test.py accounts|matches
 """
-import base64, json, os, re, shutil, subprocess, sys, urllib.error, urllib.request
-if "--test" not in sys.argv:
-    sys.argv.append("--test")
+import base64, hashlib, hmac, json, os, re, secrets, shutil, subprocess, sys, time, urllib.error, urllib.request
+from concurrent.futures import ThreadPoolExecutor
+PART = next((a for a in sys.argv[1:] if a in ("accounts", "matches")), "")
+sys.argv.append("--test2" if PART == "matches" else "--test")
 import backend as B
 
-PHONES = B.HOME / "phones"
+PHONES = B.HOME / f"phones_{PART}"
 fails = 0
 ids = []
 
@@ -133,25 +135,178 @@ def stranger_test():
     check("guessing recovery codes gets locked", codes == [404] * 5 + [429] * 2, codes)
 
 
+def sql(q):
+    env = dict(os.environ, PGPASSWORD=B.keys()["db"])
+    r = subprocess.run([str(B.PG / "psql.exe"), "-h", "127.0.0.1", "-p", str(B.PG_PORT), "-U", "postgres", "-d", "nakama", "-At", "-c", q],
+                       capture_output=True, text=True, env=env)
+    if r.returncode:
+        sys.exit(r.stderr)
+    return r.stdout.strip()
+
+
+def server(rpc, d):
+    return call(f"/v2/rpc/{rpc}?unwrap", json.dumps(d), basic(B.keys()["http_key"]))
+
+
+def stats(name):
+    r = phone(name, "stats")[0]
+    return r["user"], json.loads(r["out"])
+
+
+def player(name):
+    """The real game with a bot playing online, as phone `name`."""
+    log = open(PHONES / f"{name}.log", "w", encoding="utf-8")
+    return subprocess.Popen([B.GODOT, "--headless", "--path", str(B.ROOT), "--", f"--online=127.0.0.1:{B.MATCH_PORT}", "--bot"] + B.game_flags(),
+                            env=dict(os.environ, APPDATA=str(PHONES / name)), stdout=log, stderr=log)
+
+
+def match_log():
+    return (B.DATA / "match.log").read_text(encoding="utf-8", errors="replace")
+
+
+def wait_for(what, sec):
+    end = time.time() + sec
+    while time.time() < end:
+        if what():
+            return True
+        time.sleep(0.25)
+    return False
+
+
+def matches_test():
+    """Two matches at once: m1 v m2 plays to the end, q1 v q2 both quit. The account server dies in the
+    middle, then the match server is killed too. Nothing may be lost."""
+    B.start_match("--short")
+    ups = [("m1", 1, 2), ("m2", 3, 0), ("q1", 0, 0), ("q2", 1, 1)]
+    for n, w, a in ups:
+        phone(n, f"look:baby_dragon,{w},{a}")
+    ps = {}
+    for i, (n, _, _) in enumerate(ups):
+        ps[n] = player(n)
+        wait_for(lambda: match_log().count("waiting for") + match_log().count(" start:") >= i + 1, 15)
+    check("two matches start with tickets", match_log().count(" start:") == 2, match_log()[-800:])
+    time.sleep(3)
+    B.kill("nakama", B.NAKAMA)
+    for n in ("q1", "q2"):
+        subprocess.run(["taskkill", "/F", "/T", "/PID", str(ps[n].pid)], capture_output=True)
+    for n in ("m1", "m2"):
+        try:
+            ps[n].wait(60)
+        except subprocess.TimeoutExpired:
+            subprocess.run(["taskkill", "/F", "/T", "/PID", str(ps[n].pid)], capture_output=True)
+    res = re.search(r"NETRESULT .*", (PHONES / "m1.log").read_text(encoding="utf-8"))
+    check("the match plays on without the account server", res and "match=yes" in res[0] and "desync=none" in res[0], res)
+    box = B.DATA / "outbox"
+    wait_for(lambda: len(list(box.glob("*.json"))) == 2, 10)
+    check("both results wait on disk", len(list(box.glob("*.json"))) == 2, list(box.iterdir()))
+    saved = [json.loads(f.read_text()) for f in box.glob("*.json")]
+    B.kill("match", B.Path(B.GODOT))
+    B.start()
+    B.start_match("--short")
+    check("and arrive after both servers restart", wait_for(lambda: not list(box.glob("*.json")), 30))
+
+    (u1, s1), (u2, s2), (_, sq) = stats("m1"), stats("m2"), stats("q1")
+    end = re.search(r"match 1 end: (P1 wins|P2 wins|Draw) at tick (\d+) hash (\w+)", match_log())
+    want = {"P1 wins": ("wins", "losses"), "P2 wins": ("losses", "wins"), "Draw": ("draws", "draws")}[end[1]]
+    check("both players' totals are right", s1["totals"]["all"][want[0]] == 1 and s2["totals"]["all"][want[1]] == 1
+          and sum(s1["totals"]["all"].values()) == 1 and sum(s2["totals"]["all"].values()) == 1, (end[1], s1, s2))
+    check("counted under the weapon each saved", list(s1["totals"]["weapons"]) == ["1"] and list(s2["totals"]["weapons"]) == ["3"], (s1, s2))
+    check("recent matches name the opponent's account", s1["recent"][0]["opponent"] == u2 and s2["recent"][0]["opponent"] == u1, s1)
+    check("a match both quit is kept as abandoned", sq["totals"]["all"] == {"wins": 0, "losses": 0, "draws": 0, "abandoned": 1} and sq["totals"]["left"] == 1, sq)
+
+    done = next(d for d in saved if d["outcome"] != "abandoned")
+    rec = PHONES / "rec.json"
+    rec.write_text(sql(f"SELECT value FROM storage WHERE collection='recording' AND key='{done['id']}'"))
+    r = phone("m1", f"replay:{rec.as_posix()}")[0]["out"].split()
+    check("the recording replays to the same end", int(r[1]) == done["ticks"] and int(r[2]) == done["hash"] == int(end[3], 16), (r, done["hash"]))
+
+    # Sending things twice, at the same time, or without the right key.
+    with ThreadPoolExecutor(8) as ex:
+        again = list(ex.map(lambda _: server("match_result", done), range(8)))
+    check("a repeated result counts once", all(a == (200, {"repeated": True}) for a in again) and stats("m1")[1] == s1, again)
+    new = [{**done, "id": secrets.token_hex(16), "outcome": "p1", "players": [u1, u2]} for _ in range(12)]
+    with ThreadPoolExecutor(6) as ex:
+        got = list(ex.map(lambda d: next((r for r in (server("match_result", d) for _ in range(20)) if r[0] == 200), None), new + new))
+    t1, t2 = stats("m1")[1]["totals"]["all"], stats("m2")[1]["totals"]["all"]
+    check("12 results at once, each sent twice: exactly 12 more", None not in got and t1["wins"] == s1["totals"]["all"]["wins"] + 12
+          and t2["losses"] == s2["totals"]["all"]["losses"] + 12, (t1, t2))
+    me = "Bearer " + sign_in("ef" * 32)[1]["token"]
+    fake = "{}"
+    codes = [call(f"/v2/rpc/{r}?unwrap", fake, a)[0] for r in ("match_result", "cleanup") for a in (me, basic(B.keys()["server_key"]), None)]
+    check("a phone can't report a result", codes == [403, 401, 401] * 2, codes)
+    bad = [{**done, "id": "x"}, {**done, "players": [u1, u1]}, {**done, "outcome": "p3"}, {**done, "ticks": -1}, {}, {**done, "players": ["Bob", u2]}]
+    check("a malformed result is refused", all(server("match_result", b)[0] == 400 for b in bad), [server("match_result", b)[0] for b in bad])
+    gone = {**done, "id": secrets.token_hex(16), "players": [u1, "12345678-1234-1234-1234-123456789012"]}
+    check("a deleted opponent doesn't block the result", server("match_result", gone)[0] == 200)
+
+    old = lambda c, days: sql(f"UPDATE storage SET create_time = now() - interval '{days} days' WHERE collection='{c}' AND key LIKE '%{done['id']}'")
+    old("recording", 31), old("match", 89), old("history", 91)
+    n = server("cleanup", {})[1]
+    check("old data is dropped on time", n == {"match": 0, "history": 2, "recording": 1}, n)
+
+
+def tickets_test():
+    port = B.MATCH_PORT
+    t = phone("m1", "sync", "ticket", "ticket")
+    good, spare = t[1]["out"], t[2]["out"]
+    key = B.keys()["ticket"].encode()
+
+    def forge(k=key, **ch):
+        body = good.split(".")[0]
+        d = {**json.loads(base64.urlsafe_b64decode(body + "=" * (-len(body) % 4))), "id": secrets.token_hex(16), **ch}
+        b = base64.urlsafe_b64encode(json.dumps(d).encode()).decode().rstrip("=")
+        return b + "." + hmac.new(k, b.encode(), hashlib.sha256).hexdigest()
+    now = int(time.time())
+    swapped = forge(k=b"0" * 64)
+    tries = {"a good ticket": good, "used again": good, "someone else's signature": swapped, "changed contents": swapped.split(".")[0] + "." + spare.split(".")[1],
+             "expired": forge(made=now - 70, until=now - 10), "from before a restart": forge(made=now - 3600), "no ticket": "", "rubbish": "abc.def"}
+    r = phone("stranger", *[f"join:{port},{v}" for v in tries.values()])
+    for (name, _), o in zip(tries.items(), r):
+        want = "waiting" if name == "a good ticket" else "sign-in failed"
+        check(f"ticket: {name} -> {'let in' if want == 'waiting' else 'refused'}", o["out"].startswith(want), o["out"])
+    tw = phone("m1", f"twice:{port}")[0]["out"]
+    check("one account can't queue against itself", tw == "waiting|this account joined from somewhere else", tw)
+
+
+def both():
+    ps = [subprocess.Popen([sys.executable, __file__, p], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8")
+          for p in ("accounts", "matches")]
+    with ThreadPoolExecutor(2) as ex:
+        outs = list(ex.map(lambda p: p.communicate()[0], ps))
+    print("\n".join(outs))
+    ok = all(p.returncode == 0 for p in ps)
+    print("BOTH:", "PASS" if ok else "FAIL")
+    sys.exit(0 if ok else 1)
+
+
 def main():
     B.reset()
     shutil.rmtree(PHONES, ignore_errors=True)
     B.start()
     try:
-        acct, codes = phones_test()
-        stranger_test()
-        B.stop()
-        B.start()
-        check("accounts survive a server restart", phone("c", "sync")[0]["user"] == acct)
-        log = "".join((B.DATA / f).read_text(encoding="utf-8", errors="replace") for f in ("nakama.log", "nakama.out", "pg.log"))
+        codes = []
+        if PART == "accounts":
+            acct, codes = phones_test()
+            stranger_test()
+            B.stop()
+            B.start()
+            check("accounts survive a server restart", phone("c", "sync")[0]["user"] == acct)
+        else:
+            matches_test()
+            tickets_test()
+        log = "".join(f.read_text(encoding="utf-8", errors="replace") for f in B.DATA.iterdir() if f.suffix in (".log", ".out"))
         secret = [s for s in set(ids) | set(codes) | {c.replace("-", "") for c in codes} if s in log]
         check("logs hold no IDs or recovery codes", len(ids) > 10 and not secret, len(secret))
         addr = [l for l in log.splitlines() if re.search(r"client_?ip|remote_?addr", l, re.I)]
         check("logs hold no player addresses", not addr, addr[:2])
+        if PART == "matches":
+            check("nor does the match server's, or any names", "127.0.0.1" not in match_log() and "Bob" not in match_log())
+            errs = [l for l in match_log().splitlines() if "ERROR" in l]
+            check("the match server had no errors", not errs, errs[:3])
     finally:
         B.stop()
-    print("RESULT:", "FAIL" if fails else "PASS")
+    print("RESULT", PART + ":", "FAIL" if fails else "PASS")
     sys.exit(1 if fails else 0)
 
 
-main()
+main() if PART else both()

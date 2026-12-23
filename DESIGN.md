@@ -627,7 +627,7 @@ There is no vibration in replays or bot-vs-bot. In Local 2P both riders count as
 
 ## Accounts
 
-Design approved by the user 2026-12-23, built in stages. **Stage A (accounts on a server on the PC) is built. No released build uses it:** accounts only switch on with the dev flags `--account=URL --accountkey=KEY`, and nothing about the live match server changed.
+Design approved by the user 2026-12-23, built in stages. **Stages A (automatic accounts) and B (tickets and recorded results) are built, on the PC only. No released build uses them:** the game needs the dev flags `--account=URL --accountkey=KEY`, and the match server needs `--accounts=FILE`. Without them both work as before, and old and new builds still play together (tested both ways, 2026-12-23).
 
 **Principles** (the game is for about age 7+, so nothing personal is collected):
 - **Automatic.** The game makes a random 256-bit ID on first launch, keeps it in `user://account.cfg` and signs in with it. It isn't based on the phone. No email, Google link or password.
@@ -639,10 +639,11 @@ Design approved by the user 2026-12-23, built in stages. **Stage A (accounts on 
 
 | File | Job |
 |---|---|
-| `backend/fwso.js` | The rules, run inside Nakama 3.43.1. Four calls: `setup_get`, `setup_save`, `recovery_create`, `recovery_redeem`. |
-| `client/account_client.gd` | `AccountClient`: sign-in, syncing the setup, recovery. Plain HTTP requests, no Nakama addon. |
-| `tools/backend.py` | Installs, starts and stops Nakama and PostgreSQL 17 on the PC. Makes random keys in `build/backend` (not in git). Both listen on 127.0.0.1 only. |
-| `tools/backend_test.py` | End-to-end test against a throwaway copy (about 30 s). |
+| `backend/fwso.js` | The rules, run inside Nakama 3.43.1. Phones can call `setup_get`, `setup_save`, `recovery_create`, `recovery_redeem`, `match_ticket` and `stats_get`; the match server `match_result` and `cleanup`. |
+| `net/account_gate.gd` | `AccountGate`: the match server's side. Checks tickets, reports results. |
+| `client/account_client.gd` | `AccountClient`: sign-in, syncing the setup, recovery, tickets, stats. Plain HTTP requests, no Nakama addon. |
+| `tools/backend.py` | Installs, starts and stops Nakama, PostgreSQL 17 and a match server on the PC. Makes random keys in `build/backend` (not in git). Nakama and PostgreSQL listen on 127.0.0.1 only. |
+| `tools/backend_test.py` | End-to-end test against throwaway copies (about a minute). |
 
 **Decisions:**
 - **Everything else in Nakama is refused.** It offers email sign-up, chat, display names, groups and open storage to any phone by default. `fwso.js` blocks each one; open one only when a feature needs it. A typed username sent along with a sign-in is dropped. After upgrading Nakama, run the test: it tries every route.
@@ -653,9 +654,28 @@ Design approved by the user 2026-12-23, built in stages. **Stage A (accounts on 
 - **No Docker.** Nakama and PostgreSQL run directly on Windows; the PC has virtualization turned off.
 - **Load** (PC, 32 connections, 20 s): about 5,300 calls/s, 99% under 14 ms, no failures. This says nothing about the small live server.
 
-**Still open:** which database the live server uses. Nakama officially supports CockroachDB and calls PostgreSQL unofficial. Decide before real accounts exist.
+**Joining a match (stage B):**
+1. The game saves any changed setup, then asks the account server for a **ticket**: account, look, arena, weapon and ability as saved there, signed (HMAC-SHA256). It works once and for 60 s.
+2. HELLO carries only the ticket. The match server checks the signature and uses nothing else the phone says.
+3. An account can't play itself for free wins: a second connection takes over from a waiting one and is refused during a match.
+- Names are blank for now (the opponent shows as OPPONENT) until the name picker in stage C.
+- `NetProtocol.PROTOCOL` stays 3 so testers aren't cut off. Raise it when the live server starts requiring tickets.
 
-**Next stages:** B signed match tickets and results recorded by the match server; C name picker, stats, recovery and delete screens; D the real server; E privacy policy.
+**Recording a result (stage B):**
+- The match server writes each result to a folder (the outbox) first and deletes it once the account server has it. It retries with growing waits up to a minute. So a result survives either server going down; a match still being played when the match server itself stops is lost.
+- Each match has a random ID and counts once, however often it is sent. The match, both histories and both totals are written together or not at all.
+- Only the match server's private key can report. Phones can't, and can only read their own totals and last 20 matches.
+- Both players leaving = "abandoned": recorded with who left when, no win or loss. Ranked decides what that costs.
+- Kept: matches and histories 90 days, recordings (inputs only, replayable) 30 days, totals with the account. The match server asks for the cleanup once a day.
+- **Match server logs hold connection numbers and account IDs**, never internet addresses or names. This applies without accounts too, from the next server update.
+
+**Database: PostgreSQL** (user decision, 2026-12-23: try it, and switch to CockroachDB if it doesn't work). Nakama officially supports CockroachDB and calls PostgreSQL unofficial. The account rules use Nakama's storage, plus one cleanup query to re-check if we switch.
+
+**Not done yet:** removing accounts unused for 24 months, and removing a deleted account's ID from opponents' histories (stage C).
+
+**Unexplained (2026-12-23):** in one headless test run, the player who had been waiting went silent the moment the match started and hung. The server handled it as a player leaving. It didn't happen again in 112 more starts (with and without accounts). If a tester reports a freeze at the start of an online match, begin here.
+
+**Next stages:** C name picker, stats, recovery and delete screens; D the real server; E privacy policy.
 
 ## Online (Phase 2)
 
@@ -737,10 +757,10 @@ godot --path . -- --autostart=bot|local2p|botbot [--overlay] [--short]
 
 Other dev flags:
 
-- `-- --account=URL --accountkey=KEY` turns accounts on (`python tools/backend.py play` passes both). With `--kit`, `--p1` or `--arena` the setup isn't synced.
+- `-- --account=URL --accountkey=KEY` turns accounts on, and `--matchserver=HOST[:PORT]` makes Play Online use that server for this run (`python tools/backend.py play` passes all three). With `--kit`, `--p1` or `--arena` the setup isn't synced.
 - `-- --cosmetics` opens the cosmetics screen directly.
 - `-- --autotest` runs the determinism suite and quits.
-- `-- --server [--port=7777] [--short] [--no-beacon]` runs the match server (use with `--headless`).
+- `-- --server [--port=7777] [--short] [--no-beacon] [--accounts=FILE]` runs the match server (use with `--headless`).
 - `-- --nointro` skips the "VS" intro.
 - `-- --profile` opens the Profile screen. `--name=X` (with `--online`) plays under name X for that run only.
 - `-- --online=auto|HOST[:PORT] [--bot] [--netsim=lat,jit,loss] [--delay=N] [--overlay]` joins a server straight away. With `--bot` a bot plays your side, and the client prints a `NETRESULT` line and quits when the match is settled.

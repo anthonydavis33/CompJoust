@@ -107,6 +107,25 @@ func _push(setup: Dictionary) -> bool:
 	return r["ok"]
 
 
+## A ticket to show the match server (net/account_gate.gd): works once, for a minute. Saves
+## a changed look or weapon first, because the ticket carries what the server has. "" = offline.
+func match_ticket() -> String:
+	while _working:
+		await get_tree().process_frame
+	if not await sync():
+		return ""
+	var r := await _rpc("match_ticket", {})
+	return str(r["data"].get("ticket", "")) if r["ok"] else ""
+
+
+## {totals, recent} as recorded by the server, or {} when offline.
+func stats() -> Dictionary:
+	if _token == "" and not await _sign_in():
+		return {}
+	var r := await _rpc("stats_get", {})
+	return r["data"] if r["ok"] else {}
+
+
 ## A new recovery code ("K7QM-4TXR-9HWP-3DNC"), or "" on failure. The previous code stops working.
 func create_recovery_code() -> String:
 	if _token == "" and not await _sign_in():

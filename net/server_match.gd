@@ -13,6 +13,7 @@ extends RefCounted
 var tunables: SimTunables
 var match_seed := 0
 var match_id := 0
+var accounts: Array = ["", ""]  ## account ids, when the server uses accounts
 var state: MatchState
 var logs: Array[PackedByteArray] = [PackedByteArray(), PackedByteArray()]
 var reported_tick := [0, 0]  ## each client's latest sim tick (for time sync)

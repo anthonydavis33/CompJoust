@@ -92,7 +92,7 @@ What the script does, step by step, is readable in [tools/server/setup_vps.sh](t
 
 ### Account server (development only)
 
-Automatic accounts run on Nakama and PostgreSQL. Released builds don't use them yet. Both programs stay in `build/backend` and are reachable only from this PC.
+Automatic accounts and saved match results run on Nakama and PostgreSQL. Released builds don't use them yet. Both programs stay in `build/backend` and are reachable only from this PC.
 
 Download them once (about 390 MB):
 
@@ -104,6 +104,12 @@ Start them and play signed in:
 
 ```powershell
 python tools/backend.py play
+```
+
+Play yourself in two windows, as two different players (tap Play Online in both):
+
+```powershell
+python tools/backend.py play two
 ```
 
 Stop them:

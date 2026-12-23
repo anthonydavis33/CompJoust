@@ -14,7 +14,14 @@ var TRIES = 5;              // wrong codes per account before a wait
 var TRIES_ADDRESS = 20;     // and per internet address (kept in memory only, never stored)
 var WAIT_SEC = 900;
 
-var INVALID = 3, NOT_FOUND = 5, DENIED = 7, TOO_MANY = 8;
+var MATCH = "match";          // one per match, no owner, key = match id: what happened
+var RECORDING = "recording";  // no owner, key = match id: the inputs, to replay it
+var HISTORY = "history";      // one per player per match, newest first: their side of it
+var TOTALS = "totals";        // one per player: wins, losses, draws, per weapon
+var KEEP_DAYS = { match: 90, history: 90, recording: 30 };
+var TICKET_SEC = 60;
+
+var INVALID = 3, NOT_FOUND = 5, DENIED = 7, TOO_MANY = 8, UNAVAILABLE = 14;
 
 function fail(message, code) {
     throw { message: message, code: code };
@@ -39,9 +46,9 @@ function beforeDevice(ctx, logger, nk, req) {
     return req;
 }
 
-function parse(payload) {
+function parse(payload, max) {
     var d = null;
-    if (typeof payload === "string" && payload.length <= 4096) {
+    if (typeof payload === "string" && payload.length <= (max || 4096)) {
         try { d = JSON.parse(payload); } catch (e) { d = null; }
     }
     if (d === null || typeof d !== "object" || Array.isArray(d)) {
@@ -156,6 +163,132 @@ function rpcRecoveryRedeem(ctx, logger, nk, payload) {
     return "{}";
 }
 
+// ---------------------------------------------------------------- matches
+
+function hex(buffer) {
+    var b = new Uint8Array(buffer), out = "";
+    for (var i = 0; i < b.length; i++) {
+        out += (b[i] < 16 ? "0" : "") + b[i].toString(16);
+    }
+    return out;
+}
+
+// Proof for the match server of who this player is and what they play with. It says only what this
+// server has saved, so a phone can't claim another account or gear. Works once, for a minute.
+function rpcMatchTicket(ctx, logger, nk, payload) {
+    var user = needUser(ctx);
+    var setup = readOne(nk, SETUP, "main", user);
+    if (setup === null) {
+        fail("no setup saved yet", NOT_FOUND);
+    }
+    var now = Math.floor(Date.now() / 1000);
+    var body = nk.base64UrlEncode(JSON.stringify({
+        account: user, name: "", look: setup.look, arena: setup.arena, weapon: setup.weapon, ability: setup.ability,
+        made: now, until: now + TICKET_SEC, id: hex(nk.secureRandomBytes(16))
+    }), false);
+    return JSON.stringify({ ticket: body + "." + hex(nk.hmacSha256Hash(body, ctx.env.ticket_key)) });
+}
+
+// Calls below come from the match server, which signs in with a private key instead of an account.
+function needServer(ctx) {
+    if (ctx.userId) {
+        fail("not available", DENIED);
+    }
+}
+
+function count(v, max) {
+    if (typeof v !== "number" || v % 1 !== 0 || v < 0 || v > max) {
+        fail("bad result", INVALID);
+    }
+    return v;
+}
+
+function emptyScore() {
+    return { wins: 0, losses: 0, draws: 0, abandoned: 0 };
+}
+
+// {id, players: [account, account], weapons, abilities, outcome: p1|p2|draw|abandoned, ticks,
+//  left: [tick or -1, ...], ended, sim, hash, desyncs, recording?}
+// Everything about one match is written together or not at all, and only the first time.
+function rpcMatchResult(ctx, logger, nk, payload) {
+    needServer(ctx);
+    var d = parse(payload, 65536);
+    var uuid = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+    var arrays = Array.isArray(d.players) && Array.isArray(d.weapons) && Array.isArray(d.abilities) && Array.isArray(d.left);
+    if (!arrays || !/^[0-9a-f]{32}$/.test(d.id) || !uuid.test(d.players[0]) || !uuid.test(d.players[1]) || d.players[0] === d.players[1]
+        || ["p1", "p2", "draw", "abandoned"].indexOf(d.outcome) < 0) {
+        fail("bad result", INVALID);
+    }
+    var ended = count(d.ended, 9999999999);
+    var match = {
+        players: [d.players[0], d.players[1]], weapons: [count(d.weapons[0], 15), count(d.weapons[1], 15)],
+        abilities: [count(d.abilities[0], 15), count(d.abilities[1], 15)], outcome: d.outcome, ticks: count(d.ticks, 1000000),
+        left: [count(d.left[0] + 1, 1000001) - 1, count(d.left[1] + 1, 1000001) - 1], ended: ended,
+        sim: count(d.sim, 1000000), hash: count(d.hash, 4294967295), desyncs: count(d.desyncs, 1000000)
+    };
+    for (var attempt = 0; attempt < 5; attempt++) {
+        if (readOne(nk, MATCH, d.id, NOBODY) !== null) {
+            return JSON.stringify({ repeated: true });
+        }
+        var writes = [priv(MATCH, d.id, NOBODY, match)];
+        writes[0].version = "*";  // only if it doesn't exist yet
+        if (d.recording !== null && typeof d.recording === "object") {
+            writes.push(priv(RECORDING, d.id, NOBODY, d.recording));
+        }
+        var known = nk.usersGetId(match.players).map(function (u) { return u.userId; });
+        for (var p = 0; p < 2; p++) {
+            if (known.indexOf(match.players[p]) < 0) {
+                continue;  // that account was deleted while the match was on
+            }
+            var score = match.outcome === "draw" ? "draws" : match.outcome === "abandoned" ? "abandoned" : match.outcome === "p" + (p + 1) ? "wins" : "losses";
+            // Counting down makes the newest match sort first.
+            writes.push(priv(HISTORY, ("0000000000" + (9999999999 - ended)).slice(-10) + "-" + d.id, match.players[p], {
+                match: d.id, opponent: match.players[1 - p], result: score, weapon: match.weapons[p], opponent_weapon: match.weapons[1 - p],
+                ticks: match.ticks, left: match.left[p] >= 0, ended: ended
+            }));
+            var now = nk.storageRead([{ collection: TOTALS, key: "main", userId: match.players[p] }]);
+            var totals = now.length > 0 ? now[0].value : { all: emptyScore(), weapons: {}, left: 0 };
+            var w = String(match.weapons[p]);
+            totals.weapons[w] = totals.weapons[w] || emptyScore();
+            totals.all[score]++;
+            totals.weapons[w][score]++;
+            totals.left += match.left[p] >= 0 ? 1 : 0;
+            var t = priv(TOTALS, "main", match.players[p], totals);
+            t.version = now.length > 0 ? now[0].version : "*";  // refused if another match changed it meanwhile
+            writes.push(t);
+        }
+        try {
+            nk.storageWrite(writes);
+            return JSON.stringify({ repeated: false });
+        } catch (e) {
+            if (attempt === 4) {
+                logger.warn("match %s not saved: %s", d.id, String(e.message || e));
+            }
+        }
+    }
+    fail("busy, send it again", UNAVAILABLE);
+}
+
+// Once a day: drop what we said we wouldn't keep.
+function rpcCleanup(ctx, logger, nk, payload) {
+    needServer(ctx);
+    var out = {};
+    Object.keys(KEEP_DAYS).forEach(function (c) {
+        out[c] = nk.sqlExec("DELETE FROM storage WHERE collection = $1 AND create_time < now() - ($2 || ' days')::interval",
+            [c, String(KEEP_DAYS[c])]).rowsAffected;
+    });
+    return JSON.stringify(out);
+}
+
+function rpcStatsGet(ctx, logger, nk, payload) {
+    var user = needUser(ctx);
+    var list = nk.storageList(user, HISTORY, 20);
+    return JSON.stringify({
+        totals: readOne(nk, TOTALS, "main", user) || { all: emptyScore(), weapons: {}, left: 0 },
+        recent: (list.objects || []).map(function (o) { return o.value; })
+    });
+}
+
 // (Nakama finds functions by reading this block, so each line must name its function directly.)
 function InitModule(ctx, logger, nk, initializer) {
     initializer.registerBeforeAuthenticateDevice(beforeDevice);
@@ -163,6 +296,11 @@ function InitModule(ctx, logger, nk, initializer) {
     initializer.registerRpc("setup_save", rpcSetupSave);
     initializer.registerRpc("recovery_create", rpcRecoveryCreate);
     initializer.registerRpc("recovery_redeem", rpcRecoveryRedeem);
+    initializer.registerRpc("match_ticket", rpcMatchTicket);
+    initializer.registerRpc("stats_get", rpcStatsGet);
+    // For the match server only:
+    initializer.registerRpc("match_result", rpcMatchResult);
+    initializer.registerRpc("cleanup", rpcCleanup);
 
     // Everything Nakama offers that the game doesn't use. Open one only when a feature needs it.
     initializer.registerBeforeGetAccount(refuse);

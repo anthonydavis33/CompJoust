@@ -1,13 +1,14 @@
-"""Run the account server (Nakama + PostgreSQL) on this PC, for development only.
+"""Run the account server (Nakama + PostgreSQL) and a match server on this PC, for development only.
 
   python tools/backend.py install    download both programs into build/backend (about 390 MB)
-  python tools/backend.py start      start both (the first start creates the database and random keys)
+  python tools/backend.py start      start all three (the first start creates the database and random keys)
   python tools/backend.py stop
   python tools/backend.py status
-  python tools/backend.py play       start both, then the game signed in to them
+  python tools/backend.py play       start them, then the game signed in to them
+  python tools/backend.py play two   the same with a second window: another player with its own save folder
   python tools/backend.py reset      delete the local accounts (asks first)
 
-Add --test for a second, throwaway copy on other ports (tools/backend_test.py uses it).
+Add --test (or --test2) for a throwaway copy on other ports (tools/backend_test.py uses it).
 Programs live in build/backend (not in git); see README "Account server". Both listen on
 127.0.0.1 only, so nothing outside this PC can reach them.
 """
@@ -18,10 +19,10 @@ ROOT = Path(__file__).resolve().parent.parent
 HOME = ROOT / "build" / "backend"
 PG = HOME / "pg" / "pgsql" / "bin"
 NAKAMA = HOME / "nakama" / "nakama.exe"
-TEST = "--test" in sys.argv
-DATA = HOME / ("data_test" if TEST else "data")
-OFFSET = 100 if TEST else 0
-PG_PORT, API_PORT, CONSOLE_PORT = 55432 + OFFSET, 7350 + OFFSET, 7360 + OFFSET
+TEST = next((a for a in ("--test", "--test2") if a in sys.argv), "")
+DATA = HOME / {"": "data", "--test": "data_test", "--test2": "data_test2"}[TEST]
+OFFSET = {"": 0, "--test": 100, "--test2": 200}[TEST]
+PG_PORT, API_PORT, CONSOLE_PORT, MATCH_PORT = 55432 + OFFSET, 7350 + OFFSET, 7360 + OFFSET, 7777 + OFFSET
 URL = f"http://127.0.0.1:{API_PORT}"
 GODOT = os.environ.get("GODOT", r"C:\Users\antho\Documents\Godot_v4.7.2-stable_win64.exe\Godot_v4.7.2-stable_win64_console.exe")
 QUIET = subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP
@@ -59,11 +60,13 @@ def install():
 def keys() -> dict:
     """Random keys, made once per database. Never Nakama's well-known defaults, never in git."""
     f = DATA / "keys.json"
-    if not f.exists():
+    names = ["db", "server_key", "http_key", "session", "refresh", "console", "console_signing", "mfa", "ticket"]
+    k = json.loads(f.read_text(encoding="utf-8")) if f.exists() else {}
+    if any(n not in k for n in names):
         DATA.mkdir(parents=True, exist_ok=True)
-        names = ["db", "server_key", "http_key", "session", "refresh", "console", "console_signing", "mfa"]
-        f.write_text(json.dumps({n: secrets.token_hex(16) for n in names}), encoding="utf-8")
-    return json.loads(f.read_text(encoding="utf-8"))
+        k = {n: k.get(n) or secrets.token_hex(32 if n == "ticket" else 16) for n in names}
+        f.write_text(json.dumps(k), encoding="utf-8")
+    return k
 
 
 def run(*cmd, **kw):
@@ -78,15 +81,26 @@ def pg_up() -> bool:
         [str(PG / "pg_ctl.exe"), "-D", str(DATA / "pg"), "status"], capture_output=True).returncode == 0
 
 
-def nakama_pid() -> int:
-    """The process id of the Nakama we started, or 0. Checks the program's path, in case the id was reused."""
-    f = DATA / "nakama.pid"
+def our_pid(name: str, program: Path) -> int:
+    """The process id of the server we started, or 0. Checks the program's path, in case the id was reused."""
+    f = DATA / f"{name}.pid"
     if not f.exists():
         return 0
     pid = int(f.read_text())
     out = subprocess.run(["powershell", "-NoProfile", "-Command", f"(Get-Process -Id {pid} -ErrorAction SilentlyContinue).Path"],
                          capture_output=True, text=True).stdout.strip()
-    return pid if out and Path(out) == NAKAMA else 0
+    return pid if out and Path(out) == program else 0
+
+
+def nakama_pid() -> int:
+    return our_pid("nakama", NAKAMA)
+
+
+def kill(name: str, program: Path):
+    pid = our_pid(name, program)
+    if pid:
+        subprocess.run(["taskkill", "/F", "/T", "/PID", str(pid)], capture_output=True)
+    (DATA / f"{name}.pid").unlink(missing_ok=True)
 
 
 def healthy() -> bool:
@@ -120,8 +134,9 @@ def start():
             "name": "fwso", "data_dir": str(DATA), "shutdown_grace_sec": 0,
             "logger": {"level": "info", "file": str(DATA / "nakama.log"), "stdout": False},
             "database": {"address": [f"postgres:{k['db']}@127.0.0.1:{PG_PORT}/nakama"]},
-            "runtime": {"path": str(ROOT / "backend"), "js_entrypoint": "fwso.js", "http_key": k["http_key"]},
-            "socket": {"address": "127.0.0.1", "port": API_PORT, "server_key": k["server_key"], "max_request_size_bytes": 16384},
+            "runtime": {"path": str(ROOT / "backend"), "js_entrypoint": "fwso.js", "http_key": k["http_key"],
+                        "env": [f"ticket_key={k['ticket']}"]},
+            "socket": {"address": "127.0.0.1", "port": API_PORT, "server_key": k["server_key"], "max_request_size_bytes": 65536},
             "session": {"encryption_key": k["session"], "refresh_encryption_key": k["refresh"], "token_expiry_sec": 3600},
             "console": {"address": "127.0.0.1", "port": CONSOLE_PORT, "username": "admin", "password": k["console"],
                         "signing_key": k["console_signing"], "mfa": {"storage_encryption_key": k["mfa"]}},
@@ -141,11 +156,23 @@ def start():
     print(f"account server running: {URL}   admin page: http://127.0.0.1:{CONSOLE_PORT} (user admin, password in {DATA / 'keys.json'})")
 
 
+def start_match(*extra):
+    """The match server, checking tickets and reporting results to the account server."""
+    if our_pid("match", Path(GODOT)):
+        return
+    k = keys()
+    conf = DATA / "match_server.json"  # a file, because other programs can read a command line
+    conf.write_text(json.dumps({"url": URL, "http_key": k["http_key"], "ticket_key": k["ticket"],
+                                "outbox": (DATA / "outbox").as_posix()}), encoding="utf-8")
+    out = open(DATA / "match.log", "a", encoding="utf-8")
+    p = subprocess.Popen([GODOT, "--headless", "--path", str(ROOT), "--", "--server", f"--port={MATCH_PORT}", "--no-beacon",
+                          f"--accounts={conf.as_posix()}", *extra], stdin=subprocess.DEVNULL, stdout=out, stderr=out, creationflags=QUIET)
+    (DATA / "match.pid").write_text(str(p.pid))
+
+
 def stop():
-    pid = nakama_pid()
-    if pid:
-        subprocess.run(["taskkill", "/F", "/PID", str(pid)], capture_output=True)
-    (DATA / "nakama.pid").unlink(missing_ok=True)
+    kill("match", Path(GODOT))
+    kill("nakama", NAKAMA)
     if pg_up():
         run(PG / "pg_ctl.exe", "-D", DATA / "pg", "-m", "fast", "-w", "stop")
     print("stopped")
@@ -160,7 +187,7 @@ def reset():
 
 
 def game_flags() -> list:
-    return [f"--account={URL}", f"--accountkey={keys()['server_key']}"]
+    return [f"--account={URL}", f"--accountkey={keys()['server_key']}", f"--matchserver=127.0.0.1:{MATCH_PORT}"]
 
 
 if __name__ == "__main__":
@@ -169,14 +196,22 @@ if __name__ == "__main__":
         install()
     elif cmd == "start":
         start()
+        start_match()
     elif cmd == "stop":
         stop()
     elif cmd == "status":
-        print("database", "up" if pg_up() else "down", "| account server", "up" if healthy() else "down")
+        print("database", "up" if pg_up() else "down", "| account server", "up" if healthy() else "down",
+              "| match server", "up" if our_pid("match", Path(GODOT)) else "down")
     elif cmd == "reset":
         reset()
     elif cmd == "play":
         start()
-        subprocess.run([GODOT, "--path", str(ROOT), "--"] + game_flags())
+        start_match()
+        game = [GODOT, "--path", str(ROOT), "--"] + game_flags()
+        if "two" in sys.argv:
+            second = HOME / "player2"
+            second.mkdir(exist_ok=True)
+            subprocess.Popen(game, env=dict(os.environ, APPDATA=str(second)))
+        subprocess.run(game)
     else:
         print(__doc__)

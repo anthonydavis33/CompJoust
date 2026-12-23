@@ -37,7 +37,7 @@ const PUBLIC_SERVER := "69.55.49.216"  ## DigitalOcean NYC1 droplet (tools/serve
 const _BEACON_TAG := "CJSRV"
 
 # Control (reliable)
-const HELLO := 1  ## C->S {protocol, sim_version, name, loadout, arena, delay}
+const HELLO := 1  ## C->S {protocol, sim_version, name, loadout, arena, kit}, or with an account {protocol, sim_version, ticket}
 const WAITING := 2  ## S->C {} - queued, waiting for an opponent
 const START := 3  ## S->C {player, seed, tunables, opponent_loadout, opponent_name, arena, match_id}
 const HASH := 6  ## C->S {tick, hash} - confirmed-state checkpoint

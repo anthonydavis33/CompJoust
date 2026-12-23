@@ -13,6 +13,7 @@ var net: NetClient  ## one connection for the app, kept across screens
 var finder: ServerFinder  ## LAN beacon / built-in server lookup for Play Online
 ## server "" = find one automatically; otherwise "host" or "host:port" typed in Settings.
 var account: AccountClient  ## automatic account; only exists when an account server is set
+var _join_no := 0  ## counts attempts to join, so a cancelled one stops
 var _net_rematches := 0  ## dev: --rematches=N
 var _net_matches := 0
 var net_cfg := {"server": "", "delay": 2, "latency": 0, "jitter": 0, "loss": 0}
@@ -135,6 +136,7 @@ func _load_tunables() -> SimTunables:
 
 
 func _clear() -> void:
+	_join_no += 1
 	if _screen != null:
 		_screen.queue_free()
 		_screen = null
@@ -401,8 +403,12 @@ func show_online(status := "", auto_search := true) -> void:
 	var search := func() -> void:
 		net.leave()
 		again.disabled = true
-		if net_cfg["server"] != "":
-			var hp := _split_host(net_cfg["server"])
+		var fixed := str(net_cfg["server"])
+		for a in OS.get_cmdline_user_args():
+			if a.begins_with("--matchserver="):  # dev: this run only
+				fixed = a.substr("--matchserver=".length())
+		if fixed != "":
+			var hp := _split_host(fixed)
 			_join(hp[0], hp[1])
 		else:
 			status_lbl.text = "Looking for a server ..."
@@ -463,6 +469,18 @@ static func _split_host(text: String) -> Array:
 func _join(host: String, port: int) -> void:
 	net.set_conditions(int(net_cfg["latency"]), int(net_cfg["jitter"]), float(net_cfg["loss"]))
 	Cosmetics.ensure_loaded()
+	if account != null:
+		net.status_changed.emit("Signing in ...")
+		_join_no += 1
+		var n := _join_no
+		var ticket := await account.match_ticket()
+		if n != _join_no:
+			return  # cancelled, or started again, while we were asking
+		if ticket == "":
+			net.connection_lost.emit("can't reach the account server")
+			return
+		net.join(host, port, {"protocol": NetProtocol.PROTOCOL, "sim_version": SimConst.SIM_VERSION, "ticket": ticket})
+		return
 	net.join(host, port, {
 		"protocol": NetProtocol.PROTOCOL, "sim_version": SimConst.SIM_VERSION,
 		"name": Profile.player_name, "loadout": Cosmetics.resolved_loadout(0),

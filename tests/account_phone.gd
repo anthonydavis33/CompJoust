@@ -7,6 +7,48 @@ func _initialize() -> void:
 	_run.call_deferred()
 
 
+func _hello(ticket: String) -> Dictionary:
+	var h := {"protocol": NetProtocol.PROTOCOL, "sim_version": SimConst.SIM_VERSION}
+	if ticket == "":
+		h["name"] = "Bob"
+	else:
+		h["ticket"] = ticket
+	return h
+
+
+## Try to join; "waiting" (let in), or the reason we weren't.
+func _join(v: String) -> String:
+	var n := NetClient.new()
+	root.add_child(n)
+	var res := [""]
+	n.waiting.connect(func() -> void: res[0] = "waiting")
+	n.connection_lost.connect(func(why: String) -> void: res[0] = why)
+	n.join("127.0.0.1", int(v.get_slice(",", 0)), _hello(v.get_slice(",", 1)))
+	for i in 80:
+		await create_timer(0.05).timeout
+		if res[0] != "":
+			break
+	n.leave()
+	n.queue_free()
+	return res[0]
+
+
+## Play a recording the account server kept (a JSON file): "result tick hash".
+func _replay(path: String) -> String:
+	var d: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(path))
+	var t := SimTunables.new()
+	var td := {}
+	for k in d["tunables"]:
+		td[k] = int(d["tunables"][k])
+	t.apply_dict(td)
+	var logs: Array = d["inputs"].map(func(s: String) -> PackedByteArray:
+		return Marshalls.base64_to_raw(s).decompress_dynamic(-1, FileAccess.COMPRESSION_DEFLATE))
+	var st := SimStep.new_match(t, int(d["seed"]))
+	for i in logs[0].size():
+		SimStep.step(st, t, logs[0][i], logs[1][i])
+	return "%d %d %d" % [st.result, st.tick, st.checksum()]
+
+
 func _run() -> void:
 	var c := AccountClient.config()
 	var a := AccountClient.new()
@@ -30,6 +72,21 @@ func _run() -> void:
 			"busy": a.can_apply = func() -> bool: return v != "1"
 			"code": out = await a.create_recovery_code()
 			"recover": out = await a.recover(v)
+			"ticket": out = await a.match_ticket()
+			"stats": out = JSON.stringify(await a.stats())
+			"join": out = await _join(v)  # PORT,TICKET ("" = the old way, a typed name)
+			"twice":  # PORT: the same account from two connections
+				var n1 := NetClient.new()
+				root.add_child(n1)
+				var first := [""]
+				n1.connection_lost.connect(func(why: String) -> void: first[0] = why)
+				n1.join("127.0.0.1", int(v), _hello(await a.match_ticket()))
+				await create_timer(1.0).timeout
+				out = "%s|" % await _join("%s,%s" % [v, await a.match_ticket()])
+				await create_timer(0.3).timeout
+				out += first[0]
+				n1.leave()
+			"replay": out = _replay(v)
 		print("PHONE ", JSON.stringify({"step": step, "out": out, "user": a.user_id, "state": a.state,
 			"setup": AccountClient.local_setup(), "id": a._device_id}))
 	quit()
