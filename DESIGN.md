@@ -610,7 +610,7 @@ There is no vibration in replays or bot-vs-bot. In Local 2P both riders count as
 
 - **Name.** `Profile` (`client/profile.gd`) keeps the player's display name in `user://profile.cfg`. The first launch opens the Profile screen and won't leave it without a name.
 - **Rules.** At most 14 characters: letters (any language with upper/lower case), digits, space, `-`, `_`, `.`; repeated spaces collapse. The server runs the same `Profile.sanitize` on names it relays. **No profanity filter yet:** needed before anything public (the brief asks for reporting and filtering with guilds).
-- **Where it shows.** The VS intro cards (name in capitals, "P1  YOU", "Knight on a Winged Warhorse") and the win banner ("ANTHONY WINS!"). Online, HELLO carries the name and START gives each client `opponent_name`; a missing name shows as OPPONENT. Vs bot: BOT; local 2P: your name and PLAYER 2.
+- **Where it shows.** The VS intro cards (name in capitals, "P1  YOU", and under it a strip with the equipped weapon's art and skin name, e.g. "Void Axe"; it showed "Knight on a Winged Warhorse" until 2026-12-22, when the user asked for the weapon instead. Rank, title and a chosen card background go here later) and the win banner ("ANTHONY WINS!"). Online, HELLO carries the name and START gives each client `opponent_name`; a missing name shows as OPPONENT. Vs bot: BOT; local 2P: your name and PLAYER 2.
 - **Cosmetics.** The Profile screen shows your rider (loadout P1: what opponents see online), the arena and the name. "Player 2 / bot look" opens the full two-player cosmetics screen for local play.
 - Later this becomes the backend account (Nakama), with the name and loadout stored server-side.
 

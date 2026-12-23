@@ -510,16 +510,18 @@ func player_name(p: int) -> String:
 	return "PLAYER %d" % (p + 1)
 
 
-## Name-card text for the intro: [name, "P1 · YOU", mount + rider].
+## Name cards for the intro: [name, "P1  YOU", weapon name, weapon art]. The weapon is the
+## equipped skin of the kit's weapon ("Void Axe"): what you are about to fight.
 func intro_labels() -> Array:
 	var out: Array = []
 	for p in 2:
 		var tag := "P%d" % (p + 1)
 		if (mode == "online" and p == local_player()) or (mode in ["bot", "local2p"] and p == 0):
 			tag += "  YOU"
-		var mount: String = Cosmetics.item(p, "mount").get("name", "")
-		var rider: String = Cosmetics.item(p, "rider").get("name", "")
-		out.append([player_name(p).to_upper(), tag, ("%s on a %s" % [rider, mount]) if mount != "" and rider != "" else ""])
+		var slot: String = ["lance", "axe", "sword"][state.riders[p].weapon]
+		var skin := Cosmetics.item(p, slot)
+		out.append([player_name(p).to_upper(), tag, skin.get("name", Kit.WEAPONS[state.riders[p].weapon][0]),
+			Cosmetics.tex(skin, slot + ".png")])
 	return out
 
 

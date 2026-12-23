@@ -138,7 +138,7 @@ static func bob(t: float, p: int) -> float:
 
 # ---------------------------------------------------------------- screen space (drawn by Hud)
 
-## Letterbox, name cards, VS and READY. `labels[p]` = [title, subtitle, detail].
+## Letterbox, name cards, VS and READY. `labels[p]` = [name, tag, weapon name, weapon art].
 static func draw_screen(ci: CanvasItem, font: Font, t: float, labels: Array) -> void:
 	# Letterbox bars.
 	var lb := LETTERBOX * (_ease(t / 10.0) - _ease((t - VS_AT) / 20.0))
@@ -198,8 +198,34 @@ static func _draw_card(ci: CanvasItem, font: Font, t: float, p: int, label: Arra
 	var tw := w - pad * 2.0
 	ci.draw_string_outline(font, Vector2(tx, y + 26), label[0], align, tw, 24, 5, Color(0, 0, 0, 0.8))
 	ci.draw_string(font, Vector2(tx, y + 26), label[0], align, tw, 24, Color(1, 1, 1))
-	ci.draw_string(font, Vector2(tx, y + 42), "%s   %s" % [label[1], label[2]] if not right
-		else "%s   %s" % [label[2], label[1]], align, tw, 10, col.lightened(0.6))
+	ci.draw_string(font, Vector2(tx, y + 42), label[1], align, tw, 10, col.lightened(0.6))
+	_draw_weapon_strip(ci, font, t - enter - 10.0, k_out, right, y + h + 4.0, col, label[2], label[3])
+
+
+## Under the name card, a moment later: the weapon this rider brought, its art and name.
+static func _draw_weapon_strip(ci: CanvasItem, font: Font, t: float, k_out: float, right: bool,
+		y: float, col: Color, title: String, tex: Texture2D) -> void:
+	var k := _ease(t / 12.0) - k_out
+	if k <= 0.0:
+		return
+	var w := 210.0
+	var h := 36.0
+	var slant := 16.0
+	var x0 := lerpf(-w - 30.0, 0.0, k) if not right else lerpf(670.0, 640.0 - w, k)
+	var band := PackedVector2Array([Vector2(x0, y), Vector2(x0 + w + slant, y), Vector2(x0 + w, y + h), Vector2(x0, y + h)]) \
+		if not right else PackedVector2Array([Vector2(x0 - slant, y), Vector2(x0 + w, y), Vector2(x0 + w, y + h), Vector2(x0, y + h)])
+	ci.draw_colored_polygon(band, Color(0.05, 0.06, 0.12, 0.85))
+	ci.draw_polyline(PackedVector2Array([band[3], band[2]]), col, 2.0)
+	var art_w := 84.0  # the longest lance is about 80 px
+	var art_x := x0 + 10.0 if not right else x0 + w - 10.0 - art_w
+	if tex != null:
+		var sz := tex.get_size()
+		var at := Vector2(art_x + (art_w - sz.x) * 0.5, y + (h - sz.y) * 0.5).round()
+		ci.draw_texture_rect(tex, Rect2(at, Vector2(-sz.x if right else sz.x, sz.y)), false)  # points at the opponent
+	var tx := art_x + art_w + 8.0 if not right else x0 + 6.0
+	var tw := w - art_w - 22.0
+	ci.draw_string(font, Vector2(tx, y + 23), title, HORIZONTAL_ALIGNMENT_RIGHT if right else HORIZONTAL_ALIGNMENT_LEFT,
+		tw, 13, Color(1, 1, 1))
 
 
 static func _draw_vs(ci: CanvasItem, font: Font, t: float) -> void:
