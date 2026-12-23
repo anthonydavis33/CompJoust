@@ -13,7 +13,7 @@ extends RefCounted
 ##  7. timing benchmark (informational)
 
 const GOLDEN_DIR := "res://tests/golden"
-const SCENARIOS := ["botbot_a", "botbot_b", "random_c", "idle", "ceiling_dash", "arsenal_a", "arsenal_b"]
+const SCENARIOS := ["botbot_a", "botbot_b", "random_c", "idle", "ceiling_dash", "arsenal_a", "arsenal_b", "chakram_a", "chakram_b"]
 
 var report: PackedStringArray = []
 var failures := 0
@@ -74,6 +74,16 @@ static func generate(scenario: String) -> Replay:
 			t.kit_p1 = SimStep.kit(SimStep.WEAPON_LANCE, SimStep.ABILITY_BLINK)
 			t.kit_p2 = SimStep.kit(SimStep.WEAPON_SWORD, SimStep.ABILITY_SHRINK)
 			srcs = [BotInputSource.new(909, 2), TestInputSources.RandomSource.new(111, 25)]
+		"chakram_a":  # sim v13: chakram + blink vs axe + shield
+			match_seed = 88
+			t.kit_p1 = SimStep.kit(SimStep.WEAPON_CHAKRAM, SimStep.ABILITY_BLINK)
+			t.kit_p2 = SimStep.kit(SimStep.WEAPON_AXE, SimStep.ABILITY_SHIELD)
+			srcs = [BotInputSource.new(121, 2), BotInputSource.new(232, 2)]
+		"chakram_b":  # chakram vs chakram, one of them on random inputs
+			match_seed = 99
+			t.kit_p1 = SimStep.kit(SimStep.WEAPON_CHAKRAM, SimStep.ABILITY_SHRINK)
+			t.kit_p2 = SimStep.kit(SimStep.WEAPON_CHAKRAM, SimStep.ABILITY_BLINK)
+			srcs = [BotInputSource.new(343, 2), TestInputSources.RandomSource.new(454, 20)]
 		_:
 			push_error("unknown scenario " + scenario)
 			return null
@@ -426,6 +436,69 @@ func _check_arsenal() -> void:
 			got = -1
 		if got != c[4]:
 			bad.append("attack directions %s: got %d" % [str(c), got])
+	# v13 chakram. Thrown at a rider 80 px away with `prep` applied to them on every tick.
+	var throw_at := func(input: int, dx_px: int, dy_px: int, prep: Callable) -> MatchState:
+		var m := _duel(t, dx_px, dy_px)
+		m.riders[0].weapon = SimStep.WEAPON_CHAKRAM
+		m.item_next = 100000
+		var at := [m.riders[0].x, m.riders[0].y, m.riders[1].x, m.riders[1].y]
+		for i in 60:
+			for q in 2:  # both hang still, so only the chakram moves
+				m.riders[q].x = at[q * 2]
+				m.riders[q].y = at[q * 2 + 1]
+				m.riders[q].vx = 0
+				m.riders[q].vy = 0
+			prep.call(m)
+			SimStep.step(m, t, input if i == 0 else SimInput.NONE, SimInput.NONE)
+			if m.riders[0].disc == SimStep.DISC_HELD and i > 0:
+				break
+		return m
+	var none := func(_m: MatchState) -> void: pass
+	s = throw_at.call(SimInput.DASH_RIGHT, 80, 0, none)
+	if s.riders[1].lives != t.lives - 1 or s.riders[0].ev_catch < 0:
+		bad.append("chakram: level throw lives %d catch %d" % [s.riders[1].lives, s.riders[0].ev_catch])
+	s = throw_at.call(SimInput.DASH_RIGHT, 80, 50, none)
+	if s.riders[1].lives != t.lives:
+		bad.append("chakram: level throw hit a rider 50 px below")
+	s = throw_at.call(SimInput.DASH_RIGHT | SimInput.DASH_DOWN, 60, 60, none)
+	if s.riders[1].lives != t.lives - 1:
+		bad.append("chakram: down throw missed on the diagonal")
+	s = throw_at.call(SimInput.DASH_RIGHT, 150, 0, none)
+	if s.riders[1].lives != t.lives:
+		bad.append("chakram: hit beyond its range")
+	# [throw input, target dy, defender's dash_vy, is it hit?]
+	for c in [[SimInput.DASH_RIGHT, 0, 0, false], [SimInput.DASH_RIGHT, 0, 1, false],
+			[SimInput.DASH_RIGHT | SimInput.DASH_DOWN, 60, 0, true], [SimInput.DASH_RIGHT | SimInput.DASH_DOWN, 60, -1, false]]:
+		s = throw_at.call(c[0], 60, c[1], func(m: MatchState) -> void:
+			m.riders[1].facing = -1
+			m.riders[1].weapon = SimStep.WEAPON_SWORD  # its swing window, without a dash that moves it
+			m.riders[1].atk = 5
+			m.riders[1].dash_vy = c[2])
+		if (s.riders[1].lives < t.lives) != c[3]:
+			bad.append("chakram met by an attack %s: lives %d" % [str(c), s.riders[1].lives])
+	s = _duel(t, 80, 0)  # hit in the wind-up: the throw is lost
+	s.riders[0].weapon = SimStep.WEAPON_CHAKRAM
+	SimStep.step(s, t, SimInput.DASH_RIGHT, SimInput.NONE)
+	SimStep._strike(s, t, s.riders[0], s.riders[1], s.riders[1], s.riders[0], 1, 20 * SUB, 0)
+	if s.riders[0].disc != SimStep.DISC_HELD or s.riders[0].dash_cd <= 0:
+		bad.append("chakram: a hit in the wind-up didn't cancel the throw")
+	# It comes back to where you blinked to, and can hit on the way.
+	s = _duel(t, 0, 0)
+	s.riders[0].weapon = SimStep.WEAPON_CHAKRAM
+	s.riders[1].x = s.riders[0].x - 40 * SUB
+	s.riders[1].y = s.riders[0].y
+	s.riders[0].disc = SimStep.DISC_BACK
+	s.riders[0].disc_x = s.riders[0].x + 40 * SUB
+	s.riders[0].disc_y = s.riders[0].y
+	s.riders[0].x -= 80 * SUB
+	for i in 20:
+		s.riders[1].x = s.riders[0].x + 40 * SUB
+		s.riders[1].y = s.riders[0].y
+		SimStep._discs(s, t)
+	if s.riders[1].lives != t.lives - 1:
+		bad.append("chakram: the way back didn't hit")
+	if SimStep.offered_kit(SimStep.kit(SimStep.WEAPON_SWORD, 1)) != SimStep.kit(SimStep.WEAPON_CHAKRAM, 1):
+		bad.append("the shelved sword is still on offer")
 	# Height needs facing: higher but facing away is a bounce; directly above still counts.
 	s = _duel(t, 20, 14)
 	s.riders[0].facing = -1  # back to back: a is higher but faces away
@@ -498,7 +571,7 @@ func _check_arsenal() -> void:
 				or (kind == SimStep.ITEM_WARD and r.ward == 0):
 			bad.append("pickup kind %d not taken" % kind)
 	if bad.is_empty():
-		_pass("arsenal: angled dash, axe arc (front only), sword parry (front only), stagger, shield, temporary shield, blink, shrink, pickups, blade clashes, attack directions")
+		_pass("arsenal: angled dash, axe arc (front only), sword parry (front only), stagger, shield, temporary shield, blink, shrink, pickups, blade clashes, attack directions, chakram")
 	else:
 		_fail("arsenal: " + "; ".join(bad))
 
@@ -518,7 +591,7 @@ func _check_snapshot_roundtrip() -> void:
 
 
 func _check_repeatability() -> void:
-	for sc in ["botbot_a", "random_c"]:
+	for sc in ["botbot_a", "random_c", "chakram_a", "chakram_b"]:
 		var r1 := generate(sc)
 		var r2 := generate(sc)
 		if r1.inputs == r2.inputs and r1.final_hash == r2.final_hash and r1.checkpoints == r2.checkpoints:

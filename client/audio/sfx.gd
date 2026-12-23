@@ -44,6 +44,8 @@ func _ready() -> void:
 	_streams["click"] = _tone(1200.0, 900.0, 0.03, 0.0, 0.25)
 	# Arsenal (sim v8)
 	_streams["swing"] = _tone(600.0, 180.0, 0.16, 0.85, 0.4)  # axe whoosh
+	_streams["throw"] = _tone(500.0, 1100.0, 0.14, 0.6, 0.35)  # chakram leaves the hand
+	_streams["catch"] = _tone(1500.0, 1900.0, 0.05, 0.05, 0.25)
 	_streams["parry"] = _tone(2400.0, 1700.0, 0.18, 0.15, 0.55)  # sword ring
 	_streams["block"] = _tone(260.0, 420.0, 0.2, 0.3, 0.55)  # shield thud
 	_streams["blink"] = _tone(1800.0, 300.0, 0.14, 0.2, 0.3)

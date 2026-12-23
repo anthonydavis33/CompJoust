@@ -54,6 +54,15 @@ extends Resource
 @export var sword_dash_ticks: int = 7  ## 42 px
 @export var sword_cooldown: int = 110
 @export var sword_parry_ticks: int = 10
+## Chakram (sim v13): thrown in the swipe's direction after a wind-up, then it comes back.
+## The rider doesn't dash. One hit per throw, on either leg; an attack knocks it away.
+@export var chakram_windup: int = 8  ## ticks it's raised before it leaves (a tell; a hit cancels it)
+@export var chakram_out_ticks: int = 16  ## then this long outward: 96 px at chakram_speed
+@export var chakram_speed: int = 1536  ## 6 px / tick
+@export var chakram_return_speed: int = 1408  ## 5.5 px / tick, homing on its thrower
+@export var chakram_size: int = 3584  ## 14 px box
+@export var chakram_cooldown: int = 90  ## from the throw; it must also be back in hand
+@export var chakram_max_ticks: int = 180  ## then it is back in hand whatever happened
 @export var parry_stun: int = 50  ## stagger: no dash or ability, loses every clash
 @export var parry_knockback_x: int = 1024
 
@@ -145,7 +154,7 @@ const SIM_KEYS := [
 	"invuln_protects_env", "sudden_death_tick", "lava_rise_interval", "lava_rise_step",
 	"lava_min_y", "hard_cap_tick",
 	"dash_vertical", "axe_dash_ticks", "axe_cooldown", "axe_swing_ticks", "axe_windup", "axe_reach", "axe_arc_cos", "height_needs_facing", "facing_slack", "swing_to_hit", "lance_dash_clashes", "vertical_beats_level",
-	"sword_dash_ticks", "sword_cooldown", "sword_parry_ticks", "parry_stun", "parry_knockback_x",
+	"sword_dash_ticks", "sword_cooldown", "sword_parry_ticks", "chakram_windup", "chakram_out_ticks", "chakram_speed", "chakram_return_speed", "chakram_size", "chakram_cooldown", "chakram_max_ticks", "parry_stun", "parry_knockback_x",
 	"abilities_on", "blink_dist", "blink_cd", "shrink_ticks", "shrink_pct", "shrink_cd", "shield_ticks", "shield_cd",
 	"items_on", "item_first", "item_gap", "item_life", "item_size", "speed_ticks", "speed_pct", "ward_ticks",
 	"kit_p1", "kit_p2",
@@ -169,7 +178,7 @@ const RANGES := {
 	"lava_rise_interval": [1, 600], "lava_rise_step": [0, 4096], "lava_min_y": [0, 92160],
 	"hard_cap_tick": [60, 54000],
 	"dash_vertical": [0, 1], "axe_dash_ticks": [0, 30], "axe_cooldown": [0, 600], "axe_swing_ticks": [0, 60], "axe_windup": [0, 30], "axe_arc_cos": [0, 256], "height_needs_facing": [0, 1], "swing_to_hit": [0, 1], "lance_dash_clashes": [0, 1], "vertical_beats_level": [0, 1], "facing_slack": [0, 8192],
-	"axe_reach": [0, 20480], "sword_dash_ticks": [0, 30], "sword_cooldown": [0, 600], "sword_parry_ticks": [0, 60],
+	"axe_reach": [0, 20480], "sword_dash_ticks": [0, 30], "sword_cooldown": [0, 600], "sword_parry_ticks": [0, 60], "chakram_windup": [0, 60], "chakram_out_ticks": [1, 60], "chakram_speed": [256, 4096], "chakram_return_speed": [256, 4096], "chakram_size": [256, 10240], "chakram_cooldown": [0, 600], "chakram_max_ticks": [30, 600],
 	"parry_stun": [0, 300], "parry_knockback_x": [0, 4096], "abilities_on": [0, 1], "blink_dist": [0, 40960],
 	"blink_cd": [0, 1800], "shrink_ticks": [0, 1200], "shrink_pct": [30, 100], "shrink_cd": [0, 1800],
 	"shield_ticks": [0, 600], "shield_cd": [0, 1800], "items_on": [0, 1], "item_first": [0, 3600],

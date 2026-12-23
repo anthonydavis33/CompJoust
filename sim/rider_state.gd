@@ -4,7 +4,7 @@ extends RefCounted
 ## Event ticks (ev_*): the tick on which the event last happened (-1 = never). Rendering
 ## and audio read these to trigger effects; they never feed back into rules.
 
-const FIELD_COUNT := 42
+const FIELD_COUNT := 51
 
 var x := 0  ## centre, subpixels
 var y := 0  ## centre, subpixels
@@ -48,6 +48,15 @@ var ev_ward := -1  ## this rider's temporary shield absorbed a hit
 var blink_x := 0  ## where the last blink started (for effects)
 var blink_y := 0
 var ev_noswing := -1  ## this rider (axe / sword) would have won a clash but wasn't swinging: a bounce (sim v10)
+var disc := 0  ## chakram: SimStep.DISC_*: in hand, winding up, flying out, coming back
+var disc_t := 0  ## ticks into this throw (from the swipe)
+var disc_x := 0  ## the flying chakram's centre
+var disc_y := 0
+var disc_dir := 0  ## the throw's side: -1 / +1
+var disc_vy := 0  ## the throw's tilt: -1 up, +1 down, 0 level
+var disc_spent := 0  ## 1 = it has hit or been knocked away: harmless until caught
+var ev_catch := -1
+var ev_knock := -1  ## this rider's chakram was knocked away
 
 
 func write_to(a: PackedInt64Array) -> void:
@@ -93,6 +102,15 @@ func write_to(a: PackedInt64Array) -> void:
 	a.append(blink_x)
 	a.append(blink_y)
 	a.append(ev_noswing)
+	a.append(disc)
+	a.append(disc_t)
+	a.append(disc_x)
+	a.append(disc_y)
+	a.append(disc_dir)
+	a.append(disc_vy)
+	a.append(disc_spent)
+	a.append(ev_catch)
+	a.append(ev_knock)
 
 
 ## Returns the offset just past this rider's fields.
@@ -139,6 +157,15 @@ func read_from(a: PackedInt64Array, o: int) -> int:
 	blink_x = a[o + 39]
 	blink_y = a[o + 40]
 	ev_noswing = a[o + 41]
+	disc = a[o + 42]
+	disc_t = a[o + 43]
+	disc_x = a[o + 44]
+	disc_y = a[o + 45]
+	disc_dir = a[o + 46]
+	disc_vy = a[o + 47]
+	disc_spent = a[o + 48]
+	ev_catch = a[o + 49]
+	ev_knock = a[o + 50]
 	return o + FIELD_COUNT
 
 
@@ -185,3 +212,12 @@ func copy_from(o: RiderState) -> void:
 	blink_x = o.blink_x
 	blink_y = o.blink_y
 	ev_noswing = o.ev_noswing
+	disc = o.disc
+	disc_t = o.disc_t
+	disc_x = o.disc_x
+	disc_y = o.disc_y
+	disc_dir = o.disc_dir
+	disc_vy = o.disc_vy
+	disc_spent = o.disc_spent
+	ev_catch = o.ev_catch
+	ev_knock = o.ev_knock

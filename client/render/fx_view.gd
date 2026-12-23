@@ -19,7 +19,49 @@ const BURST_GRAVITY := 0.09  ## game px / tick^2
 var game: Game
 var _bursts: Dictionary = {}  ## "p:tick" -> {p, tick, tex, origin, flip, push, chunks}
 var _holes: Dictionary = {}  ## "p:tick" -> captured rider chunks for a black-hole death
+var _discs: Array[Sprite2D] = []  ## the thrown chakrams, one per player
 static var _chunk_cache: Dictionary = {}  ## texture rid -> Array of {src: Rect2, off: Vector2}
+
+
+func _ready() -> void:
+	for p in 2:
+		var sp := Sprite2D.new()
+		sp.scale = Vector2(Cosmetics.ART_SCALE, Cosmetics.ART_SCALE)
+		sp.visible = false
+		add_child(sp)
+		_discs.append(sp)
+
+
+## The thrown chakrams: the player's skin, spinning, 14 px across like the sim's box, with a
+## smear and a ring in the player's colour. A spent one (it hit, or was knocked away) is dim.
+func _draw_discs(s: MatchState) -> void:
+	for p in 2:
+		var r := s.riders[p]
+		var sp := _discs[p]
+		sp.visible = r.disc >= SimStep.DISC_OUT and r.lives > 0
+		if not sp.visible:
+			continue
+		var skin := Cosmetics.item(p, "chakram")
+		var tex := Cosmetics.tex(skin, "chakram.png")
+		sp.texture = tex if tex != null else RiderView.arsenal("chakram").get("tex")
+		sp.material = CosmeticShaders.material(skin.get("shader", ""))
+		var at := game.render_disc(p)
+		var live := SimStep.disc_live(r)
+		var spin := float(r.disc_dir) * (r.disc_t + game.alpha) * (0.6 if live else 0.25)
+		sp.position = at
+		sp.rotation = spin
+		sp.modulate = Color(1, 1, 1, 1.0 if live else 0.55)
+		var col: Color = RiderView.COLORS[p]
+		if live:
+			for i in 3:
+				var a := spin + TAU * i / 3.0
+				draw_arc(at, 9.0, a, a + 1.3, 8, Color(col, 0.8), 1.5)
+			var back := Vector2(-r.disc_dir, -r.disc_vy).normalized()
+			if r.disc == SimStep.DISC_BACK:
+				back = Vector2(SimConst.wrap_delta(r.disc_x - r.x), r.disc_y - r.y).normalized()
+			for side in [-5.0, 0.0, 5.0]:
+				var q: Vector2 = at + back * 8.0 + back.orthogonal() * side
+				draw_line(q, q + back * 14.0, Color(col.lightened(0.4), 0.45), 1.0)
 
 
 func _draw() -> void:
@@ -85,6 +127,7 @@ func _draw() -> void:
 		age = last - r.ev_respawn
 		if r.ev_respawn >= 0 and age < 20:
 			draw_arc(pos, 20.0 - age, 0, TAU, 20, Color(0.6, 0.9, 1, 1.0 - age / 20.0), 1.5)
+	_draw_discs(s)
 	_draw_arsenal(s, last)
 	# Equal-height clash: each rider's own bounce effect on their side of the contact.
 	var bage := last - s.ev_bounce
@@ -168,10 +211,20 @@ func _draw_arsenal(s: MatchState, last: int) -> void:
 					draw_line(mid - dir * 16.0 * k, mid + dir * 16.0 * k, Color(1, 1, 1, k), 2.0)
 				draw_circle(mid, 5.0 * k, Color(0.8, 0.95, 1, k))
 			_float_text(font, pos + Vector2(0, -28 - age * 0.3), "PARRY!", Color(0.7, 0.95, 1), 1.0 - age / 40.0)
+		# Chakram knocked out of the air: a spark where it was hit, and the word.
+		age = last - r.ev_knock
+		if r.ev_knock >= 0 and age < 30 and r.disc >= SimStep.DISC_OUT:
+			var c := game.render_disc(p)
+			if age < 12:
+				var k := 1.0 - age / 12.0
+				for i in 4:
+					var dir := Vector2.from_angle(PI * i / 4.0 + 0.4)
+					draw_line(c - dir * 12.0 * k, c + dir * 12.0 * k, Color(1, 0.95, 0.6, k), 2.0)
+			_float_text(font, c + Vector2(0, -14), "DEFLECTED", Color(1, 0.9, 0.5), 1.0 - age / 30.0)
 		# An axe / sword won the clash without swinging: a bounce, and the lesson.
 		age = last - r.ev_noswing
 		if r.ev_noswing >= 0 and age < 45:
-			_float_text(font, pos + Vector2(0, -28 - age * 0.25), "SWING TO HIT!", Color(1, 0.6, 0.4), 1.0 - age / 45.0)
+			_float_text(font, pos + Vector2(0, -28 - age * 0.25), _lesson(r), Color(1, 0.6, 0.4), 1.0 - age / 45.0)
 		# Shield ability blocks: the bubble bursts.
 		age = last - r.ev_block
 		if r.ev_block >= 0 and age < 30:
@@ -186,6 +239,13 @@ func _draw_arsenal(s: MatchState, last: int) -> void:
 				var q := pos + Vector2.from_angle(a) * (10.0 + age * 1.5)
 				draw_line(q, q + Vector2.from_angle(a) * 4.0, Color(0.4, 0.95, 0.5, 1.0 - age / 30.0), 2.0)
 			_float_text(font, pos + Vector2(0, -28 - age * 0.3), "SHIELD BROKE", Color(0.4, 0.95, 0.5), 1.0 - age / 30.0)
+
+
+## Why touching them did nothing.
+static func _lesson(r: RiderState) -> String:
+	if r.weapon != SimStep.WEAPON_CHAKRAM:
+		return "SWING TO HIT!"
+	return "THROW TO HIT!" if r.disc == SimStep.DISC_HELD else "UNARMED!"
 
 
 func _float_text(font: Font, at: Vector2, text: String, col: Color, a: float) -> void:

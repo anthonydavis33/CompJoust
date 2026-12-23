@@ -1455,6 +1455,38 @@
     "id": "void",
     "dir": "res://art/cosmetics/sword/void/"
    }
+  ],
+  "chakram": [
+   {
+    "name": "Iron Chakram",
+    "grip": [
+     5,
+     14
+    ],
+    "id": "iron",
+    "dir": "res://art/cosmetics/chakram/iron/"
+   },
+   {
+    "name": "Bone Chakram",
+    "grip": [
+     5,
+     14
+    ],
+    "premium": true,
+    "id": "bone",
+    "dir": "res://art/cosmetics/chakram/bone/"
+   },
+   {
+    "name": "Void Chakram",
+    "grip": [
+     5,
+     14
+    ],
+    "premium": true,
+    "shader": "void",
+    "id": "void",
+    "dir": "res://art/cosmetics/chakram/void/"
+   }
   ]
  }
 }

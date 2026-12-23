@@ -16,6 +16,16 @@ const DONE_HOLD := 50  ## ticks the "Nice!" shows before the next step
 const ABILITY_STEP := 3
 const JOUST_STEP := 4
 
+## With the chakram, a swipe throws instead of dashing: its own words for those steps [touch, keys].
+const CHAKRAM_TITLES := {"dash": "THROW", "updown": "THROW UP OR DOWN"}
+const CHAKRAM_TEXT := {
+	"dash": ["Swipe left or right to THROW your chakram.\nIt flies back: catch it before you throw again.",
+		"Hold Shift and press A or D to THROW your chakram.\nIt flies back: catch it before you throw again."],
+	"updown": ["Swipe UP or DOWN to throw at an angle.\nUp/down attacks beat sideways ones!",
+		"Hold W or S while you throw (Shift+A/D) to throw\nat an angle. Up/down attacks beat sideways ones!"],
+	"joust": ["Line up with the orange rider and THROW.\nIt can hit on the way out AND on the way back!",
+		"Line up with the orange rider and THROW.\nIt can hit on the way out AND on the way back!"],
+}
 const STEPS := [
 	{"id": "flap", "title": "FLAP", "goal": 5,
 		"touch": "Tap the RIGHT side of the screen to flap right,\nthe LEFT side to flap left.",
@@ -162,7 +172,7 @@ func on_match_end(won: bool) -> void:
 	else:
 		if OS.get_cmdline_user_args().has("--tutorialbot"):
 			print("TUTORIAL lost, restarting at step %d" % (step + 1))
-		_note = "Try again! Stay higher than them."
+		_note = "Try again!" if Kit.weapon != SimStep.WEAPON_LANCE else "Try again! Stay higher than them."
 		_refresh()
 		game.start_match()
 
@@ -222,7 +232,12 @@ func _refresh() -> void:
 	var touch := OS.has_feature("mobile") or DisplayServer.is_touchscreen_available()
 	_title.text = ("NICE!" if _done_ticks >= 0 else "%d/%d   %s" % [step + 1, STEPS.size(), st["title"]])
 	var body: String = st["touch"] if touch else st["keys"]
-	if st["id"] == "joust" and game != null and game.state != null and game.state.riders[0].weapon != SimStep.WEAPON_LANCE:
+	var chakram := game != null and game.state != null and game.state.riders[0].weapon == SimStep.WEAPON_CHAKRAM
+	if chakram and _done_ticks < 0 and CHAKRAM_TITLES.has(st["id"]):
+		_title.text = "%d/%d   %s" % [step + 1, STEPS.size(), CHAKRAM_TITLES[st["id"]]]
+	if chakram and CHAKRAM_TEXT.has(st["id"]):
+		body = CHAKRAM_TEXT[st["id"]][0 if touch else 1]
+	elif st["id"] == "joust" and game != null and game.state != null and game.state.riders[0].weapon != SimStep.WEAPON_LANCE:
 		var wn := "AXE" if game.state.riders[0].weapon == SimStep.WEAPON_AXE else "SWORD"
 		body = ("Your %s only hits while you SWING!\nGet close, then swipe into the orange rider." if touch
 			else "Your %s only hits while you SWING!\nGet close, then dash (Shift+A/D) into the orange rider.") % wn

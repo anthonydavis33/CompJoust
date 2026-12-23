@@ -53,7 +53,12 @@ func _explain(t: SimTunables, c: MatchState, tk: int, p: int, what: String) -> v
 	var a := c.riders[0]
 	var b := c.riders[1]
 	var cause := "body"
-	if SimStep._arc_hits(t, op, me):
+	if op.weapon == SimStep.WEAPON_CHAKRAM:  # it can only hit with a throw
+		var was := "out" if op.disc == SimStep.DISC_OUT else "back"
+		SimStep._disc_move(c, t, op)
+		cause = "CHAKRAM by P%d on the way %s, at (%.0f,%.0f), touching: %s" % [2 - p, was, op.disc_x / float(SUB),
+			op.disc_y / float(SUB), "yes" if SimStep._disc_touches(t, op, me) else "NO"]
+	elif SimStep._arc_hits(t, op, me):
 		cause = "AXE ARC by P%d (atk %d)" % [2 - p, op.atk]
 	elif SimStep._arc_hits(t, me, op):
 		cause = "AXE ARC by P%d (atk %d)" % [p + 1, me.atk]

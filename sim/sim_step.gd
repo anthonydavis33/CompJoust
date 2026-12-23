@@ -16,28 +16,41 @@ const DIAG_NUM := 181
 
 const WEAPON_LANCE := 0
 const WEAPON_AXE := 1
-const WEAPON_SWORD := 2
+const WEAPON_SWORD := 2  ## shelved in v13 (playtesters: too strong); its rules and tests stay
+const WEAPON_CHAKRAM := 3
+const WEAPONS_OFFERED := [WEAPON_LANCE, WEAPON_AXE, WEAPON_CHAKRAM]  ## what players and bots can pick
+const DISC_HELD := 0
+const DISC_WINDUP := 1
+const DISC_OUT := 2
+const DISC_BACK := 3
 const ABILITY_BLINK := 0
 const ABILITY_SHRINK := 1
 const ABILITY_SHIELD := 2
 const ITEM_NONE := 0
 const ITEM_SPEED := 1
 const ITEM_WARD := 2
-const WEAPON_NAMES := ["Lance", "Axe", "Sword"]
+const WEAPON_NAMES := ["Lance", "Axe", "Sword", "Chakram"]
 const ABILITY_NAMES := ["Blink", "Shrink", "Shield"]
 
 
 ## A kit (weapon + ability) as one int, as stored in SimTunables.kit_p1/kit_p2.
 static func kit(weapon: int, ability: int) -> int:
-	return clampi(weapon, 0, 2) + 4 * clampi(ability, 0, 2)
+	return clampi(weapon, 0, 3) + 4 * clampi(ability, 0, 2)
 
 
 static func kit_weapon(k: int) -> int:
-	return clampi(k % 4, 0, 2)
+	return clampi(k % 4, 0, 3)
 
 
 static func kit_ability(k: int) -> int:
 	return clampi(k / 4, 0, 2)
+
+
+## A kit from a client, limited to what is on offer (the shelved sword becomes the chakram).
+static func offered_kit(k: int) -> int:
+	k = clampi(k, 0, 11)
+	var w := kit_weapon(k)
+	return kit(w if w in WEAPONS_OFFERED else WEAPON_CHAKRAM, kit_ability(k))
 
 
 static func new_match(t: SimTunables, match_seed: int) -> MatchState:
@@ -68,6 +81,7 @@ static func step(s: MatchState, t: SimTunables, in0: int, in1: int) -> void:
 	_move(s, t, s.riders[0])
 	_move(s, t, s.riders[1])
 	_collide(s, t)
+	_discs(s, t)
 	_items(s, t)
 	_environment(s, t, s.riders[0], 0)
 	_environment(s, t, s.riders[1], 1)
@@ -111,6 +125,8 @@ static func weapon_dash(r: RiderState, t: SimTunables) -> Array:
 			return [t.axe_dash_ticks, t.axe_cooldown, t.axe_swing_ticks]
 		WEAPON_SWORD:
 			return [t.sword_dash_ticks, t.sword_cooldown, t.sword_parry_ticks]
+		WEAPON_CHAKRAM:
+			return [0, t.chakram_cooldown, 0]  # it throws: no dash of its own
 	return [t.dash_ticks, t.dash_cooldown, 0]
 
 
@@ -185,10 +201,18 @@ static func _apply_input(s: MatchState, t: SimTunables, r: RiderState, input: in
 		r.ev_flap = s.tick
 
 	# Dash (the weapon's swipe). Up or down alone tilts the dash the way you face.
-	if (dd != 0 or vd != 0) and r.stun == 0 and r.dash_ticks == 0 and r.dash_cd == 0:
+	if (dd != 0 or vd != 0) and r.stun == 0 and r.dash_ticks == 0 and r.dash_cd == 0 and r.disc == DISC_HELD:
 		var w := weapon_dash(r, t)
-		if int(w[0]) > 0 or int(w[2]) > 0:
+		if int(w[0]) > 0 or int(w[2]) > 0 or r.weapon == WEAPON_CHAKRAM:
 			var dir := dd if dd != 0 else r.facing
+			if r.weapon == WEAPON_CHAKRAM:
+				r.disc = DISC_WINDUP
+				r.disc_t = 0
+				r.disc_dir = dir
+				r.disc_vy = vd
+				r.disc_spent = 0
+				r.disc_x = r.x
+				r.disc_y = r.y
 			r.dash_ticks = w[0]
 			r.dash_dir = dir
 			r.dash_vy = vd
@@ -427,11 +451,15 @@ static func _blade_clash(s: MatchState, t: SimTunables, a: RiderState, b: RiderS
 ## in a hit for the down or up"). An up or down attack beats a level one; up vs down, level
 ## vs level, and two the same way clang. 1: a wins, -1: b wins, 0: clang.
 static func _attack_duel(t: SimTunables, a: RiderState, b: RiderState) -> int:
+	return _dir_duel(t, a.dash_vy, b.dash_vy)
+
+
+static func _dir_duel(t: SimTunables, va: int, vb: int) -> int:
 	if t.vertical_beats_level == 0:
 		return 0
-	if a.dash_vy != 0 and b.dash_vy == 0:
+	if va != 0 and vb == 0:
 		return 1
-	if b.dash_vy != 0 and a.dash_vy == 0:
+	if vb != 0 and va == 0:
 		return -1
 	return 0
 
@@ -536,6 +564,7 @@ static func _strike(s: MatchState, t: SimTunables, a: RiderState, b: RiderState,
 	loser.dash_ticks = 0
 	loser.atk = 0
 	loser.dash_cd = maxi(loser.dash_cd, t.hit_dash_lock)  # no instant dash-out after a hit
+	_drop_windup(loser)
 	loser.grounded = 0
 	winner.vx = -away * t.hit_winner_recoil_x
 	winner.dash_ticks = 0
@@ -591,6 +620,147 @@ static func _separate(t: SimTunables, a: RiderState, b: RiderState, sx: int, dx:
 	var push := pen / 2 + 1
 	a.x = SimConst.wrap_x(a.x - sx * push)
 	b.x = SimConst.wrap_x(b.x + sx * push)
+
+
+# ---------------------------------------------------------------- chakram
+
+## The thrown chakrams: wind-up, flight out, flight back, and what they touch. Both move
+## before either hits, and both hits are decided before either lands, so P1 and P2 are equal.
+static func _discs(s: MatchState, t: SimTunables) -> void:
+	var a := s.riders[0]
+	var b := s.riders[1]
+	if a.disc == DISC_HELD and b.disc == DISC_HELD:
+		return
+	_disc_move(s, t, a)
+	_disc_move(s, t, b)
+	# Chakram on chakram: the directions decide, like any two attacks; otherwise both go back.
+	if disc_live(a) and disc_live(b):
+		var dx := SimConst.wrap_delta(b.disc_x - a.disc_x)
+		if absi(dx) < t.chakram_size and absi(b.disc_y - a.disc_y) < t.chakram_size:
+			var d := _dir_duel(t, _disc_tilt(a), _disc_tilt(b))
+			if d <= 0:
+				_disc_knock(s, a)
+			if d >= 0:
+				_disc_knock(s, b)
+	var hit_b := _disc_touches(t, a, b)
+	var hit_a := _disc_touches(t, b, a)
+	if hit_b:
+		_disc_strike(s, t, a, b)
+	if hit_a:
+		_disc_strike(s, t, b, a)
+
+
+## In the air and able to hurt.
+static func disc_live(r: RiderState) -> bool:
+	return r.disc >= DISC_OUT and r.disc_spent == 0
+
+
+## Its attack direction: the throw's tilt on the way out; on the way back it counts as level.
+static func _disc_tilt(r: RiderState) -> int:
+	return r.disc_vy if r.disc == DISC_OUT else 0
+
+
+static func _disc_move(s: MatchState, t: SimTunables, r: RiderState) -> void:
+	if r.disc == DISC_HELD:
+		return
+	r.disc_t += 1
+	if r.disc == DISC_WINDUP:
+		r.disc_x = r.x
+		r.disc_y = r.y
+		if r.lives <= 0 or weak(r):
+			r.disc = DISC_HELD  # dazed or grabbed before it left the hand
+		elif r.disc_t >= t.chakram_windup:
+			r.disc = DISC_OUT
+		return
+	if r.lives <= 0:
+		r.disc = DISC_HELD
+		return
+	if r.disc == DISC_OUT:
+		var v := t.chakram_speed if r.disc_vy == 0 else t.chakram_speed * DIAG_NUM / 256
+		r.disc_x = SimConst.wrap_x(r.disc_x + r.disc_dir * v)
+		r.disc_y += r.disc_vy * v
+		var half := t.chakram_size / 2
+		var low := s.ground_top if s.ground_solid() else s.lava_y
+		if r.disc_y < SimConst.CEILING_Y + half or r.disc_y > low - half:
+			r.disc_y = clampi(r.disc_y, SimConst.CEILING_Y + half, low - half)
+			r.disc = DISC_BACK  # off the ceiling, the ground or the lava
+		elif r.disc_t >= t.chakram_windup + t.chakram_out_ticks:
+			r.disc = DISC_BACK
+		return
+	# Back: straight for its thrower, wherever they are now.
+	var dx := SimConst.wrap_delta(r.x - r.disc_x)
+	var dy := r.y - r.disc_y
+	var hi := maxi(absi(dx), absi(dy))
+	var dist := hi + mini(absi(dx), absi(dy)) * 3 / 8  # the length, near enough, without a root
+	if dist <= t.chakram_return_speed + t.rider_w / 4 or r.disc_t >= t.chakram_max_ticks:
+		r.disc = DISC_HELD
+		r.disc_x = r.x
+		r.disc_y = r.y
+		r.ev_catch = s.tick
+		return
+	r.disc_x = SimConst.wrap_x(r.disc_x + dx * t.chakram_return_speed / dist)
+	r.disc_y += dy * t.chakram_return_speed / dist
+
+
+static func _disc_touches(t: SimTunables, att: RiderState, tgt: RiderState) -> bool:
+	if not disc_live(att) or tgt.lives <= 0 or tgt.invuln > 0:
+		return false
+	var h := t.chakram_size / 2
+	return absi(SimConst.wrap_delta(tgt.x - att.disc_x)) < half_w(tgt, t) + h \
+		and absi(tgt.y - att.disc_y) < half_h(tgt, t) + h
+
+
+## Knocked away or used up: harmless, on its way back.
+static func _disc_knock(s: MatchState, r: RiderState) -> void:
+	r.disc = DISC_BACK
+	r.disc_spent = 1
+	r.ev_knock = s.tick
+
+
+## Attacking in a way that can meet a chakram: dashing, or a swing past its wind-up.
+static func _swinging(t: SimTunables, r: RiderState) -> bool:
+	if r.dash_ticks > 0:
+		return true
+	if r.weapon == WEAPON_AXE:
+		return r.atk > 0 and r.atk <= t.axe_swing_ticks - t.axe_windup
+	return r.weapon == WEAPON_SWORD and r.atk > 0
+
+
+## `att`'s chakram reaches `tgt`: attacked away, blocked, absorbed, or a hit.
+static func _disc_strike(s: MatchState, t: SimTunables, att: RiderState, tgt: RiderState) -> void:
+	var dx := SimConst.wrap_delta(tgt.x - att.disc_x)
+	var away := att.disc_dir if att.disc == DISC_OUT else signi(SimConst.wrap_delta(att.x - att.disc_x))
+	if away == 0:
+		away = signi(dx) if dx != 0 else att.disc_dir
+	if _swinging(t, tgt) and not weak(tgt) and tgt.facing == -away and _dir_duel(t, _disc_tilt(att), tgt.dash_vy) <= 0:
+		_disc_knock(s, att)
+		return
+	att.disc = DISC_BACK
+	att.disc_spent = 1
+	if shielded(tgt):
+		tgt.ab_ticks = 0
+		tgt.ev_block = s.tick
+		return
+	if tgt.ward > 0:
+		tgt.ward = 0
+		tgt.ev_ward = s.tick
+	else:
+		tgt.lives -= 1
+		tgt.ev_hit = s.tick
+	tgt.invuln = t.hit_invuln
+	tgt.vx = away * t.hit_knockback_x
+	tgt.vy = -t.hit_knockback_y
+	tgt.dash_ticks = 0
+	tgt.atk = 0
+	tgt.dash_cd = maxi(tgt.dash_cd, t.hit_dash_lock)
+	tgt.grounded = 0
+	_drop_windup(tgt)
+
+
+## Hit before it left the hand: the throw is lost.
+static func _drop_windup(r: RiderState) -> void:
+	if r.disc == DISC_WINDUP:
+		r.disc = DISC_HELD
 
 
 # ---------------------------------------------------------------- lava & hand

@@ -232,7 +232,7 @@ func _pick_kits() -> void:
 			tunables.kit_p2 = Kit.for_bot()
 		"botbot":
 			var k1 := Kit._flag("--kit=")
-			tunables.kit_p1 = k1 if k1 >= 0 else SimStep.kit(randi() % 3, randi() % 3)
+			tunables.kit_p1 = k1 if k1 >= 0 else Kit.random_kit()
 			tunables.kit_p2 = Kit.for_bot()
 		"local2p":
 			tunables.kit_p1 = Kit.mine()
@@ -518,7 +518,7 @@ func intro_labels() -> Array:
 		var tag := "P%d" % (p + 1)
 		if (mode == "online" and p == local_player()) or (mode in ["bot", "local2p"] and p == 0):
 			tag += "  YOU"
-		var slot: String = ["lance", "axe", "sword"][state.riders[p].weapon]
+		var slot: String = Hud.WEAPON_ICONS[state.riders[p].weapon]
 		var skin := Cosmetics.item(p, slot)
 		out.append([player_name(p).to_upper(), tag, skin.get("name", Kit.WEAPONS[state.riders[p].weapon][0]),
 			Cosmetics.tex(skin, slot + ".png")])
@@ -568,8 +568,14 @@ func _play_events() -> void:
 	for r in state.riders:
 		if r.ev_flap == last:
 			Sfx.play("flap")
-		if r.ev_dash == last:
+		if r.ev_dash == last and r.weapon != SimStep.WEAPON_CHAKRAM:
 			Sfx.play("dash")
+		if r.disc == SimStep.DISC_OUT and r.disc_t == tunables.chakram_windup:
+			Sfx.play("throw")
+		if r.ev_catch == last:
+			Sfx.play("catch")
+		if r.ev_knock == last:
+			Sfx.play("parry")
 		if r.ev_ceiling == last:
 			Sfx.play("ceiling")
 		if r.ev_hit == last:
@@ -866,6 +872,17 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 ## Interpolated render position of rider `p` in logical pixels.
+## The flying chakram of player p, in game px, interpolated like the riders.
+func render_disc(p: int) -> Vector2:
+	var b := state.riders[p]
+	var a := prev_state.riders[p]
+	var cur := Vector2(b.disc_x, b.disc_y) / SimConst.SUB
+	if alpha >= 1.0 or a.disc < SimStep.DISC_WINDUP:
+		return cur
+	var from := Vector2(SimConst.wrap_delta(a.disc_x - b.disc_x), a.disc_y - b.disc_y) / SimConst.SUB
+	return cur + from * (1.0 - alpha)
+
+
 func render_pos(p: int) -> Vector2:
 	var b := state.riders[p]
 	var cur := Vector2(b.x, b.y) / SimConst.SUB

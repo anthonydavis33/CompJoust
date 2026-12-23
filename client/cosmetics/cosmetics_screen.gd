@@ -186,7 +186,7 @@ func _arena_column() -> Control:
 
 ## Browsing a weapon's skins: the previews hold that weapon.
 func _hold(slot: String) -> void:
-	var w: int = {"lance": SimStep.WEAPON_LANCE, "axe": SimStep.WEAPON_AXE, "sword": SimStep.WEAPON_SWORD}.get(slot, -1)
+	var w: int = {"lance": SimStep.WEAPON_LANCE, "axe": SimStep.WEAPON_AXE, "chakram": SimStep.WEAPON_CHAKRAM}.get(slot, -1)
 	if w < 0:
 		return
 	for r in _states:

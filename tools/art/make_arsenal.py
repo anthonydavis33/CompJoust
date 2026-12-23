@@ -1,7 +1,7 @@
 """Pixel art for the arsenal (sim v8), drawn in code: no generation credits.
 
 Writes into art/arsenal/:
-  axe.png, sword.png   held weapons, pointing right like the lance sprites, at the rider
+  axe.png, sword.png, chakram.png   held weapons, pointing right like the lance sprites, at the rider
                        layers' scale (2 art px per game px). arsenal.json gives each one's
                        grip pixel (where the rider's hand holds it; the swing pivots there).
   icon_<name>.png      20x20 icons at game scale: weapons (lance, axe, sword), abilities
@@ -11,6 +11,7 @@ Style matches the lance cosmetics: 1 px black outline, three-tone shading, no an
 Run:  python tools/art/make_arsenal.py
 """
 import json
+import math
 import os
 
 from PIL import Image, ImageDraw
@@ -133,6 +134,39 @@ def make_sword(m=None):
     return outline(im), [7, yc + 1]
 
 
+def make_chakram(m=None):
+    """A bladed ring, 28 px across with its outline = the sim's 14 game px box. Held by the
+    ring's near side; in flight it spins about its centre."""
+    m = m or MATERIALS["iron"]
+    blade, wrap, trim = m["blade"], m["wrap"], m["trim"]
+    n = 26
+    im = Image.new("RGBA", (n, n), (0, 0, 0, 0))
+    px = im.load()
+    c = (n - 1) / 2.0
+    for y in range(n):
+        for x in range(n):
+            dx, dy = x - c, y - c
+            r = math.hypot(dx, dy)
+            a = math.atan2(dy, dx)
+            # Six curved teeth: the outer radius ramps up, then drops.
+            k = ((a / (2 * math.pi)) * 6) % 1.0
+            outer = 10.2 + 2.8 * k
+            if r > outer or r < 6.0:
+                continue
+            if r > outer - 1.6:
+                col = blade[0]  # bright cutting edge
+            elif r < 7.2:
+                col = trim[1] if dy < 0 else trim[2]  # inner rim
+            else:
+                col = blade[1] if dx + dy < 2 else blade[2]
+            px[x, y] = col
+    d = ImageDraw.Draw(im)
+    d.rectangle([2, 10, 6, 15], fill=wrap[1])  # the wrapped grip
+    d.line([(2, 10), (6, 10)], fill=wrap[0])
+    d.line([(2, 13), (6, 13)], fill=wrap[2])
+    return outline(im), [5, 14]
+
+
 # ---------------------------------------------------------------- icons (20x20, game scale)
 
 def icon_canvas():
@@ -161,6 +195,20 @@ def icon_axe():
     diag(d, 1, 16, 13, WOOD[1], 2)
     d.polygon([(8, 4), (13, 0), (17, 3), (17, 7), (14, 10), (11, 8)], fill=STEEL[1])
     d.polygon([(13, 1), (16, 3), (16, 6)], fill=STEEL[0])
+    return outline(im)
+
+
+def icon_chakram():
+    im, _ = icon_canvas()
+    px = im.load()
+    for y in range(18):
+        for x in range(18):
+            dx, dy = x - 8.5, y - 8.5
+            r = math.hypot(dx, dy)
+            k = ((math.atan2(dy, dx) / (2 * math.pi)) * 6) % 1.0
+            outer = 6.8 + 2.0 * k
+            if 4.0 <= r <= outer:
+                px[x, y] = STEEL[0] if r > outer - 1.3 else (GOLD[1] if r < 5.0 else STEEL[1])
     return outline(im)
 
 
@@ -244,7 +292,7 @@ def icon_speed():
 def main():
     os.makedirs(OUT, exist_ok=True)
     meta = {}
-    for name, fn in (("axe", make_axe), ("sword", make_sword)):
+    for name, fn in (("axe", make_axe), ("sword", make_sword), ("chakram", make_chakram)):
         im, grip = fn()
         im.save(os.path.join(OUT, name + ".png"))  # the default (iron): icons, previews
         meta[name] = {"grip": grip, "size": list(im.size)}
@@ -256,7 +304,7 @@ def main():
             sim.save(os.path.join(d, name + ".png"))
             with open(os.path.join(d, "item.json"), "w", encoding="utf-8") as f:
                 json.dump({"name": "%s %s" % (sname, name.capitalize()), "grip": sgrip}, f, indent=2)
-    for name, fn in (("lance", icon_lance), ("axe", icon_axe), ("sword", icon_sword),
+    for name, fn in (("lance", icon_lance), ("axe", icon_axe), ("sword", icon_sword), ("chakram", icon_chakram),
                      ("blink", icon_blink), ("shrink", icon_shrink), ("shield", icon_shield),
                      ("ward", icon_ward), ("speed", icon_speed), ("dash", icon_dash)):
         fn().save(os.path.join(OUT, "icon_%s.png" % name))
@@ -267,7 +315,7 @@ def main():
     sheet = Image.new("RGBA", (420, 380), (30, 34, 60, 255))
     for row, (sid, *_r) in enumerate(SKINS):
         x = 4
-        for name in ("axe", "sword"):
+        for name in ("axe", "sword", "chakram"):
             im = Image.open(os.path.join(ROOT, "art", "cosmetics", name, sid, name + ".png"))
             big = im.resize((im.width * 3, im.height * 3), Image.NEAREST)
             sheet.paste(big, (x, 4 + row * 100), big)
@@ -286,7 +334,7 @@ def _catalog():
     p = os.path.join(ROOT, "art", "cosmetics", "catalog.json")
     with open(p, encoding="utf-8") as f:
         cat = json.load(f)
-    for name in ("axe", "sword"):
+    for name in ("axe", "sword", "chakram"):
         items = []
         for sid, sname, mat, premium, shader in SKINS:
             d = os.path.join(ROOT, "art", "cosmetics", name, sid)

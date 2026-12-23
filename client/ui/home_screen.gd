@@ -233,8 +233,9 @@ func _build_kit_picker(h: float) -> void:
 		col.add_child(head)
 		for i in 3:
 			var b := Button.new()
-			b.text = group[1][i][0]
-			b.icon = RiderView.icon(group[2][i])
+			var id: int = SimStep.WEAPONS_OFFERED[i] if group[0] == "WEAPON" else i
+			b.text = group[1][id][0]
+			b.icon = RiderView.icon(group[2][id])
 			b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 			b.custom_minimum_size = Vector2(0, 26)
 			b.add_theme_font_size_override("font_size", 11)
@@ -242,9 +243,9 @@ func _build_kit_picker(h: float) -> void:
 			var is_weapon: bool = group[0] == "WEAPON"
 			b.pressed.connect(func() -> void:
 				if is_weapon:
-					Kit.save(i, Kit.ability)
+					Kit.save(id, Kit.ability)
 				else:
-					Kit.save(Kit.weapon, i)
+					Kit.save(Kit.weapon, id)
 				Sfx.play("click")
 				_refresh_kit())
 			col.add_child(b)
@@ -260,7 +261,7 @@ func _build_kit_picker(h: float) -> void:
 
 func _refresh_kit() -> void:
 	for i in 3:
-		UiStyle.chip(_weapon_buttons[i], i == Kit.weapon)
+		UiStyle.chip(_weapon_buttons[i], SimStep.WEAPONS_OFFERED[i] == Kit.weapon)
 		UiStyle.chip(_ability_buttons[i], i == Kit.ability)
 	_kit_note.text = "%s\n%s" % [Kit.WEAPONS[Kit.weapon][1], Kit.ABILITIES[Kit.ability][1]]
 	_r.weapon = Kit.weapon

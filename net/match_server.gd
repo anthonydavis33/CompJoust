@@ -110,8 +110,8 @@ func _start_match(a: ENetPacketPeer, b: ENetPacketPeer) -> void:
 	var hellos: Array = [_info[a]["hello"], _info[b]["hello"]]
 	# Each player's kit (weapon + ability) is part of this match's config.
 	var mt := tunables.copy()
-	mt.kit_p1 = clampi(int(hellos[0].get("kit", 0)), 0, 10)
-	mt.kit_p2 = clampi(int(hellos[1].get("kit", 0)), 0, 10)
+	mt.kit_p1 = SimStep.offered_kit(int(hellos[0].get("kit", 0)))
+	mt.kit_p2 = SimStep.offered_kit(int(hellos[1].get("kit", 0)))
 	var m := ServerMatch.new(mt, seed, _next_id)
 	_next_id += 1
 	var names: Array = [Profile.sanitize(str(hellos[0].get("name", ""))), Profile.sanitize(str(hellos[1].get("name", "")))]

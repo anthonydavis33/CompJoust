@@ -8,11 +8,11 @@
 #   .\tools\net_test.ps1 -KillAfterSec 12      # kill client 2 mid-match: client 1 must still
 #                                              # finish on the server's hash (the leaver plays on as no inputs)
 #   .\tools\net_test.ps1 -Rematches 1        # both clients ask for a rematch after each match
-# The two clients play different kits (weapon,ability): -Kit1 "1,2" -Kit2 "2,0" by default
-# (axe + shield vs sword + blink), so the kits' trip through the server is tested too.
+# The two clients play different kits (weapon,ability): -Kit1 "1,2" -Kit2 "3,0" by default
+# (axe + shield vs chakram + blink), so the kits' trip through the server is tested too.
 param(
     [string]$Kit1 = "1,2",
-    [string]$Kit2 = "2,0",
+    [string]$Kit2 = "3,0",
     [int]$KillAfterSec = 0,
     [int]$Rematches = 0,
     [string]$NetSim = "50,15,5",

@@ -84,7 +84,7 @@ func _draw_lives(font: Font, p: int, lives: int, max_lives: int) -> void:
 
 # ---------------------------------------------------------------- arsenal (sim v8)
 
-const WEAPON_ICONS := ["lance", "axe", "sword"]
+const WEAPON_ICONS := ["lance", "axe", "sword", "chakram"]  ## by SimStep.WEAPON_*; also the cosmetic slot names
 const ABILITY_ICONS := ["blink", "shrink", "shield"]
 
 
@@ -100,7 +100,10 @@ func _draw_kit(font: Font, p: int, r: RiderState, t: SimTunables) -> void:
 	var icons: Array = [[WEAPON_ICONS[r.weapon], -1.0]]
 	# The dash (the weapon's attack): a ring fills while it recharges; dim while staggered.
 	var dcd: int = SimStep.weapon_dash(r, t)[1]
-	icons.append(["dash", 1.0 - r.dash_cd / float(maxi(1, dcd)) if r.dash_cd > 0 else (0.999 if r.stun > 0 else 1.0)])
+	if r.disc != SimStep.DISC_HELD and r.dash_cd == 0:
+		icons.append(["dash", 0.98])  # recharged, but the chakram isn't back yet
+	else:
+		icons.append(["dash", 1.0 - r.dash_cd / float(maxi(1, dcd)) if r.dash_cd > 0 else (0.999 if r.stun > 0 else 1.0)])
 	if t.abilities_on != 0:
 		var cd := ability_cd(r, t)
 		icons.append([ABILITY_ICONS[r.ability], 1.0 - r.ab_cd / float(maxi(1, cd)) if r.ab_cd > 0 else 1.0])

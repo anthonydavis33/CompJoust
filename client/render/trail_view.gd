@@ -233,7 +233,7 @@ static func _strip(ci: CanvasItem, pts: PackedVector2Array, normals: PackedVecto
 # ---------------------------------------------------------------- dash trail
 
 func _draw_dash(p: int, r: RiderState, now: int) -> void:
-	if r.ev_dash < 0 or r.lives <= 0:
+	if r.ev_dash < 0 or r.lives <= 0 or r.weapon == SimStep.WEAPON_CHAKRAM:  # a throw is no dash
 		return
 	# Fade starts when the dash really ended (it can be flap-cancelled early).
 	if r.dash_ticks > 0 or _dash_seen_tick[p] < r.ev_dash or _dash_seen_tick[p] > now:
@@ -284,7 +284,7 @@ static func draw_dash_ribbon(ci: CanvasItem, it: Dictionary, pos: Vector2, dir: 
 
 ## A dash item with hides_trail (sound barrier) turns the movement trail off while it plays.
 func _trail_hidden(p: int, r: RiderState, now: int) -> bool:
-	if not Cosmetics.item(p, "dash").get("hides_trail", false) or r.ev_dash < 0:
+	if not Cosmetics.item(p, "dash").get("hides_trail", false) or r.ev_dash < 0 or r.weapon == SimStep.WEAPON_CHAKRAM:
 		return false
 	return r.dash_ticks > 0 or now - r.ev_dash < 30
 

@@ -65,7 +65,7 @@ var _body: Node2D  ## holds the art: tilted on an angled dash, scaled while shru
 var _fx: Node2D  ## shield bubble, temporary shield, speed lines, axe arc, sword guard
 var _weapon_rot := 0.0  ## the held weapon's current rotation (body-local)
 static var _outline_mat: ShaderMaterial
-static var _arsenal: Dictionary = {}  ## "axe" / "sword" -> {tex, grip}
+static var _arsenal: Dictionary = {}  ## "axe" / "sword" / "chakram" -> {tex, grip}
 static var _icons: Dictionary = {}  ## name -> Texture2D
 
 
@@ -139,9 +139,10 @@ func show_frame(r: RiderState, tick: int, t: SimTunables) -> void:
 	# Dash ready again: the rider flashes, just slightly (a brief brightening).
 	if tick < _ready_at:
 		_ready_at = -1000  # rewound (replay seek): forget it
-	if r.dash_cd == 0 and _cd_prev > 0 and r.lives > 0:
+	var wait := maxi(r.dash_cd, 1 if r.disc != SimStep.DISC_HELD else 0)  # a chakram must also be back
+	if wait == 0 and _cd_prev > 0 and r.lives > 0:
 		_ready_at = tick
-	_cd_prev = r.dash_cd
+	_cd_prev = wait
 	var age := ready_age()
 	var glow := READY_GLOW * (1.0 - age / float(READY_FLASH)) if age >= 0 and age < READY_FLASH else 0.0
 	_body.modulate = Color(1.0 + glow, 1.0 + glow, 1.0 + glow)
@@ -245,7 +246,7 @@ func _update_layers(r: RiderState, st: String) -> void:
 			var reach := _t.rider_w / 512.0 + LANCE_REACH - GRIP_X  # hand to tip, game px
 			pivot = Vector2(tip_px.x + 1.0 - reach / k, tip_px.y + 0.5)
 	else:
-		var wname := "axe" if r.weapon == SimStep.WEAPON_AXE else "sword"
+		var wname: String = Hud.WEAPON_ICONS[r.weapon]
 		var skin := Cosmetics.item(lp, wname)  # Iron / Bone / Void
 		wshader = skin.get("shader", "")
 		weap_tex = Cosmetics.tex(skin, wname + ".png")
@@ -256,7 +257,7 @@ func _update_layers(r: RiderState, st: String) -> void:
 			var info := arsenal(wname)
 			weap_tex = info.get("tex")
 			pivot = info.get("grip", Vector2.ZERO)
-	ls.visible = weap_tex != null
+	ls.visible = weap_tex != null and r.disc < SimStep.DISC_OUT  # a thrown chakram: FxView draws it
 	ls.material = CosmeticShaders.material(wshader)
 	if weap_tex != null:
 		ls.texture = weap_tex
@@ -277,7 +278,7 @@ func ready_age() -> int:
 static func arsenal(name: String) -> Dictionary:
 	if _arsenal.is_empty():
 		var meta: Variant = JSON.parse_string(FileAccess.get_file_as_string(ARSENAL_DIR + "arsenal.json"))
-		for n in ["axe", "sword"]:
+		for n in ["axe", "sword", "chakram"]:
 			var g: Array = meta[n]["grip"] if meta is Dictionary and meta.has(n) else [0, 0]
 			_arsenal[n] = {"tex": load(ARSENAL_DIR + n + ".png"), "grip": Vector2(g[0] + 0.5, g[1] + 0.5)}
 	return _arsenal.get(name, {})
@@ -314,6 +315,8 @@ static func weapon_angle(r: RiderState, tick: int, t: SimTunables) -> float:
 	if r.dash_vy != 0 and recent and age < 14:
 		tilt = r.dash_vy * (PI / 4.0 - BODY_TILT)
 	match r.weapon:
+		SimStep.WEAPON_CHAKRAM:  # held in front; drawn back over the shoulder in the wind-up
+			return lerpf(0.0, -2.4, clampf(r.disc_t / float(maxi(1, t.chakram_windup)), 0.0, 1.0)) if r.disc == SimStep.DISC_WINDUP else 0.0
 		SimStep.WEAPON_SWORD:
 			return tilt if recent and age < 14 else -0.3
 		SimStep.WEAPON_AXE:
@@ -443,7 +446,7 @@ func _draw_marks() -> void:
 		return
 	var f := float(_r.facing)
 	var tip := _tip_point()
-	if not (_layers["lance"] as Sprite2D).visible:
+	if not (_layers["lance"] as Sprite2D).visible and _r.disc < SimStep.DISC_OUT:
 		# Placeholder lance: identical for everyone, tip exactly at the sim's lance-tip height.
 		var a := Vector2(-f * 3, tip.y + 1.5)
 		_marks.draw_line(a, tip, LANCE_EDGE, 3.0)
@@ -469,6 +472,9 @@ func _draw_marks() -> void:
 	elif _r.weapon == SimStep.WEAPON_SWORD and _has_art:
 		x0 = -f * 3.0
 		x1 = -f * 8.0
+	elif _r.weapon == SimStep.WEAPON_CHAKRAM and _has_art:  # from the hand, also while it's thrown
+		x0 = -f * 1.0
+		x1 = -f * 6.0
 	var y := tip.y + 1.0
 	var flutter := 1.0 if (_tick / 6) % 2 == 0 else 0.0
 	var tri := PackedVector2Array([Vector2(x0, y), Vector2(x1, y), Vector2(x1 + f * 1.0, y + 4.0 + flutter)])

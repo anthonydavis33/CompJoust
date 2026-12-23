@@ -129,7 +129,8 @@ func poll(s: MatchState, t: SimTunables, idx: int) -> int:
 	# of its reach while it can swing.
 	var op_now := s.riders[1 - idx]
 	var vs_blade := me.weapon == SimStep.WEAPON_LANCE and op_now.weapon != SimStep.WEAPON_LANCE and t.swing_to_hit != 0
-	var blade_ready := op_now.dash_cd <= SWING_WAIT and op_now.stun == 0
+	# (Backing off from a chakram only gives it its range: rush it instead.)
+	var blade_ready := op_now.dash_cd <= SWING_WAIT and op_now.stun == 0 and op_now.weapon != SimStep.WEAPON_CHAKRAM
 	if vs_blade and _plan == Plan.ATTACK:
 		if blade_ready and absi(dx) < 80 * SUB and not SimStep.armed(op_now, t) and o_dazed == 0:
 			_hdir = -toward  # wait for it to swing (and miss)
@@ -138,12 +139,19 @@ func poll(s: MatchState, t: SimTunables, idx: int) -> int:
 			target = oy
 	# An axe or sword can't win a clash until it can swing again: keep out of reach meanwhile.
 	if me.weapon != SimStep.WEAPON_LANCE and t.swing_to_hit != 0 and not SimStep.armed(me, t) \
-			and me.dash_cd > SWING_WAIT and absi(dx) < 64 * SUB and absi(dy) < 44 * SUB and o_dazed == 0:
+			and (me.dash_cd > SWING_WAIT or me.disc != SimStep.DISC_HELD) and absi(dx) < 64 * SUB and absi(dy) < 44 * SUB and o_dazed == 0:
 		_hdir = -toward
 		target = mini(target, oy - 30 * SUB)  # and stay above, where a lance can't reach
+	# A chakram fights from range: level with them, a throw away.
+	elif me.weapon == SimStep.WEAPON_CHAKRAM and _plan == Plan.ATTACK and o_dazed == 0:
+		target = oy + _aim_err
+		_hdir = toward if absi(dx) > 85 * SUB else (-toward if absi(dx) < 55 * SUB else me.facing)
 	target = clampi(target, top_y, maxi(top_y, floor_y))
 
 	var input := SimInput.NONE
+	var deflect := _deflect(s, t, me, op_now)
+	if deflect != 0:
+		return deflect
 	# Motor: tap toward the plan's height at a human rate. Falling fast or below the target:
 	# tap. Rising toward the ceiling: let it coast.
 	var resting := _rest_until > s.tick and me.grounded != 0
@@ -159,7 +167,10 @@ func poll(s: MatchState, t: SimTunables, idx: int) -> int:
 
 	# Dash: an attack when it sees itself a little above and close; a dodge when threatened.
 	var adx := absi(dx)
-	if me.dash_cd == 0 and o_invuln == 0 and me.stun == 0:
+	if me.weapon == SimStep.WEAPON_CHAKRAM:
+		if me.dash_cd == 0 and me.disc == SimStep.DISC_HELD and o_invuln == 0 and me.stun == 0 and _rand(DASH_CHANCE[level]) == 0:
+			input |= _throw(t, me, dx, dy, seen)
+	elif me.dash_cd == 0 and o_invuln == 0 and me.stun == 0:
 		var above := dy > 3 * SUB and dy < 26 * SUB
 		var opr := s.riders[1 - idx]
 		# An attack coming at it in a fight with a blade: answer with the direction that
@@ -203,6 +214,45 @@ func _maybe_ability(s: MatchState, t: SimTunables, me: RiderState, dx: int, dy: 
 	return SimInput.NONE
 
 
+## A chakram throw that would meet them, leading their movement (as it saw it; Easy doesn't
+## lead), or 0. Tries level, then the two diagonals.
+func _throw(t: SimTunables, me: RiderState, dx: int, dy: int, seen: int) -> int:
+	var vx := 0
+	var vy := 0
+	if level > EASY:
+		var before := posmod(seen - 5, HISTORY)
+		vx = SimConst.wrap_delta(_hx[seen] - _hx[before]) / 5
+		vy = (_hy[seen] - _hy[before]) / 5
+	var reach := t.chakram_out_ticks * t.chakram_speed + 12 * SUB
+	for vd in [0, 1, -1]:
+		var per: int = t.chakram_speed if vd == 0 else t.chakram_speed * SimStep.DIAG_NUM / 256
+		var fly := absi(dx) / maxi(1, per)
+		var ticks := REACT[level] as int + t.chakram_windup + mini(fly, t.chakram_out_ticks)
+		var px := dx + clampi(vx, -768, 768) * ticks
+		var py := dy + clampi(vy, -512, 512) * ticks / 2  # they flap: height is a guess
+		var side := signi(px) if px != 0 else me.facing
+		var along := absi(px) if vd == 0 else absi(px) * 256 / SimStep.DIAG_NUM
+		if along > reach or absi(px) < 16 * SUB:
+			continue
+		if absi(py - vd * absi(px)) < (15 if level == HARD else 20) * SUB:
+			return SimInput.dash(side, vd)
+	return SimInput.NONE
+
+
+## A chakram coming at it that it has had time to see: swing up or down at it (that always
+## knocks it away). 0 if there is none, or it has nothing to swing.
+func _deflect(s: MatchState, t: SimTunables, me: RiderState, op: RiderState) -> int:
+	if not SimStep.disc_live(op) or me.weapon == SimStep.WEAPON_CHAKRAM or me.dash_cd > 0 or me.stun > 0:
+		return SimInput.NONE
+	if DODGE_CHANCE[level] == 0 or op.disc_t < t.chakram_windup + REACT[level] - 4:
+		return SimInput.NONE
+	var dx := SimConst.wrap_delta(op.disc_x - me.x)
+	var dy := op.disc_y - me.y
+	if absi(dx) > 44 * SUB or absi(dy) > 30 * SUB or dx == 0 or _rand(DODGE_CHANCE[level] * 2) != 0:
+		return SimInput.NONE
+	return SimInput.dash(signi(dx), 1 if dy >= 0 else -1)
+
+
 ## A fight where attack directions matter: an axe or sword on either side.
 static func _blade_fight(t: SimTunables, me: RiderState, op: RiderState) -> bool:
 	return t.swing_to_hit != 0 and t.vertical_beats_level != 0 \
@@ -211,7 +261,7 @@ static func _blade_fight(t: SimTunables, me: RiderState, op: RiderState) -> bool
 
 ## `r` is attacking right now: dashing, or a blade's swing still running.
 static func _attacking(t: SimTunables, r: RiderState) -> bool:
-	return r.dash_ticks > 0 or (r.weapon != SimStep.WEAPON_LANCE and r.atk > 0)
+	return r.dash_ticks > 0 or (r.weapon != SimStep.WEAPON_LANCE and r.atk > 0)  # a chakram in flight: see _deflect
 
 
 ## The vertical direction that beats (or at least clangs) the opponent's attack.
@@ -341,9 +391,14 @@ func _poll_aggressive(s: MatchState, t: SimTunables, me: RiderState, op: RiderSt
 		above = true
 	elif op.weapon != SimStep.WEAPON_LANCE and t.swing_to_hit != 0 and op.dash_cd > SWING_WAIT:
 		above = true  # a lance vs a blade that can't swing yet: any height hits
-	if me.dash_cd == 0 and reach and (above or absi(op.y - me.y) < 8 * SUB or SimStep.weak(op)):
+	if me.weapon == SimStep.WEAPON_CHAKRAM:
+		above = true
+		reach = absi(dx) < 105 * SUB and (absi(op.y - me.y) < 18 * SUB or absi(absi(op.y - me.y) - absi(dx)) < 18 * SUB)
+	if me.dash_cd == 0 and me.disc == SimStep.DISC_HELD and reach and (above or absi(op.y - me.y) < 8 * SUB or SimStep.weak(op)):
 		var vd := 0
-		if _blade_fight(t, me, op):
+		if me.weapon == SimStep.WEAPON_CHAKRAM:
+			vd = 0 if absi(op.y - me.y) < 18 * SUB else signi(op.y - me.y)
+		elif _blade_fight(t, me, op):
 			vd = -op.dash_vy if _attacking(t, op) and op.dash_vy != 0 else (1 if op.y >= me.y else -1)
 		input |= SimInput.dash(toward, vd)
 	if t.abilities_on != 0 and me.ab_cd == 0 and _ability_fits(me, dx, op.y - me.y, toward, op.invuln, 1 if SimStep.weak(op) else 0):
