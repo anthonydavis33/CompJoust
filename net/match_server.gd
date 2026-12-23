@@ -158,7 +158,8 @@ func _start_match(a: ENetPacketPeer, b: ENetPacketPeer) -> void:
 	var m := ServerMatch.new(mt, seed, _next_id)
 	m.accounts = [str(hellos[0].get("account", "")), str(hellos[1].get("account", ""))]
 	_next_id += 1
-	var names: Array = [Profile.sanitize(str(hellos[0].get("name", ""))), Profile.sanitize(str(hellos[1].get("name", "")))]
+	var most := Profile.MAX_LEN if _gate == null else Profile.MAX_SHOWN
+	var names: Array = [Profile.sanitize(str(hellos[0].get("name", "")), most), Profile.sanitize(str(hellos[1].get("name", "")), most)]
 	var now := Time.get_ticks_msec()
 	for p in 2:
 		_info[peers[p]]["match"] = m

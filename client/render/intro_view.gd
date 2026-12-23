@@ -196,8 +196,11 @@ static func _draw_card(ci: CanvasItem, font: Font, t: float, p: int, label: Arra
 	var align := HORIZONTAL_ALIGNMENT_RIGHT if right else HORIZONTAL_ALIGNMENT_LEFT
 	var tx := x0 + pad
 	var tw := w - pad * 2.0
-	ci.draw_string_outline(font, Vector2(tx, y + 26), label[0], align, tw, 24, 5, Color(0, 0, 0, 0.8))
-	ci.draw_string(font, Vector2(tx, y + 26), label[0], align, tw, 24, Color(1, 1, 1))
+	var size := 24
+	while size > 12 and font.get_string_size(label[0], align, -1, size).x > tw:  # long names shrink to fit
+		size -= 1
+	ci.draw_string_outline(font, Vector2(tx, y + 26), label[0], align, tw, size, 5, Color(0, 0, 0, 0.8))
+	ci.draw_string(font, Vector2(tx, y + 26), label[0], align, tw, size, Color(1, 1, 1))
 	ci.draw_string(font, Vector2(tx, y + 42), label[1], align, tw, 10, col.lightened(0.6))
 	_draw_weapon_strip(ci, font, t - enter - 10.0, k_out, right, y + h + 4.0, col, label[2], label[3])
 

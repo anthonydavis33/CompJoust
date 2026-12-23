@@ -112,6 +112,12 @@ Play yourself in two windows, as two different players (tap Play Online in both)
 python tools/backend.py play two
 ```
 
+Play signed in on the phone (USB cable in, a debug build installed, same Wi-Fi). `phone off` undoes it:
+
+```powershell
+python tools/backend.py phone
+```
+
 Stop them:
 
 ```powershell

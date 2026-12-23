@@ -13,6 +13,7 @@ var net: NetClient  ## one connection for the app, kept across screens
 var finder: ServerFinder  ## LAN beacon / built-in server lookup for Play Online
 ## server "" = find one automatically; otherwise "host" or "host:port" typed in Settings.
 var account: AccountClient  ## automatic account; only exists when an account server is set
+var pages: AccountPages  ## its screens; null without an account
 var _join_no := 0  ## counts attempts to join, so a cancelled one stops
 var _net_rematches := 0  ## dev: --rematches=N
 var _net_matches := 0
@@ -101,6 +102,18 @@ func _ready() -> void:
 			_screen = fp
 			return
 	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--page=") and pages != null:  # dev: open an account screen (screenshots)
+			match arg.get_slice("=", 1):
+				"welcome": pages.show_names(true)
+				"names": pages.show_names()
+				"stats": pages.show_stats()
+				"code": pages.show_code()
+				"remind": pages.show_code(true)
+				"enter": pages.show_enter_code()
+				"delete": pages.show_delete()
+				"sure": pages.show_delete(true)
+			return
+	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--home="):  # dev: open the home screen on a tab (screenshots)
 			show_home(arg.get_slice("=", 1))
 			return
@@ -112,6 +125,9 @@ func _ready() -> void:
 		return
 	if OS.get_cmdline_user_args().has("--tutorial"):  # dev
 		start_game("tutorial")
+		return
+	if account != null and account.needs_name():
+		pages.show_names(true)
 		return
 	if not Profile.has_name():
 		show_profile(true)  # first launch: pick a name before anything else
@@ -274,6 +290,13 @@ func _settings_page(box: VBoxContainer) -> void:
 		Sfx.set_setting("haptics", on)
 		Sfx.buzz(40))
 	_grid_row(agrid, "Vibration (phones)", hap)
+	if account != null:
+		_section(box, "ACCOUNT")
+		var acc := HBoxContainer.new()
+		box.add_child(acc)
+		_button(acc, "Move to a new phone", pages.show_code)
+		_button(acc, "Use a recovery code", pages.show_enter_code)
+		_button(acc, "Delete account", pages.show_delete)
 	_section(box, "ONLINE")
 	var grid := GridContainer.new()
 	grid.columns = 2
@@ -404,7 +427,7 @@ func show_online(status := "", auto_search := true) -> void:
 		net.leave()
 		again.disabled = true
 		var fixed := str(net_cfg["server"])
-		for a in OS.get_cmdline_user_args():
+		for a in AccountClient.dev_args():
 			if a.begins_with("--matchserver="):  # dev: this run only
 				fixed = a.substr("--matchserver=".length())
 		if fixed != "":
@@ -495,7 +518,11 @@ func _on_match_started(info: Dictionary) -> void:
 	g.auto_quit = _net_auto
 	_net_matches += 1
 	g.auto_rematch = _net_auto and _net_matches <= _net_rematches
-	g.exit_requested.connect(show_main_menu)
+	g.exit_requested.connect(func() -> void:
+		if account != null and account.should_remind():
+			pages.show_code(true)
+		else:
+			show_main_menu())
 	g.search_requested.connect(func() -> void: show_online())
 	add_child(g)
 	_screen = g
@@ -556,12 +583,21 @@ func _start_account() -> void:
 	account.url = c["url"]
 	account.server_key = c["key"]
 	account.can_apply = func() -> bool: return not (_screen is Game)
-	account.setup_applied.connect(func() -> void:
-		if _screen is HomeScreen:  # it shows the old look and weapon
+	var redraw := func(tabs: Array) -> void:
+		if _screen is HomeScreen:
 			var t := (_screen as HomeScreen).tab
-			_clear()
-			show_home(t))
+			if t in tabs:
+				_clear()
+				show_home(t)
+			else:
+				(_screen as HomeScreen).show_name()
+	account.setup_applied.connect(redraw.bind(["home", "profile"]))
+	account.name_changed.connect(redraw.bind(["profile"]))
 	add_child(account)
+	pages = AccountPages.new()
+	pages.main = self
+	pages.account = account
+	add_child(pages)
 
 
 func _load_net_cfg() -> void:
@@ -589,6 +625,9 @@ func show_profile(first_time := false) -> void:
 func _profile_page(box: VBoxContainer, first_time: bool) -> void:
 	box.custom_minimum_size = Vector2(420, 0)
 	box.add_theme_constant_override("separation", 4)
+	if account != null:
+		_account_profile(box)
+		return
 	var row := VBoxContainer.new()
 	row.add_theme_constant_override("separation", 0)
 	var lbl := Label.new()
@@ -641,6 +680,29 @@ func _profile_page(box: VBoxContainer, first_time: bool) -> void:
 	box.add_child(scr)
 	if first_time:
 		name_edit.grab_focus.call_deferred()
+
+
+## With an account the name is picked, not typed, and there are stats.
+func _account_profile(box: VBoxContainer) -> void:
+	var head := VBoxContainer.new()
+	head.add_theme_constant_override("separation", 3)
+	var n := Label.new()
+	n.text = Profile.player_name
+	n.add_theme_color_override("font_color", UiStyle.GOLD)
+	n.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	head.add_child(n)
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	head.add_child(row)
+	for b in [_button(row, "Change name", pages.show_names), _button(row, "My stats", pages.show_stats)]:
+		b.custom_minimum_size = Vector2(0, 26)
+		b.add_theme_font_size_override("font_size", 11)
+	var scr := CosmeticsScreen.new()
+	scr.tunables = tunables
+	scr.players = [0]
+	scr.header = head
+	scr.back_requested.connect(func() -> void: show_home("home"))
+	box.add_child(scr)
 
 
 func show_cosmetics() -> void:

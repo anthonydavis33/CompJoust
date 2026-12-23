@@ -1,14 +1,15 @@
 """Test the account server end to end: python tools/backend_test.py  (about a minute)
 
-Runs two halves at once (accounts, matches), each on a throwaway copy of the servers (own database
+Runs three parts at once (accounts, names, matches), each on a throwaway copy of the servers (own database
 and ports, wiped first). Phones are real headless copies of the game with their own save folders.
 Then it tries what a cheater or a stranger might try. Stops the servers at the end.
-One half: python tools/backend_test.py accounts|matches
+One part: python tools/backend_test.py accounts|names|matches
 """
 import base64, hashlib, hmac, json, os, re, secrets, shutil, subprocess, sys, time, urllib.error, urllib.request
 from concurrent.futures import ThreadPoolExecutor
-PART = next((a for a in sys.argv[1:] if a in ("accounts", "matches")), "")
-sys.argv.append("--test2" if PART == "matches" else "--test")
+PARTS = {"accounts": "--test", "matches": "--test2", "names": "--test3"}
+PART = next((a for a in sys.argv[1:] if a in PARTS), "")
+sys.argv.append(PARTS.get(PART, "--test"))
 import backend as B
 
 PHONES = B.HOME / f"phones_{PART}"
@@ -22,12 +23,12 @@ def check(name, ok, extra=""):
     print(("PASS  " if ok else "FAIL  ") + name + ("" if ok else f"   {extra}"), flush=True)
 
 
-def phone(name, *steps, url=None):
+def phone(name, *steps, url=None, script="account_phone"):
     """Run the game as phone `name`; returns what it reported after each step."""
     env = dict(os.environ, APPDATA=str(PHONES / name))
     (PHONES / name).mkdir(parents=True, exist_ok=True)
     k = B.keys()["server_key"]
-    r = subprocess.run([B.GODOT, "--headless", "--path", str(B.ROOT), "-s", "res://tests/account_phone.gd", "--",
+    r = subprocess.run([B.GODOT, "--headless", "--path", str(B.ROOT), "-s", f"res://tests/{script}.gd", "--",
                         f"--account={url or B.URL}", f"--accountkey={k}"] + [f"do={s}" for s in steps],
                        capture_output=True, text=True, encoding="utf-8", env=env, timeout=60)
     out = [json.loads(l[6:]) for l in r.stdout.splitlines() if l.startswith("PHONE ")]
@@ -40,11 +41,15 @@ def phone(name, *steps, url=None):
 def call(path, body="{}", auth=None, method="POST"):
     req = urllib.request.Request(B.URL + path, data=None if method in ("GET", "DELETE") else body.encode(), method=method,
                                  headers={"Content-Type": "application/json", **({"Authorization": auth} if auth else {})})
-    try:
-        with urllib.request.urlopen(req, timeout=10) as r:
-            return r.status, json.loads(r.read() or b"{}")
-    except urllib.error.HTTPError as e:
-        return e.code, e.read().decode(errors="replace")
+    for attempt in range(5):
+        try:
+            with urllib.request.urlopen(req, timeout=10) as r:
+                return r.status, json.loads(r.read() or b"{}")
+        except urllib.error.HTTPError as e:
+            return e.code, e.read().decode(errors="replace")
+        except ConnectionError:  # refused before it read our message, and Windows lost the answer: ask again
+            if attempt == 4:
+                raise
 
 
 def basic(key):
@@ -85,11 +90,120 @@ def phones_test():
     back = phone("a", "sync")
     check("the change is sent once back online", phone("b", "sync")[0]["setup"] == back[0]["setup"] and back[0]["setup"]["ability"] == 1)
 
+    # Names: two words from our lists, a number from the server.
+    form = re.compile(r"Brave Goose [1-9]\d{3}")
+    check("no name until the player picks one", back[0]["name"] == "" and back[0]["ask_name"], back)
+    n0 = phone("a", "name:Brave,Goose", "sync", url="http://127.0.0.1:9")
+    check("a name can be picked with no connection", n0[1]["name"] == "Brave Goose" and not n0[1]["ask_name"], n0)
+    n1 = phone("a", "sync", "name:Brave,Goose", "sync")
+    name = n1[0]["name"]
+    check("the number comes once online, and stays", form.fullmatch(name) and n1[2]["name"] == name, n1)
+    check("the other phone gets the name", phone("b", "sync")[0]["name"] == name)
+    n2 = phone("a", "name:Lucky,Otter", "sync", "name:Shouty,Goose", "sync")
+    check("a new name replaces it", re.fullmatch(r"Lucky Otter \d{4}", n2[1]["name"]), n2)
+    check("a word the server doesn't offer is dropped, and the player is asked again", n2[3]["ask_name"], n2[3])
+    name = phone("a", "name:Brave,Goose", "sync")[1]["name"]
+
+    st = phone("b", "codestate", "code", "codestate")
+    check("a phone knows its recovery code still works", st[0]["out"] == "known|" + code and st[2]["out"] == "known|" + st[1]["out"], st)
+    check("and that another phone replaced it", phone("a", "codestate")[0]["out"] == "other|" + code)
+    code = st[1]["out"]
     new = phone("a", "code")[0]["out"]
     c = phone("c", "sync", f"recover:{code}", f"recover:{new}", "sync")
     check("a replaced code no longer works", c[1]["out"] == "wrong" and c[1]["user"] != acct, c[1])
     check("the new one does", c[2]["out"] == "ok" and c[3]["user"] == acct, c[2:])
+    check("and the name comes along", c[2]["name"] == name and c[3]["name"] == name, c[2:])
     return acct, [code, new]
+
+
+def screens_test():
+    """The real menus, pressing their buttons."""
+    ui = lambda name, *steps: phone(name, *steps, script="account_screens")
+    a = ui("s1", "see:Pick your name", "press:Breezy", "press:Otter", "press:That's me!", "tutorial", "restart", "see:QUICK MATCH", "name:Breezy Otter",
+           "press:PROFILE", "press:My stats", "see:No online matches yet", "press:Back", "press:Change name", "press:Moose", "press:That's me!", "name:Breezy Moose",
+           "press:SETTINGS", "press:Move to a new phone", "see:You don't have a code yet", "press:Make a code", "code", "press:Back",
+           "press:Move to a new phone", "code", "press:Make a new code", "see:Are you sure?", "press:Yes, make a new one", "code")
+    check("screens: first name, tutorial, stats, new name, recovery code", all(x["ok"] for x in a), [x for x in a if not x["ok"]])
+    c1, c2, c3 = [x["out"] for x in a if x["step"] == "code"]
+    check("the code screen shows the same code again, until a new one is made", c1 == c2 != c3 and len(c3) == 19, (c1, c2, c3))
+    b = ui("s2", "press:I have a recovery code", f"type:{c1}", "press:Bring my player back", "see:That code doesn't work", "clear", f"type:{c3}",
+           "press:Bring my player back", "see:QUICK MATCH", "press:SETTINGS", "press:Delete account", "press:Keep my account", "press:Delete account",
+           "press:Delete ...", "press:Delete forever", "see:Pick your name", "press:Calm", "press:Bear", "press:That's me!", "see:QUICK MATCH", "name:Calm Bear")
+    check("screens: wrong code, right code, delete, start again", all(x["ok"] for x in b), [x for x in b if not x["ok"]])
+    check("the recovered player has the same name", b[7]["name"] == a[-1]["name"], (b[7], a[-1]))
+    check("and a different account after deleting", b[-1]["user"] not in ("", b[7]["user"]))
+
+
+def words_test():
+    js = (B.ROOT / "backend" / "fwso.js").read_text(encoding="utf-8")
+    gd = (B.ROOT / "client" / "player_names.gd").read_text(encoding="utf-8")
+    a = [re.search(rf'var {n} = "([^"]+)"', js)[1] for n in ("FIRST", "SECOND")]
+    b = [re.search(rf'const {n} := "([^"]+)"', gd)[1] for n in ("FIRST", "SECOND")]
+    w = [x.split() for x in a]
+    check("game and server have the same name words", a == b)
+    check("every word fits the pattern, once", all(re.fullmatch("[A-Z][a-z]{2,7}", x) for l in w for x in l) and all(len(set(l)) == len(l) for l in w))
+
+    me = "Bearer " + sign_in("aa" * 32)[1]["token"]
+    ask = lambda d, who=me: call("/v2/rpc/name_set?unwrap", json.dumps(d), who)
+    bad = [{"first": "Bob", "second": "Goose"}, {"first": "Goose", "second": "Brave"}, {"first": "Brave"}, {"first": ["Brave"], "second": "Goose"},
+           {"first": "Brave Goose", "second": "Goose"}, {"first": "brave", "second": "Goose"}, []]
+    check("only our words make a name", all(ask(d)[0] == 400 for d in bad), [ask(d) for d in bad])
+    # 60 players want the same name at the same time.
+    who = ["Bearer " + sign_in(secrets.token_hex(32))[1]["token"] for _ in range(60)]
+    with ThreadPoolExecutor(16) as ex:
+        got = list(ex.map(lambda t: ask({"first": "Sunny", "second": "Fox"}, t), who))
+    names = {g[1]["name"] for g in got if g[0] == 200}
+    check("60 at once all get their own", len(names) == 60, got[:3])
+    # Half the numbers of one name are taken.
+    sql("INSERT INTO users (id, username) SELECT gen_random_uuid(), 'Happy_Owl_' || n FROM generate_series(1000, 9999) n WHERE n % 2 = 0")
+    full = ask({"first": "Happy", "second": "Owl"})
+    check("taken numbers are skipped", full[0] == 200 and int(full[1]["name"][-1]) % 2 == 1, full)
+    sql("DELETE FROM users WHERE username LIKE 'Happy_Owl_%'")
+
+
+def delete_test():
+    """An account with a name, setup, code and history, on two phones."""
+    d = phone("d", "look:baby_dragon,1,2", "name:Sleepy,Llama", "sync", "code")
+    acct, code, name = d[-1]["user"], d[-1]["out"], d[-1]["name"]
+    d2 = phone("d2", f"recover:{code}", "sync")
+    other = phone("e", "name:Jolly,Lynx", "sync")[1]["user"]
+    now = int(time.time())
+
+    def result(players, i):
+        return {"id": secrets.token_hex(16), "players": players, "weapons": [1, 0], "abilities": [0, 0], "outcome": "p1", "ticks": 1000,
+                "left": [-1, -1], "ended": now - 100 + i, "sim": 13, "hash": 5, "desyncs": 0}
+    for i in range(9):
+        server("match_result", result([acct, other], i))
+    check("no reminder after 9 matches", [x["out"] for x in phone("d", "sync", "remind")] == ["true", "false"])
+    server("match_result", result([other, acct], 9))
+    check("no reminder for someone who has a code", phone("d", "sync", "remind")[1]["out"] == "false")
+    check("one reminder for someone who hasn't, and only one", [x["out"] for x in phone("e", "sync", "remind", "remind")] == ["true", "true", "false"]
+          and phone("e", "sync", "remind")[1]["out"] == "false")
+    s = json.loads(phone("e", "stats")[0]["out"])
+    check("recent matches show the opponent's name", len(s["recent"]) == 10 and s["recent"][0]["opponent"] == name and not s["recent"][0]["deleted"], s)
+
+    check("a failed delete changes nothing", phone("d", "delete", url="http://127.0.0.1:9")[0]["out"] == "false" and phone("d", "sync")[0]["user"] == acct)
+    old = d2[1]["id"]
+    token = "Bearer " + sign_in(old)[1]["token"]
+    time.sleep(1.1)  # Nakama only cancels sign-ins from before the second of the deletion
+    gone = phone("d", "sync", "delete")[1]
+    check("deleting clears the phone", gone["out"] == "true" and gone["ask_name"] and gone["setup"]["look"] == {} and gone["id"] != d[-1]["id"], gone)
+    still = call("/v2/rpc/setup_get?unwrap", "{}", token)
+    check("and signs other phones out", still[0] == 401, still)
+    left = [t for t in sql("SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'").split()
+            if sql(f"SELECT count(*) FROM {t} x WHERE x::text LIKE '%{acct}%' OR x::text LIKE '%{name.replace(' ', '_')}%'") != "0"]
+    check("nothing about them is left in any table", not left, left)
+    s = json.loads(phone("e", "stats")[0]["out"])
+    check("their opponent keeps the matches, with a deleted player", len(s["recent"]) == 10 and all(r["deleted"] and r["opponent"] == "" for r in s["recent"])
+          and s["totals"]["all"]["wins"] == 1 and s["totals"]["all"]["losses"] == 9, s)
+    late = result([other, acct], 11)
+    check("a late result doesn't bring them back", server("match_result", late)[0] == 200
+          and sql(f"SELECT count(*) FROM storage WHERE value::text LIKE '%{acct}%'") == "0")
+    f = phone("f", f"recover:{code}")[0]
+    check("their recovery code is dead", f["out"] == "wrong", f)
+    b = phone("d2", "sync")[0]
+    check("their other phone starts a new account", b["user"] not in ("", acct) and b["name"].startswith("Sleepy Llama ") and b["name"] != "", b)
+    return [code]
 
 
 def stranger_test():
@@ -179,7 +293,7 @@ def matches_test():
     B.start_match("--short")
     ups = [("m1", 1, 2), ("m2", 3, 0), ("q1", 0, 0), ("q2", 1, 1)]
     for n, w, a in ups:
-        phone(n, f"look:baby_dragon,{w},{a}")
+        phone(n, f"look:baby_dragon,{w},{a}", "name:Fearless,Phoenix", "sync")
     ps = {}
     for i, (n, _, _) in enumerate(ups):
         ps[n] = player(n)
@@ -211,7 +325,10 @@ def matches_test():
     check("both players' totals are right", s1["totals"]["all"][want[0]] == 1 and s2["totals"]["all"][want[1]] == 1
           and sum(s1["totals"]["all"].values()) == 1 and sum(s2["totals"]["all"].values()) == 1, (end[1], s1, s2))
     check("counted under the weapon each saved", list(s1["totals"]["weapons"]) == ["1"] and list(s2["totals"]["weapons"]) == ["3"], (s1, s2))
-    check("recent matches name the opponent's account", s1["recent"][0]["opponent"] == u2 and s2["recent"][0]["opponent"] == u1, s1)
+    n1, n2 = phone("m1", "sync")[0]["name"], phone("m2", "sync")[0]["name"]
+    check("recent matches name the opponent", n1 != n2 and s1["recent"][0]["opponent"] == n2 and s2["recent"][0]["opponent"] == n1, s1)
+    seen = [re.search(r"NETRESULT .*", (PHONES / f"{n}.log").read_text(encoding="utf-8"))[0] for n in ("m1", "m2")]
+    check("and so did the match itself", f"vs={n2}" in seen[0].replace("_", " ") and f"vs={n1}" in seen[1].replace("_", " "), seen)
     check("a match both quit is kept as abandoned", sq["totals"]["all"] == {"wins": 0, "losses": 0, "draws": 0, "abandoned": 1} and sq["totals"]["left"] == 1, sq)
 
     done = next(d for d in saved if d["outcome"] != "abandoned")
@@ -268,14 +385,14 @@ def tickets_test():
     check("one account can't queue against itself", tw == "waiting|this account joined from somewhere else", tw)
 
 
-def both():
+def all_parts():
     ps = [subprocess.Popen([sys.executable, __file__, p], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8")
-          for p in ("accounts", "matches")]
-    with ThreadPoolExecutor(2) as ex:
+          for p in PARTS]
+    with ThreadPoolExecutor(3) as ex:
         outs = list(ex.map(lambda p: p.communicate()[0], ps))
     print("\n".join(outs))
     ok = all(p.returncode == 0 for p in ps)
-    print("BOTH:", "PASS" if ok else "FAIL")
+    print("ALL:", "PASS" if ok else "FAIL")
     sys.exit(0 if ok else 1)
 
 
@@ -291,6 +408,10 @@ def main():
             B.stop()
             B.start()
             check("accounts survive a server restart", phone("c", "sync")[0]["user"] == acct)
+        elif PART == "names":
+            screens_test()
+            words_test()
+            codes = delete_test()
         else:
             matches_test()
             tickets_test()
@@ -300,7 +421,7 @@ def main():
         addr = [l for l in log.splitlines() if re.search(r"client_?ip|remote_?addr", l, re.I)]
         check("logs hold no player addresses", not addr, addr[:2])
         if PART == "matches":
-            check("nor does the match server's, or any names", "127.0.0.1" not in match_log() and "Bob" not in match_log())
+            check("nor does the match server's, or any names", "127.0.0.1" not in match_log() and "Bob" not in match_log() and "Phoenix" not in match_log())
             errs = [l for l in match_log().splitlines() if "ERROR" in l]
             check("the match server had no errors", not errs, errs[:3])
     finally:
@@ -309,4 +430,4 @@ def main():
     sys.exit(1 if fails else 0)
 
 
-main() if PART else both()
+main() if PART else all_parts()

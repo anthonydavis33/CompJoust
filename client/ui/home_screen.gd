@@ -27,6 +27,7 @@ var content: Control  ## where the current tab builds its page
 var tab := "home"
 var mode := "online"
 
+var _who: Button  ## your name, top left
 var _tab_buttons := {}
 var _bg: TextureRect
 var _hero: Node2D
@@ -75,7 +76,8 @@ func _build_top_bar() -> void:
 	bar.size = Vector2(ArenaView.W, TOP_H)
 	add_child(bar)
 	var who := Button.new()
-	who.text = "  %s  " % (Profile.player_name if Profile.has_name() else "PLAYER")
+	_who = who
+	show_name()
 	who.position = Vector2(6, 4)
 	who.size = Vector2(0, TOP_H - 8)
 	who.add_theme_font_size_override("font_size", 12)
@@ -90,6 +92,10 @@ func _build_top_bar() -> void:
 	title.position = Vector2(ArenaView.W - 330, 2)
 	title.size = Vector2(320, TOP_H - 4)
 	add_child(title)
+
+
+func show_name() -> void:
+	_who.text = "  %s  " % (Profile.player_name if Profile.has_name() else "PLAYER")
 
 
 func _build_tab_bar() -> void:

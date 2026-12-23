@@ -1,7 +1,7 @@
 // Account rules for Flying With Sharp Objects. Runs inside Nakama (its built-in JavaScript, ES5).
 // Rules this file enforces (DESIGN.md "Accounts"):
 //   - The only way in is a random ID the game made up. No email, Google, Facebook, ...
-//   - Phones can't store free text anywhere: no typed names, no chat, no open storage.
+//   - Phones can't store free text anywhere: names come from word lists, no chat, no open storage.
 //   - Phones only reach the RPCs registered at the bottom. Every other call is refused.
 // Never log device IDs, recovery codes or addresses.
 
@@ -20,6 +20,12 @@ var HISTORY = "history";      // one per player per match, newest first: their s
 var TOTALS = "totals";        // one per player: wins, losses, draws, per weapon
 var KEEP_DAYS = { match: 90, history: 90, recording: 30 };
 var TICKET_SEC = 60;
+
+// Player names are "First Second 1234": two words the player picks plus a number we pick. Every pair must be
+// fine for a seven-year-old to see. The same lists are in client/player_names.gd (tools/backend_test.py compares them).
+var FIRST = "Bold Bouncy Brave Breezy Bright Calm Cheery Clever Cosmic Daring Dizzy Eager Epic Fancy Fearless Fierce Frosty Gentle Giddy Golden Happy Jolly Keen Kind Lively Loyal Lucky Merry Mighty Nimble Noble Peppy Plucky Polite Quick Quiet Royal Rusty Silly Sleepy Snowy Speedy Stormy Sturdy Sunny Swift Witty Zippy".split(" ");
+var SECOND = "Arrow Badger Banner Bard Bear Castle Comet Dragon Eagle Falcon Feather Finch Fox Gander Goose Griffin Hawk Heron Jester Kestrel Kite Lantern Lion Llama Lynx Meteor Moose Otter Owl Panda Parrot Pegasus Phoenix Pigeon Puffin Quill Raven Robin Rocket Shield Sparrow Stork Swan Tiger Toucan Turtle Wolf Wyvern".split(" ");
+var BAD_NUMBERS = /69|666|88|420|911|1312|8008/;
 
 var INVALID = 3, NOT_FOUND = 5, DENIED = 7, TOO_MANY = 8, UNAVAILABLE = 14;
 
@@ -100,8 +106,69 @@ function priv(collection, key, userId, value) {  // permission 0 = phones can ne
     return { collection: collection, key: key, userId: userId, value: value, permissionRead: 0, permissionWrite: 0 };
 }
 
+// ---------------------------------------------------------------- names
+
+// The name is kept as the Nakama username ("Brave_Goose_4821"), which the database keeps unique.
+// Accounts start with a random one that doesn't look like this: no name yet.
+function shown(username) {
+    return /^[A-Z][a-z]+_[A-Z][a-z]+_[0-9]{4}$/.test(username) ? username.replace(/_/g, " ") : "";
+}
+
+// {account id: name}. Accounts that no longer exist are missing.
+function namesOf(nk, ids) {
+    var out = {};
+    if (ids.length > 0) {
+        nk.usersGetId(ids).forEach(function (u) { out[u.userId] = shown(u.username); });
+    }
+    return out;
+}
+
+// {first, second} -> {name}. Asking again for the words you have keeps your number.
+function rpcNameSet(ctx, logger, nk, payload) {
+    var user = needUser(ctx);
+    var d = parse(payload);
+    if (FIRST.indexOf(d.first) < 0 || SECOND.indexOf(d.second) < 0) {
+        fail("not a name we offer", INVALID);
+    }
+    var words = d.first + " " + d.second;
+    var now = namesOf(nk, [user])[user];
+    if (now === undefined) {
+        fail("no such account", DENIED);
+    }
+    if (now.slice(0, -5) === words) {
+        return JSON.stringify({ name: now });
+    }
+    for (var i = 0; i < 60; i++) {
+        var b = new Uint8Array(nk.secureRandomBytes(4));
+        var number = String(1000 + (((b[0] << 24) | (b[1] << 16) | (b[2] << 8) | b[3]) >>> 0) % 9000);
+        if (BAD_NUMBERS.test(number)) {
+            continue;
+        }
+        try {
+            nk.accountUpdateId(user, words.replace(" ", "_") + "_" + number, null, null, null, null, null, null);
+            return JSON.stringify({ name: words + " " + number });
+        } catch (e) {
+            // someone has it: try another number
+        }
+    }
+    fail("busy, try again", UNAVAILABLE);
+}
+
+// ---------------------------------------------------------------- setup and recovery
+
+function played(totals) {
+    return totals === null ? 0 : totals.all.wins + totals.all.losses + totals.all.draws;
+}
+
+// Asked at each launch. `code` is the hash of the current recovery code, so the phone can tell
+// whether the code it remembers still works. "" = none made yet.
 function rpcSetupGet(ctx, logger, nk, payload) {
-    return JSON.stringify({ setup: readOne(nk, SETUP, "main", needUser(ctx)) });
+    var user = needUser(ctx);
+    var code = readOne(nk, RECOVERY, "current", user);
+    return JSON.stringify({
+        setup: readOne(nk, SETUP, "main", user), name: namesOf(nk, [user])[user] || "",
+        played: played(readOne(nk, TOTALS, "main", user)), code: code === null ? "" : code.hash
+    });
 }
 
 function rpcSetupSave(ctx, logger, nk, payload) {
@@ -160,6 +227,25 @@ function rpcRecoveryRedeem(ctx, logger, nk, payload) {
         fail("wrong code", NOT_FOUND);
     }
     nk.linkDevice(hit.user, d.new_id);
+    return JSON.stringify({ name: namesOf(nk, [hit.user])[hit.user] || "" });
+}
+
+// Everything about the player goes, at once and for good. Their matches stay for the opponents
+// and for checking bugs, without saying who it was. Safe to repeat if it stops half way.
+function rpcAccountDelete(ctx, logger, nk, payload) {
+    var user = needUser(ctx);
+    // Both sides of a match have the same history key, so this only touches this player's opponents.
+    nk.sqlExec("UPDATE storage o SET value = o.value || '{\"opponent\": \"\"}'::jsonb FROM storage mine"
+        + " WHERE mine.collection = 'history' AND mine.user_id = $1::uuid AND o.collection = 'history' AND o.key = mine.key"
+        + " AND o.user_id <> mine.user_id AND o.value->>'opponent' = $2", [user, user]);
+    nk.sqlExec("UPDATE storage m SET value = replace(m.value::text, $2, $3)::jsonb FROM storage mine"
+        + " WHERE mine.collection = 'history' AND mine.user_id = $1::uuid AND m.collection = 'match'"
+        + " AND m.key = mine.value->>'match'", [user, user, NOBODY]);
+    var code = readOne(nk, RECOVERY, "current", user);
+    if (code !== null) {
+        nk.storageDelete([{ collection: RECOVERY, key: code.hash, userId: NOBODY }]);
+    }
+    nk.accountDeleteId(user, false);  // takes the sign-in IDs, setup, totals and history along, and signs every phone out
     return "{}";
 }
 
@@ -183,7 +269,7 @@ function rpcMatchTicket(ctx, logger, nk, payload) {
     }
     var now = Math.floor(Date.now() / 1000);
     var body = nk.base64UrlEncode(JSON.stringify({
-        account: user, name: "", look: setup.look, arena: setup.arena, weapon: setup.weapon, ability: setup.ability,
+        account: user, name: namesOf(nk, [user])[user] || "", look: setup.look, arena: setup.arena, weapon: setup.weapon, ability: setup.ability,
         made: now, until: now + TICKET_SEC, id: hex(nk.secureRandomBytes(16))
     }), false);
     return JSON.stringify({ ticket: body + "." + hex(nk.hmacSha256Hash(body, ctx.env.ticket_key)) });
@@ -235,15 +321,17 @@ function rpcMatchResult(ctx, logger, nk, payload) {
         if (d.recording !== null && typeof d.recording === "object") {
             writes.push(priv(RECORDING, d.id, NOBODY, d.recording));
         }
-        var known = nk.usersGetId(match.players).map(function (u) { return u.userId; });
+        // An account deleted while the match was on (or while the result waited): leave no trace of it.
+        var known = Object.keys(namesOf(nk, d.players));
+        match.players = d.players.map(function (id) { return known.indexOf(id) < 0 ? NOBODY : id; });
         for (var p = 0; p < 2; p++) {
-            if (known.indexOf(match.players[p]) < 0) {
-                continue;  // that account was deleted while the match was on
+            if (match.players[p] === NOBODY) {
+                continue;
             }
             var score = match.outcome === "draw" ? "draws" : match.outcome === "abandoned" ? "abandoned" : match.outcome === "p" + (p + 1) ? "wins" : "losses";
             // Counting down makes the newest match sort first.
             writes.push(priv(HISTORY, ("0000000000" + (9999999999 - ended)).slice(-10) + "-" + d.id, match.players[p], {
-                match: d.id, opponent: match.players[1 - p], result: score, weapon: match.weapons[p], opponent_weapon: match.weapons[1 - p],
+                match: d.id, opponent: match.players[1 - p] === NOBODY ? "" : match.players[1 - p], result: score, weapon: match.weapons[p], opponent_weapon: match.weapons[1 - p],
                 ticks: match.ticks, left: match.left[p] >= 0, ended: ended
             }));
             var now = nk.storageRead([{ collection: TOTALS, key: "main", userId: match.players[p] }]);
@@ -280,12 +368,20 @@ function rpcCleanup(ctx, logger, nk, payload) {
     return JSON.stringify(out);
 }
 
+// `opponent` is their name now: "" if they haven't picked one. `deleted` = that account is gone.
 function rpcStatsGet(ctx, logger, nk, payload) {
     var user = needUser(ctx);
-    var list = nk.storageList(user, HISTORY, 20);
+    var recent = (nk.storageList(user, HISTORY, 20).objects || []).map(function (o) { return o.value; });
+    var ids = recent.map(function (m) { return m.opponent; }).filter(function (id) { return id !== ""; });
+    var names = namesOf(nk, ids);
     return JSON.stringify({
         totals: readOne(nk, TOTALS, "main", user) || { all: emptyScore(), weapons: {}, left: 0 },
-        recent: (list.objects || []).map(function (o) { return o.value; })
+        recent: recent.map(function (m) {
+            return {
+                opponent: names[m.opponent] || "", deleted: names[m.opponent] === undefined, result: m.result, weapon: m.weapon,
+                opponent_weapon: m.opponent_weapon, ticks: m.ticks, left: m.left, ended: m.ended
+            };
+        })
     });
 }
 
@@ -294,6 +390,8 @@ function InitModule(ctx, logger, nk, initializer) {
     initializer.registerBeforeAuthenticateDevice(beforeDevice);
     initializer.registerRpc("setup_get", rpcSetupGet);
     initializer.registerRpc("setup_save", rpcSetupSave);
+    initializer.registerRpc("name_set", rpcNameSet);
+    initializer.registerRpc("account_delete", rpcAccountDelete);
     initializer.registerRpc("recovery_create", rpcRecoveryCreate);
     initializer.registerRpc("recovery_redeem", rpcRecoveryRedeem);
     initializer.registerRpc("match_ticket", rpcMatchTicket);

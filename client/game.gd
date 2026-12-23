@@ -440,12 +440,13 @@ func _refresh_end_label() -> void:
 
 ## Dev: one machine-readable line for tools/net_test, then quit.
 func _auto_quit_report() -> void:
-	print("NETRESULT player=%d result=%s tick=%d hash=%s server_tick=%d server_hash=%s match=%s rollbacks=%d max_depth=%d resim=%d stalls=%d sync_skips=%d desync=%s note=%s" % [
+	print("NETRESULT player=%d result=%s tick=%d hash=%s server_tick=%d server_hash=%s match=%s rollbacks=%d max_depth=%d resim=%d stalls=%d sync_skips=%d desync=%s note=%s vs=%s" % [
 		local_player() + 1, Replay.result_text(state.result), state.tick, SimHash.to_hex(state.checksum()),
 		int(net_result.get("tick", -1)), SimHash.to_hex(int(net_result.get("hash", 0))),
 		"yes" if int(net_result.get("hash", -1)) == state.checksum() else "NO",
 		session.rollbacks, session.max_depth, session.resimulated, stalls, sync_skips,
-		"none" if net_desync.is_empty() else str(net_desync), net_note if net_note != "" else "-"])
+		"none" if net_desync.is_empty() else str(net_desync), net_note if net_note != "" else "-",
+		player_name(1 - local_player()).replace(" ", "_")])
 	auto_quit = false
 	if auto_rematch:
 		_request_rematch()
@@ -493,7 +494,7 @@ func player_name(p: int) -> String:
 		"online":
 			if p == local_player():
 				return Profile.player_name if Profile.has_name() else "YOU"
-			var n := Profile.sanitize(str(net_info.get("opponent_name", "")))
+			var n := Profile.sanitize(str(net_info.get("opponent_name", "")), Profile.MAX_SHOWN)
 			return n if n != "" else "OPPONENT"
 		"bot":
 			if p == 1:

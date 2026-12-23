@@ -1,11 +1,12 @@
 class_name Profile
 extends RefCounted
 ## The local player's profile: display name (shown on the VS intro, the win banner and to
-## online opponents). Cosmetics live in Cosmetics (loadout P1 = you). Saved in user://profile.cfg.
-## Later this moves to an account on the backend (Nakama); keep it small.
+## online opponents). Cosmetics live in Cosmetics (loadout P1 = you). A typed name is saved in
+## user://profile.cfg; with an account (AccountClient) the name is picked from word lists instead.
 
 const PATH := "user://profile.cfg"
-const MAX_LEN := 14
+const MAX_LEN := 14  ## typed names
+const MAX_SHOWN := 22  ## names from an account ("Fearless Phoenix 4821")
 
 static var player_name := ""
 static var _loaded := false
@@ -25,6 +26,12 @@ static func has_name() -> bool:
 	return player_name != ""
 
 
+## The account's name for this run. The account keeps it, so it isn't saved here.
+static func use_account_name(n: String) -> void:
+	_loaded = true
+	player_name = n
+
+
 ## (Not "set_name": Profile is a script Resource, and Profile.set_name() calls Resource.set_name.)
 static func save_player_name(n: String) -> void:
 	ensure_loaded()
@@ -34,10 +41,10 @@ static func save_player_name(n: String) -> void:
 	cf.save(PATH)
 
 
-## Letters (any language), digits, space, - _ . ; collapsed spaces; at most MAX_LEN.
+## Letters (any language), digits, space, - _ . ; collapsed spaces; at most `most`.
 ## The server runs the same filter on names it relays. (No profanity filter yet:
 ## needed before public release - see DESIGN.md.)
-static func sanitize(n: String) -> String:
+static func sanitize(n: String, most := MAX_LEN) -> String:
 	var out := ""
 	for i in n.length():
 		var c := n[i]
@@ -46,6 +53,6 @@ static func sanitize(n: String) -> String:
 			or (code >= 48 and code <= 57) or c.to_upper() != c.to_lower()
 		if ok and not (c == " " and (out == "" or out.ends_with(" "))):
 			out += c
-		if out.length() >= MAX_LEN:
+		if out.length() >= most:
 			break
 	return out.strip_edges()

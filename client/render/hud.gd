@@ -215,6 +215,8 @@ func _draw_victory(font: Font) -> void:
 	var center := Vector2(320, banner_y(w))
 	draw_set_transform(center, 0.0, Vector2(sc, sc))
 	var size := 36
+	while font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x > 600.0:  # long names
+		size -= 1
 	var width := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
 	var at := Vector2(-width * 0.5, size * 0.35)
 	var a := k

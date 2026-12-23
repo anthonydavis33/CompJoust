@@ -6,22 +6,24 @@
   python tools/backend.py status
   python tools/backend.py play       start them, then the game signed in to them
   python tools/backend.py play two   the same with a second window: another player with its own save folder
+  python tools/backend.py phone      start them for the phone on USB (an installed debug build); "phone off" undoes it
   python tools/backend.py reset      delete the local accounts (asks first)
 
-Add --test (or --test2) for a throwaway copy on other ports (tools/backend_test.py uses it).
+Add --test (or --test2, --test3) for a throwaway copy on other ports (tools/backend_test.py uses it).
 Programs live in build/backend (not in git); see README "Account server". Both listen on
-127.0.0.1 only, so nothing outside this PC can reach them.
+127.0.0.1 only, so nothing outside this PC can reach them. The match server is open to your Wi-Fi,
+but lets in only players signed in to this account server.
 """
-import hashlib, json, os, secrets, shutil, socket, subprocess, sys, tarfile, time, urllib.request, zipfile
+import hashlib, json, os, re, secrets, shutil, socket, subprocess, sys, tarfile, time, urllib.request, zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 HOME = ROOT / "build" / "backend"
 PG = HOME / "pg" / "pgsql" / "bin"
 NAKAMA = HOME / "nakama" / "nakama.exe"
-TEST = next((a for a in ("--test", "--test2") if a in sys.argv), "")
-DATA = HOME / {"": "data", "--test": "data_test", "--test2": "data_test2"}[TEST]
-OFFSET = {"": 0, "--test": 100, "--test2": 200}[TEST]
+TEST = next((a for a in ("--test", "--test2", "--test3") if a in sys.argv), "")
+DATA = HOME / {"": "data", "--test": "data_test", "--test2": "data_test2", "--test3": "data_test3"}[TEST]
+OFFSET = {"": 0, "--test": 100, "--test2": 200, "--test3": 300}[TEST]
 PG_PORT, API_PORT, CONSOLE_PORT, MATCH_PORT = 55432 + OFFSET, 7350 + OFFSET, 7360 + OFFSET, 7777 + OFFSET
 URL = f"http://127.0.0.1:{API_PORT}"
 GODOT = os.environ.get("GODOT", r"C:\Users\antho\Documents\Godot_v4.7.2-stable_win64.exe\Godot_v4.7.2-stable_win64_console.exe")
@@ -190,6 +192,31 @@ def game_flags() -> list:
     return [f"--account={URL}", f"--accountkey={keys()['server_key']}", f"--matchserver=127.0.0.1:{MATCH_PORT}"]
 
 
+def phone(on: bool):
+    """The phone reaches the account server through the USB cable (adb), so nothing is opened on the Wi-Fi,
+    and the match server over Wi-Fi like any LAN game. The game reads its flags from a file in its own folder."""
+    sdk = os.environ.get("ANDROID_HOME") or os.path.join(os.environ["LOCALAPPDATA"], "Android", "Sdk")
+    adb = [os.path.join(sdk, "platform-tools", "adb.exe")]
+    if not re.search(r"\tdevice$", run(*adb, "devices"), re.M):
+        sys.exit("No phone found. Plug it in, unlock it and check that USB debugging is on.")
+    pkg = ["shell", "run-as", "com.compjoust.prototype"]
+    run(*adb, "shell", "am", "force-stop", pkg[2])
+    if not on:
+        run(*adb, *pkg, "rm", "-f", "files/dev_args.txt")
+        subprocess.run(adb + ["reverse", "--remove", f"tcp:{API_PORT}"], capture_output=True)
+        print("the phone is back to playing without an account")
+        return
+    start()
+    start_match()
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        s.connect(("192.0.2.1", 9))  # sends nothing: it only asks Windows which address it would use
+        lan = s.getsockname()[0]
+    run(*adb, "reverse", f"tcp:{API_PORT}", f"tcp:{API_PORT}")
+    flags = "\n".join(game_flags()[:2] + [f"--matchserver={lan}:{MATCH_PORT}"])
+    run(*adb, *pkg, "sh", "-c", "'cat > files/dev_args.txt'", input=flags)
+    print(f"ready: open the game on the phone (cable in, same Wi-Fi as this PC, {lan}). Undo: python tools/backend.py phone off")
+
+
 if __name__ == "__main__":
     cmd = next((a for a in sys.argv[1:] if not a.startswith("--")), "")
     if cmd == "install":
@@ -204,6 +231,8 @@ if __name__ == "__main__":
               "| match server", "up" if our_pid("match", Path(GODOT)) else "down")
     elif cmd == "reset":
         reset()
+    elif cmd == "phone":
+        phone("off" not in sys.argv)
     elif cmd == "play":
         start()
         start_match()

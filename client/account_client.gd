@@ -4,15 +4,19 @@ extends Node
 ## "Accounts"). There is no sign-up: the game makes up a random ID once, keeps it in
 ## user://account.cfg and signs in with it. Nothing about the person or the phone is sent.
 ##
-## It saves the setup (P1 look, arena, weapon, ability) and brings it back on another phone
-## after a recovery code. Everything works without it: with no server or no connection the
+## It saves the name and setup (P1 look, arena, weapon, ability) and brings them back on another
+## phone after a recovery code. Everything works without it: with no server or no connection the
 ## game just uses the files on the phone and tries again later.
 ##
 ## The ID and the recovery code work like passwords: never print or show the ID.
 
 signal setup_applied  ## the saved setup came from the server and replaced the one on this phone
 
+signal name_changed  ## Profile.player_name is new
+
 const PATH := "user://account.cfg"
+const DEV_ARGS := "user://dev_args.txt"
+const REMIND_AFTER := 10  ## matches, before we remind the player to save a recovery code
 const TICK_SEC := 2.0
 const RETRY_SEC := 30.0  ## after a failed try
 
@@ -22,7 +26,14 @@ var server_key := ""
 var can_apply := func() -> bool: return true
 var state := "off"  ## off, offline, ready
 var user_id := ""
+var paused := false  ## no syncing: the player is choosing a name, or has just deleted their account
+var played := 0  ## finished online matches, as of launch
 
+var _name := ""  ## "Brave Goose 4821", or just the words until the server has added the number
+var _want_name := ""  ## words chosen here that the server doesn't have yet
+var _code := ""  ## the recovery code last made or used on this phone, to show it again
+var _code_hash := ""  ## the server's hash of the code that works now; "" = none
+var _reminded := false
 var _device_id := ""
 var _token := ""
 var _synced := ""  ## hash of the setup both sides last agreed on; "" = never (the server's wins)
@@ -36,7 +47,7 @@ var _wait := 0.0
 ## the live address gets built in when the real server exists.
 static func config() -> Dictionary:
 	var d := {}
-	for a in OS.get_cmdline_user_args():
+	for a in dev_args():
 		if a.begins_with("--account="):
 			d["url"] = a.substr("--account=".length())
 		elif a.begins_with("--accountkey="):
@@ -44,13 +55,24 @@ static func config() -> Dictionary:
 	return d if d.has("url") and d.has("key") else {}
 
 
+## Command line flags, plus on a phone (which has no command line) those in user://dev_args.txt,
+## one per line. `python tools/backend.py phone` writes it. Debug builds only.
+static func dev_args() -> PackedStringArray:
+	var out := OS.get_cmdline_user_args()
+	if OS.is_debug_build() and FileAccess.file_exists(DEV_ARGS):
+		for line in FileAccess.get_file_as_string(DEV_ARGS).split("\n", false):
+			out.append(line.strip_edges())
+	return out
+
+
 func _ready() -> void:
 	_load()
+	Profile.use_account_name(_name)
 
 
 func _process(delta: float) -> void:
 	_wait -= delta
-	if _wait > 0.0 or _working or url == "":
+	if _wait > 0.0 or _working or paused or url == "":
 		return
 	_wait = TICK_SEC
 	if not await sync():
@@ -72,24 +94,33 @@ func sync() -> bool:
 func _sync() -> bool:
 	if _token == "" and not await _sign_in():
 		return false
-	if _dev_setup():
-		return true
-	var mine := local_setup()
-	if _synced != "" and _hash(mine) != _synced:  # changed on this phone
-		_incoming = {}
-		return await _push(mine)
+	var before := _hash(local_setup())
+	var fresh := false
 	if not _pulled:
 		var r := await _rpc("setup_get", {})
 		if not r["ok"]:
 			return false
-		var s: Variant = r["data"].get("setup")
-		if not (s is Dictionary):  # a new account
-			return await _push(mine)
 		_pulled = true
-		_incoming = _clean(s)
+		played = int(r["data"].get("played", 0))
+		_code_hash = str(r["data"].get("code", ""))
+		_server_name(str(r["data"].get("name", "")))
+		var s: Variant = r["data"].get("setup")
+		fresh = not (s is Dictionary)
+		_incoming = {} if fresh else _clean(s)
+	if _want_name != "" and not await _claim_name():
+		return false
+	if _dev_setup():
+		return true
+	var mine := local_setup()
+	if fresh or (_synced != "" and _hash(mine) != _synced):  # a new account, or changed on this phone
+		_incoming = {}
+		if not await _push(mine):
+			_pulled = not fresh  # a new account: ask again, or its first setup would never be sent
+			return false
+		return true
 	if not _incoming.is_empty() and can_apply.call():
-		if _hash(local_setup()) == _hash(mine):  # not changed while we were asking
-			if _hash(_incoming) != _hash(mine):
+		if _hash(mine) == before:  # not changed while we were asking
+			if _hash(_incoming) != before:
 				_apply(_incoming)
 				setup_applied.emit()
 			_set_synced(_hash(_incoming))
@@ -103,7 +134,6 @@ func _push(setup: Dictionary) -> bool:
 	var r := await _rpc("setup_save", setup)
 	if r["ok"]:
 		_set_synced(_hash(setup))
-		_pulled = true
 	return r["ok"]
 
 
@@ -116,6 +146,54 @@ func match_ticket() -> String:
 		return ""
 	var r := await _rpc("match_ticket", {})
 	return str(r["data"].get("ticket", "")) if r["ok"] else ""
+
+
+# ---------------------------------------------------------------- name
+
+func needs_name() -> bool:
+	return _name == ""
+
+
+## Take a name from the word lists. Works offline: the number follows once the server has it.
+func choose_name(first: String, second: String) -> void:
+	var words := "%s %s" % [first, second]
+	paused = false
+	_wait = 0.0
+	if _name == words or _name.begins_with(words + " "):
+		return
+	_want_name = words
+	_set_name(words)
+
+
+func _set_name(n: String) -> void:
+	_name = n
+	_save()
+	if Profile.player_name != n:
+		Profile.use_account_name(n)
+		name_changed.emit()
+
+
+## What the server calls us. A name chosen here and not sent yet wins. If the server has none
+## (this account was deleted from another phone, say), ask for the one we had.
+func _server_name(n: String) -> void:
+	if _want_name != "":
+		return
+	if n != "":
+		_set_name(n)
+	elif _name != "":
+		_want_name = " ".join(PlayerNames.words(_name))
+
+
+func _claim_name() -> bool:
+	var asked := _want_name
+	var w := asked.split(" ")
+	var r := await _rpc("name_set", {"first": w[0], "second": w[1]})
+	if not r["ok"] and r["code"] != 400:
+		return false
+	if _want_name == asked:  # not changed again meanwhile
+		_want_name = ""
+		_set_name(str(r["data"].get("name", "")) if r["ok"] else "")  # 400: a word the server doesn't offer
+	return true
 
 
 ## {totals, recent} as recorded by the server, or {} when offline.
@@ -131,7 +209,63 @@ func create_recovery_code() -> String:
 	if _token == "" and not await _sign_in():
 		return ""
 	var r := await _rpc("recovery_create", {})
-	return str(r["data"].get("code", "")) if r["ok"] else ""
+	if not r["ok"]:
+		return ""
+	_code = str(r["data"].get("code", ""))
+	_code_hash = _hash_code(_code)
+	_save()
+	return _code
+
+
+## The state of the recovery code: "none" (never made), "known" (saved_code() works), "other"
+## (a newer one was made on another phone) or "offline".
+func code_state() -> String:
+	if _token == "" and not await _sign_in():
+		return "offline"
+	var r := await _rpc("setup_get", {})
+	if not r["ok"]:
+		return "offline"
+	_code_hash = str(r["data"].get("code", ""))
+	if _code_hash == "":
+		return "none"
+	return "known" if _hash_code(_code) == _code_hash else "other"
+
+
+func saved_code() -> String:
+	return _code
+
+
+static func _hash_code(code: String) -> String:
+	return code.replace("-", "").sha256_text()
+
+
+## True once: the player has something to lose and no recovery code yet.
+func should_remind() -> bool:
+	if _reminded or state != "ready" or played < REMIND_AFTER or _code_hash != "":
+		return false
+	_reminded = true
+	_save()
+	return true
+
+
+## Delete the account on the server and everything about it on this phone. False = the server didn't
+## confirm, and nothing changed here. Nothing is sent afterwards until a new name is chosen.
+func delete_account() -> bool:
+	while _working:
+		await get_tree().process_frame
+	_working = true
+	var ok := _token != "" or await _sign_in()
+	if ok:
+		var r := await _rpc("account_delete", {})
+		ok = r["ok"]
+	_working = false
+	if not ok:
+		return false
+	paused = true
+	DirAccess.remove_absolute(Profile.PATH)  # a name typed before there were accounts
+	_become(_new_id(), "", "")
+	_apply({"look": {}, "arena": {}, "weapon": SimStep.WEAPON_LANCE, "ability": SimStep.ABILITY_BLINK})
+	return true
 
 
 ## Switch this phone to the account behind `code`. Returns "ok", "wrong", "wait" (too many
@@ -156,14 +290,34 @@ func _recover(code: String) -> String:
 			404, 400: return "wrong"
 			429: return "wait"
 		return "offline"
-	_device_id = fresh
+	# (The name comes with the answer, so we have it even if the app closes right now.)
+	_become(fresh, str(r["data"].get("name", "")), _tidy_code(code))
+	return "ok"
+
+
+## From now on this phone is the account behind `id`.
+func _become(id: String, player_name: String, code: String) -> void:
+	_device_id = id
 	_token = ""
 	user_id = ""
+	state = "offline"
+	played = 0
 	_pulled = false
 	_incoming = {}
 	_synced = ""  # never agreed: the account's setup replaces this phone's
-	_save()
-	return "ok"
+	_want_name = ""
+	_code = code
+	_code_hash = ""
+	_reminded = false
+	_set_name(player_name)  # saves
+
+
+static func _tidy_code(code: String) -> String:
+	var out := ""
+	for c in code.to_upper():
+		if (c >= "A" and c <= "Z") or (c >= "0" and c <= "9"):
+			out += ("-" if out.length() % 5 == 4 else "") + c
+	return out
 
 
 # ---------------------------------------------------------------- setup
@@ -227,14 +381,22 @@ func _sign_in() -> bool:
 	if not r["ok"] or str(r["data"].get("token", "")) == "":
 		return false
 	_token = str(r["data"]["token"])
+	var was := user_id
 	user_id = _user_of(_token)
+	if was != "" and was != user_id:  # the account was deleted from another phone: this is a new one
+		_pulled = false
+		_code = ""
+		_reminded = false
 	return true
 
 
 func _rpc(id: String, args: Dictionary) -> Dictionary:
 	var path := "/v2/rpc/%s?unwrap" % id
 	var r := await _post(path, "Bearer " + _token, JSON.stringify(args))
-	if r["code"] == 401:  # the session ran out: sign in again, once
+	# The session ran out (after an hour): sign in again, once. No answer (0) can mean the same: the
+	# server may hang up on a refused call before its answer arrives. Every call is safe to repeat.
+	# 403: the account was deleted within a second of signing in, which the server's own check misses.
+	if r["code"] in [0, 401, 403]:
 		if not await _sign_in():
 			return {"ok": false, "code": 0, "data": {}}
 		r = await _post(path, "Bearer " + _token, JSON.stringify(args))
@@ -283,6 +445,10 @@ func _load() -> void:
 		if cf.load(p) == OK and str(cf.get_value("account", "id", "")).length() == 64:
 			_device_id = str(cf.get_value("account", "id"))
 			_synced = str(cf.get_value("account", "synced", ""))
+			_name = str(cf.get_value("account", "name", ""))
+			_want_name = str(cf.get_value("account", "want_name", ""))
+			_code = str(cf.get_value("account", "code", ""))
+			_reminded = bool(cf.get_value("account", "reminded", false))
 			return
 	_device_id = _new_id()
 	_save()
@@ -293,6 +459,10 @@ func _save() -> void:
 	var cf := ConfigFile.new()
 	cf.set_value("account", "id", _device_id)
 	cf.set_value("account", "synced", _synced)
+	cf.set_value("account", "name", _name)
+	cf.set_value("account", "want_name", _want_name)
+	cf.set_value("account", "code", _code)
+	cf.set_value("account", "reminded", _reminded)
 	if cf.save(PATH + ".new") == OK:
 		DirAccess.rename_absolute(PATH + ".new", PATH)
 

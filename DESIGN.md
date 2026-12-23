@@ -627,23 +627,25 @@ There is no vibration in replays or bot-vs-bot. In Local 2P both riders count as
 
 ## Accounts
 
-Design approved by the user 2026-12-23, built in stages. **Stages A (automatic accounts) and B (tickets and recorded results) are built, on the PC only. No released build uses them:** the game needs the dev flags `--account=URL --accountkey=KEY`, and the match server needs `--accounts=FILE`. Without them both work as before, and old and new builds still play together (tested both ways, 2026-12-23).
+Design approved by the user 2026-12-23, built in stages. **Stages A (automatic accounts), B (tickets and recorded results) and C (names, stats, recovery and delete screens) are built, on the PC only; C is not yet tried on a phone. No released build uses them:** the game needs the dev flags `--account=URL --accountkey=KEY`, and the match server needs `--accounts=FILE`. Without them both work as before, and old and new builds still play together (tested both ways, 2026-12-23).
 
 **Principles** (the game is for about age 7+, so nothing personal is collected):
 - **Automatic.** The game makes a random 256-bit ID on first launch, keeps it in `user://account.cfg` and signs in with it. It isn't based on the phone. No email, Google link or password.
 - **Recovery code** to change phones, e.g. `K7QM-4TXR-9HWP-3DNC`: 16 characters from 30 that aren't easily confused, about 78 bits. The server keeps only a hash. A new code cancels the old one. Lose the phone without the code and the account is lost.
-- **Names will be picked from word lists** (stage C). Until then the server never receives a name.
+- **Names are picked from word lists**, never typed, so they need no filter and can't give away who a child is.
 - **Everything works offline.** Changes made offline are sent at the next connection.
 
 **Pieces:**
 
 | File | Job |
 |---|---|
-| `backend/fwso.js` | The rules, run inside Nakama 3.43.1. Phones can call `setup_get`, `setup_save`, `recovery_create`, `recovery_redeem`, `match_ticket` and `stats_get`; the match server `match_result` and `cleanup`. |
+| `backend/fwso.js` | The rules, run inside Nakama 3.43.1. Phones can call `setup_get`, `setup_save`, `name_set`, `account_delete`, `recovery_create`, `recovery_redeem`, `match_ticket` and `stats_get`; the match server `match_result` and `cleanup`. |
 | `net/account_gate.gd` | `AccountGate`: the match server's side. Checks tickets, reports results. |
 | `client/account_client.gd` | `AccountClient`: sign-in, syncing the setup, recovery, tickets, stats. Plain HTTP requests, no Nakama addon. |
+| `client/ui/account_pages.gd` | `AccountPages`: name picker, stats, recovery code (show, enter), delete. |
+| `client/player_names.gd` | The name words. The same lists are in `fwso.js`; the test compares them. |
 | `tools/backend.py` | Installs, starts and stops Nakama, PostgreSQL 17 and a match server on the PC. Makes random keys in `build/backend` (not in git). Nakama and PostgreSQL listen on 127.0.0.1 only. |
-| `tools/backend_test.py` | End-to-end test against throwaway copies (about a minute). |
+| `tools/backend_test.py` | End-to-end test against throwaway copies, three parts at once (about a minute). `tests/account_screens.gd` presses the real menus' buttons. |
 
 **Decisions:**
 - **Everything else in Nakama is refused.** It offers email sign-up, chat, display names, groups and open storage to any phone by default. `fwso.js` blocks each one; open one only when a feature needs it. A typed username sent along with a sign-in is dropped. After upgrading Nakama, run the test: it tries every route.
@@ -658,7 +660,7 @@ Design approved by the user 2026-12-23, built in stages. **Stages A (automatic a
 1. The game saves any changed setup, then asks the account server for a **ticket**: account, look, arena, weapon and ability as saved there, signed (HMAC-SHA256). It works once and for 60 s.
 2. HELLO carries only the ticket. The match server checks the signature and uses nothing else the phone says.
 3. An account can't play itself for free wins: a second connection takes over from a waiting one and is refused during a match.
-- Names are blank for now (the opponent shows as OPPONENT) until the name picker in stage C.
+- The ticket carries the player's name, so nobody can show up under another one.
 - `NetProtocol.PROTOCOL` stays 3 so testers aren't cut off. Raise it when the live server starts requiring tickets.
 
 **Recording a result (stage B):**
@@ -671,11 +673,25 @@ Design approved by the user 2026-12-23, built in stages. **Stages A (automatic a
 
 **Database: PostgreSQL** (user decision, 2026-12-23: try it, and switch to CockroachDB if it doesn't work). Nakama officially supports CockroachDB and calls PostgreSQL unofficial. The account rules use Nakama's storage, plus one cleanup query to re-check if we switch.
 
-**Not done yet:** removing accounts unused for 24 months, and removing a deleted account's ID from opponents' histories (stage C).
+**Names (stage C):**
+- "Brave Goose 4821": two words the player picks (48 x 48) and a number the server picks, so each name is unique. Numbers with a rude or hateful meaning are skipped.
+- Every pair must be fine for a seven-year-old: no colours, body sizes or rank names, and no pairs that mean something ("Grand Wizard"). Add a word to `fwso.js` first; never remove one players have.
+- Picking works offline; the number follows at the next connection. Names can be changed at any time.
+- First launch: pick a name, then the tutorial. "I have a recovery code" is on the same screen. The look is chosen later in Profile.
+
+**Screens (stage C):**
+- **Stats** (Profile): totals, per weapon, last 20 matches. Phones get opponents' names, not account IDs.
+- **Recovery code** (Settings > Move to a new phone): the phone remembers its code, so it can be shown again without cancelling the one written down. It asks the server whether that code still works. Codes are typed on our own keys, because the phone's keyboard would cover the screen.
+- **Reminder**, once, when leaving an online match, if the player had 10 or more finished matches at launch and has no code. The one before a first purchase comes with the shop.
+- **Delete** (Settings): two steps, with the buttons swapped on the second so a double tap can't confirm. Removes the account, name, setup, totals, history and code at once and signs out every phone. Opponents keep the match, with "Deleted player". The phone goes back to the first screen and sends nothing until a new name is picked. A second phone that was signed in starts a new account with the same two words.
+
+**Trying it on a phone:** `python tools/backend.py phone`, with a debug build installed. The account server is reached through the USB cable, so nothing new is opened on the Wi-Fi; matches go over Wi-Fi. The game reads its flags from `user://dev_args.txt` (debug builds only). Not run yet.
+
+**Not done yet:** removing accounts unused for 24 months (before launch).
 
 **Unexplained (2026-12-23):** in one headless test run, the player who had been waiting went silent the moment the match started and hung. The server handled it as a player leaving. It didn't happen again in 112 more starts (with and without accounts). If a tester reports a freeze at the start of an online match, begin here.
 
-**Next stages:** C name picker, stats, recovery and delete screens; D the real server; E privacy policy.
+**Next stages:** D the real server; E privacy policy.
 
 ## Online (Phase 2)
 

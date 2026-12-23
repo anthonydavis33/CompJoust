@@ -70,6 +70,10 @@ func _run() -> void:
 				Kit.save(int(v.get_slice(",", 1)), int(v.get_slice(",", 2)))
 			"sync": out = str(await a.sync())
 			"busy": a.can_apply = func() -> bool: return v != "1"
+			"name": a.choose_name(v.get_slice(",", 0), v.get_slice(",", 1))
+			"codestate": out = "%s|%s" % [await a.code_state(), a.saved_code()]
+			"remind": out = str(a.should_remind())
+			"delete": out = str(await a.delete_account())
 			"code": out = await a.create_recovery_code()
 			"recover": out = await a.recover(v)
 			"ticket": out = await a.match_ticket()
@@ -87,6 +91,6 @@ func _run() -> void:
 				out += first[0]
 				n1.leave()
 			"replay": out = _replay(v)
-		print("PHONE ", JSON.stringify({"step": step, "out": out, "user": a.user_id, "state": a.state,
+		print("PHONE ", JSON.stringify({"step": step, "out": out, "user": a.user_id, "state": a.state, "name": Profile.player_name, "ask_name": a.needs_name(),
 			"setup": AccountClient.local_setup(), "id": a._device_id}))
 	quit()
