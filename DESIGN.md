@@ -31,6 +31,7 @@ Living record of every decision and tunable. Update it in the same commit as the
 | Shared | `shared/` | Replay format and runner. Used by client, tests and (later) the server. |
 | Client | `client/` | Fixed 60 Hz tick from `_process`, render interpolation, input, bot, debug, audio. Reads sim state, never writes it. |
 | Tests | `tests/` | `DeterminismSuite` (shared by CLI and in-app screen), golden replays. |
+| Accounts | `backend/` | Rules that run inside the account server (Nakama). |
 | Net | `net/` | Online play: protocol, `RollbackSession` and `ServerMatch` (pure logic, unit-tested), `NetClient`, `NetSim`, `MatchServer` (ENet). |
 
 - **Engine:** Godot 4.7.2 stable, GDScript, GL Compatibility renderer (widest Android support).
@@ -622,7 +623,39 @@ There is no vibration in replays or bot-vs-bot. In Local 2P both riders count as
 - **Rules.** At most 14 characters: letters (any language with upper/lower case), digits, space, `-`, `_`, `.`; repeated spaces collapse. The server runs the same `Profile.sanitize` on names it relays. **No profanity filter yet:** needed before anything public (the brief asks for reporting and filtering with guilds).
 - **Where it shows.** The VS intro cards (name in capitals, "P1  YOU", and under it a strip with the equipped weapon's art and skin name, e.g. "Void Axe"; it showed "Knight on a Winged Warhorse" until 2026-12-22, when the user asked for the weapon instead. Rank, title and a chosen card background go here later) and the win banner ("ANTHONY WINS!"). Online, HELLO carries the name and START gives each client `opponent_name`; a missing name shows as OPPONENT. Vs bot: BOT; local 2P: your name and PLAYER 2.
 - **Cosmetics.** The Profile screen shows your rider (loadout P1: what opponents see online), the arena and the name. "Player 2 / bot look" opens the full two-player cosmetics screen for local play.
-- Later this becomes the backend account (Nakama), with the name and loadout stored server-side.
+- The look, weapon and ability are also saved to the player's account (see Accounts). The typed name stays on the phone: it will be replaced by a name picked from word lists.
+
+## Accounts
+
+Design approved by the user 2026-12-23, built in stages. **Stage A (accounts on a server on the PC) is built. No released build uses it:** accounts only switch on with the dev flags `--account=URL --accountkey=KEY`, and nothing about the live match server changed.
+
+**Principles** (the game is for about age 7+, so nothing personal is collected):
+- **Automatic.** The game makes a random 256-bit ID on first launch, keeps it in `user://account.cfg` and signs in with it. It isn't based on the phone. No email, Google link or password.
+- **Recovery code** to change phones, e.g. `K7QM-4TXR-9HWP-3DNC`: 16 characters from 30 that aren't easily confused, about 78 bits. The server keeps only a hash. A new code cancels the old one. Lose the phone without the code and the account is lost.
+- **Names will be picked from word lists** (stage C). Until then the server never receives a name.
+- **Everything works offline.** Changes made offline are sent at the next connection.
+
+**Pieces:**
+
+| File | Job |
+|---|---|
+| `backend/fwso.js` | The rules, run inside Nakama 3.43.1. Four calls: `setup_get`, `setup_save`, `recovery_create`, `recovery_redeem`. |
+| `client/account_client.gd` | `AccountClient`: sign-in, syncing the setup, recovery. Plain HTTP requests, no Nakama addon. |
+| `tools/backend.py` | Installs, starts and stops Nakama and PostgreSQL 17 on the PC. Makes random keys in `build/backend` (not in git). Both listen on 127.0.0.1 only. |
+| `tools/backend_test.py` | End-to-end test against a throwaway copy (about 30 s). |
+
+**Decisions:**
+- **Everything else in Nakama is refused.** It offers email sign-up, chat, display names, groups and open storage to any phone by default. `fwso.js` blocks each one; open one only when a feature needs it. A typed username sent along with a sign-in is dropped. After upgrading Nakama, run the test: it tries every route.
+- **Setup rules.** Only catalog-style ids (`a-z0-9_`) and small numbers are stored, so it can't carry a message. The server doesn't check that an item exists; ownership comes with the shop.
+- **Who wins when they differ.** A change made on this phone since the last sync wins; otherwise the server's copy does. A server copy never replaces the setup during a match.
+- **After recovery both phones stay signed in** to the account. The account the new phone had before is left behind.
+- **Wrong recovery codes:** 5 per account or 20 per internet address, then a 15-minute wait. Counted in memory, so addresses aren't stored.
+- **No Docker.** Nakama and PostgreSQL run directly on Windows; the PC has virtualization turned off.
+- **Load** (PC, 32 connections, 20 s): about 5,300 calls/s, 99% under 14 ms, no failures. This says nothing about the small live server.
+
+**Still open:** which database the live server uses. Nakama officially supports CockroachDB and calls PostgreSQL unofficial. Decide before real accounts exist.
+
+**Next stages:** B signed match tickets and results recorded by the match server; C name picker, stats, recovery and delete screens; D the real server; E privacy policy.
 
 ## Online (Phase 2)
 
@@ -704,6 +737,7 @@ godot --path . -- --autostart=bot|local2p|botbot [--overlay] [--short]
 
 Other dev flags:
 
+- `-- --account=URL --accountkey=KEY` turns accounts on (`python tools/backend.py play` passes both). With `--kit`, `--p1` or `--arena` the setup isn't synced.
 - `-- --cosmetics` opens the cosmetics screen directly.
 - `-- --autotest` runs the determinism suite and quits.
 - `-- --server [--port=7777] [--short] [--no-beacon]` runs the match server (use with `--headless`).

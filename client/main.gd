@@ -12,6 +12,7 @@ var _ui: CanvasLayer
 var net: NetClient  ## one connection for the app, kept across screens
 var finder: ServerFinder  ## LAN beacon / built-in server lookup for Play Online
 ## server "" = find one automatically; otherwise "host" or "host:port" typed in Settings.
+var account: AccountClient  ## automatic account; only exists when an account server is set
 var _net_rematches := 0  ## dev: --rematches=N
 var _net_matches := 0
 var net_cfg := {"server": "", "delay": 2, "latency": 0, "jitter": 0, "loss": 0}
@@ -49,6 +50,7 @@ func _ready() -> void:
 	finder = ServerFinder.new()
 	add_child(finder)
 	_load_net_cfg()
+	_start_account()
 	# Dev: auto-join a server (or --online=auto to find one), e.g. -- --online=127.0.0.1 --bot --netsim=50,10,5 --delay=2
 	# (tools/net_test runs two of these against a local server and compares the hashes).
 	for arg in OS.get_cmdline_user_args():
@@ -525,6 +527,23 @@ func _start_server() -> void:
 	add_child(srv)
 	if not srv.start(port, tunables):
 		get_tree().quit(1)
+
+
+## Dev for now: --account=URL --accountkey=KEY (`python tools/backend.py play` passes them).
+func _start_account() -> void:
+	var c := AccountClient.config()
+	if c.is_empty():
+		return
+	account = AccountClient.new()
+	account.url = c["url"]
+	account.server_key = c["key"]
+	account.can_apply = func() -> bool: return not (_screen is Game)
+	account.setup_applied.connect(func() -> void:
+		if _screen is HomeScreen:  # it shows the old look and weapon
+			var t := (_screen as HomeScreen).tab
+			_clear()
+			show_home(t))
+	add_child(account)
 
 
 func _load_net_cfg() -> void:

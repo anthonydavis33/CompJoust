@@ -90,6 +90,34 @@ What the script does, step by step, is readable in [tools/server/setup_vps.sh](t
 - **"Version mismatch":** update the server or the phone app, so both are on the same commit.
 - **The HUD line at the bottom** shows ping, input delay, rollbacks and frame advantage. A red **DESYNC** message means the two sims disagreed. Send me the server log and the `*_online.cjr` replays from both phones.
 
+### Account server (development only)
+
+Automatic accounts run on Nakama and PostgreSQL. Released builds don't use them yet. Both programs stay in `build/backend` and are reachable only from this PC.
+
+Download them once (about 390 MB):
+
+```powershell
+python tools/backend.py install
+```
+
+Start them and play signed in:
+
+```powershell
+python tools/backend.py play
+```
+
+Stop them:
+
+```powershell
+python tools/backend.py stop
+```
+
+Test everything on a throwaway copy:
+
+```powershell
+python tools/backend_test.py
+```
+
 ### Sending the game to a tester
 
 ```powershell
