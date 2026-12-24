@@ -14,6 +14,7 @@ var tunables: SimTunables
 var match_seed := 0
 var match_id := 0
 var accounts: Array = ["", ""]  ## account ids, when the server uses accounts
+var record := ""  ## the account server's id for this match; the players get it to report each other's names
 var state: MatchState
 var logs: Array[PackedByteArray] = [PackedByteArray(), PackedByteArray()]
 var reported_tick := [0, 0]  ## each client's latest sim tick (for time sync)
@@ -115,7 +116,7 @@ func is_over() -> bool:
 
 func result_dict() -> Dictionary:
 	return {"result": state.result, "tick": state.tick, "hash": state.checksum(), "reason": "",
-		"desyncs": desyncs.size(), "left": gone.duplicate()}
+		"desyncs": desyncs.size(), "left": gone.duplicate(), "record": record}
 
 
 ## Inputs of player p's opponent that p hasn't acknowledged yet.

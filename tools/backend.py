@@ -8,6 +8,7 @@
   python tools/backend.py play two   the same with a second window: another player with its own save folder
   python tools/backend.py phone      start them for the phone on USB (an installed debug build); "phone off" undoes it
   python tools/backend.py remove-name "Bad Name"   take a typed name away for good; its owner gets a made-up one and a Mail
+  python tools/backend.py review     open the page where you decide about reported names
   python tools/backend.py warn "Name" name|cheating|trading   send that player a ready-made warning by Mail
   python tools/backend.py reset      delete the local accounts (asks first)
 
@@ -251,6 +252,8 @@ if __name__ == "__main__":
     elif cmd == "status":
         print("database", "up" if pg_up() else "down", "| account server", "up" if healthy() else "down",
               "| match server", "up" if our_pid("match", Path(GODOT)) else "down")
+        if healthy():
+            print("reported names to review:", len(ask_server("reports_get", {})["reports"]))
     elif cmd == "reset":
         reset()
     elif cmd == "remove-name":  # its owner gets a made-up one and a Mail, and nobody can take the old one again
@@ -259,6 +262,9 @@ if __name__ == "__main__":
         name, about = words(2)
         ask_server("player_warn", {"name": name, "about": about})
         print("warning sent to", name)
+    elif cmd == "review":
+        import review
+        review.run(ask_server, 7391 + OFFSET)
     elif cmd == "phone":
         phone("off" not in sys.argv)
     elif cmd == "play":

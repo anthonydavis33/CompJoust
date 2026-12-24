@@ -235,6 +235,24 @@ func _forget_mail() -> void:
 	mail_changed.emit()
 
 
+# ---------------------------------------------------------------- reports
+
+## Report the opponent's name, as shown on this phone, from the match the server calls `record`.
+## Returns "ok", "wait" (too many) or "later" (no connection).
+func report_name(record: String, n: String) -> String:
+	for i in 6:
+		if _token != "" or await _sign_in():
+			var r := await _rpc("report_name", {"match": record, "name": n})
+			if r["ok"]:
+				return "ok"
+			if r["code"] == 429:
+				return "wait"
+			if r["code"] != 404:
+				return "later"
+		await get_tree().create_timer(1.0).timeout  # just played: the server may not have the match yet
+	return "later"
+
+
 # ---------------------------------------------------------------- name
 
 func needs_name() -> bool:

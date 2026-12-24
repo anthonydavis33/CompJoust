@@ -126,6 +126,12 @@ Stop them:
 python tools/backend.py stop
 ```
 
+Decide about names players have reported (opens a page in your browser):
+
+```
+python tools/backend.py review
+```
+
 Take a bad name away for good, or send a player a ready-made warning (`name`, `cheating` or `trading`). Both arrive as Mail in the game:
 
 ```

@@ -31,6 +31,11 @@ var SECOND = "Arrow Badger Banner Bard Bear Castle Comet Dragon Eagle Falcon Fea
 var BAD_NUMBERS = /69|666|88|420|911|1312|8008/;
 
 var REMOVED = "removed_name"; // no owner, key = nameKey: names we took away, which nobody may take again
+var FINE = "fine_name";       // no owner, key = nameKey: names we looked at and allowed; reports about them are ignored
+var REPORT = "report";        // owned by the reported player, key = nameKey: {name, by: [reporters, hashed], first, hidden}
+var RECORD = "record";        // one per player who was in trouble: {removed, warned}. Mail can be deleted; this can't
+var HIDE_AT = 3;              // reports from this many players hide the name until we've looked at it
+var REPORTS_MOST = 20;        // per account before a wait
 var NAME_MIN = 3, NAME_MAX = 14;  // the same in client/profile.gd
 var NAME_TRIES = 30;              // per account before a wait, so nobody can test the filter all day
 
@@ -187,6 +192,23 @@ function namesOf(nk, ids) {
     return out;
 }
 
+// The same, as other players see them: "" for a name that's hidden while we check it.
+function publicNames(nk, ids) {
+    var out = {}, asked = [];
+    (ids.length > 0 ? nk.usersGetId(ids) : []).forEach(function (u) {
+        out[u.userId] = shown(u);
+        if (u.username.slice(0, 2) === "n.") {
+            asked.push({ collection: REPORT, key: u.username.slice(2), userId: u.userId });
+        }
+    });
+    (asked.length > 0 ? nk.storageRead(asked) : []).forEach(function (o) {
+        if (o.value.hidden) {
+            out[o.userId] = "";
+        }
+    });
+    return out;
+}
+
 function ownerOf(nk, username) {
     var u = nk.usersGetUsername([username]);
     return u.length > 0 ? u[0].userId : "";
@@ -220,8 +242,7 @@ function rpcNameSet(ctx, logger, nk, payload) {
     fail(owner === "" || owner === user ? "busy, try again" : "name taken", owner === "" || owner === user ? UNAVAILABLE : TAKEN);
 }
 
-// {name} -> {name: the one they have now}. Takes a typed name away for good: its owner gets one made of our
-// words, a Mail about it, and may type another. Not for phones.
+// {name} -> {name: the one they have now}. Not for phones.
 function rpcNameRemove(ctx, logger, nk, payload) {
     needServer(ctx);
     var key = nameKey(String(parse(payload).name));
@@ -229,7 +250,12 @@ function rpcNameRemove(ctx, logger, nk, payload) {
     if (user === "") {
         fail("nobody has that name", NOT_FOUND);
     }
-    nk.storageWrite([priv(REMOVED, key, NOBODY, {})]);
+    return JSON.stringify({ name: takeName(nk, user, key, false) });
+}
+
+// Takes a typed name away for good: its owner gets one made of our words, a Mail about it, and may type
+// another. All of it happens or none. Returns their new name.
+function takeName(nk, user, key, warn) {
     for (var i = 0; i < 60; i++) {
         var b = new Uint8Array(nk.secureRandomBytes(4));
         var number = String(1000 + (b[2] * 256 + b[3]) % 9000);
@@ -237,15 +263,114 @@ function rpcNameRemove(ctx, logger, nk, payload) {
             continue;
         }
         var given = FIRST[b[0] % FIRST.length] + "_" + SECOND[b[1] % SECOND.length] + "_" + number;
+        var name = given.replace(/_/g, " ");
+        var writes = [priv(REMOVED, key, NOBODY, {}), mail(nk, user, "name_removed", { name: name }), record(nk, user, 1, warn ? 1 : 0)];
+        if (warn) {
+            writes.push(mail(nk, user, "warning", { about: "name" }));
+        }
         try {
-            var name = given.replace(/_/g, " ");
-            nk.multiUpdate([{ userId: user, username: given, displayName: "" }], [mail(nk, user, "name_removed", { name: name })]);
-            return JSON.stringify({ name: name });
+            nk.multiUpdate([{ userId: user, username: given, displayName: "" }], writes, [{ collection: REPORT, key: key, userId: user }]);
+            return name;
         } catch (e) {
             // someone has it: try another
         }
     }
     fail("busy, try again", UNAVAILABLE);
+}
+
+// The player's record with this added, ready to be written.
+function record(nk, user, removed, warned) {
+    var r = readOne(nk, RECORD, "main", user) || { removed: 0, warned: 0 };
+    return priv(RECORD, "main", user, { removed: r.removed + removed, warned: r.warned + warned });
+}
+
+// ---------------------------------------------------------------- reports
+
+// {match, name: the one the phone showed}. Only someone who played that match can report, and each player
+// counts once per name. The answer never says what happened to earlier reports.
+function rpcReportName(ctx, logger, nk, payload) {
+    var user = needUser(ctx), d = parse(payload);
+    if (typeof d.match !== "string" || !/^[0-9a-f]{32}$/.test(d.match) || typeof d.name !== "string") {
+        fail("bad request", INVALID);
+    }
+    var sent = nk.localcacheGet("reports:" + user, 0);
+    if (sent >= REPORTS_MOST) {
+        fail("too many reports, wait a while", TOO_MANY);
+    }
+    var match = readOne(nk, MATCH, d.match, NOBODY);
+    if (match === null || match.players.indexOf(user) < 0) {  // not saved yet, too old, or not theirs
+        fail("no such match", NOT_FOUND);
+    }
+    nk.localcachePut("reports:" + user, sent + 1, WAIT_SEC);
+    var other = match.players[1 - match.players.indexOf(user)], key = nameKey(d.name);
+    var them = other === NOBODY ? [] : nk.usersGetId([other]);
+    // Deleted, renamed since, or a name we gave or have allowed: nothing to look at.
+    if (them.length === 0 || them[0].username !== "n." + key || readOne(nk, FINE, key, NOBODY) !== null) {
+        return "{}";
+    }
+    var who = nk.sha256Hash(other + ":" + user);
+    for (var attempt = 0; attempt < 5; attempt++) {
+        var old = nk.storageRead([{ collection: REPORT, key: key, userId: other }]);
+        var r = old.length > 0 ? old[0].value : { name: them[0].displayName, by: [], first: Math.floor(Date.now() / 1000), hidden: false };
+        if (r.by.indexOf(who) >= 0 || r.by.length >= 100) {
+            return "{}";
+        }
+        r.by.push(who);
+        var writes = [priv(REPORT, key, other, r)];
+        writes[0].version = old.length > 0 ? old[0].version : "*";  // refused if another report came in meanwhile
+        if (!r.hidden && r.by.length >= HIDE_AT) {
+            r.hidden = true;
+            writes.push(mail(nk, other, "name_checking", {}));
+        }
+        try {
+            nk.storageWrite(writes);
+            return "{}";
+        } catch (e) {
+            // try again
+        }
+    }
+    fail("busy, try again", UNAVAILABLE);
+}
+
+// What's waiting for us, most reported first. Not for phones.
+function rpcReportsGet(ctx, logger, nk, payload) {
+    needServer(ctx);
+    var rows = nk.sqlQuery("SELECT user_id::text AS account, key, value::text AS value FROM storage WHERE collection = $1"
+        + " ORDER BY jsonb_array_length(value->'by') DESC, create_time LIMIT 100", [REPORT]);
+    return JSON.stringify({
+        reports: rows.map(function (row) {
+            var r = JSON.parse(row.value), rec = readOne(nk, RECORD, "main", row.account) || { removed: 0, warned: 0 };
+            return {
+                account: row.account, key: row.key, name: r.name, reports: r.by.length, hidden: r.hidden, first: r.first,
+                current: ownerOf(nk, "n." + row.key) === row.account, removed: rec.removed, warned: rec.warned
+            };
+        })
+    });
+}
+
+// {account, key, what: fine | remove | warn (remove and warn)}. Not for phones.
+function rpcReportDecide(ctx, logger, nk, payload) {
+    needServer(ctx);
+    var d = parse(payload), what = d.what, key = String(d.key), user = String(d.account);
+    if (["fine", "remove", "warn"].indexOf(what) < 0 || !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(user)) {
+        fail("bad request", INVALID);
+    }
+    var r = readOne(nk, REPORT, key, user);
+    if (r === null) {
+        fail("already decided", NOT_FOUND);
+    }
+    var gone = [{ collection: REPORT, key: key, userId: user }];
+    if (what === "fine") {
+        nk.multiUpdate([], [priv(FINE, key, NOBODY, {})].concat(r.hidden ? [mail(nk, user, "name_fine", { name: r.name })] : []), gone);
+        return "{}";
+    }
+    if (ownerOf(nk, "n." + key) === user) {
+        return JSON.stringify({ name: takeName(nk, user, key, what === "warn") });
+    }
+    // They have changed it themselves: only make sure nobody uses it again.
+    nk.multiUpdate([], [priv(REMOVED, key, NOBODY, {})].concat(
+        what === "warn" ? [record(nk, user, 0, 1), mail(nk, user, "warning", { about: "name" })] : []), gone);
+    return "{}";
 }
 
 // ---------------------------------------------------------------- mail
@@ -263,6 +388,13 @@ function mailText(m) {
     if (m.kind === "name_removed") {
         return { title: "We changed your name", text: "Your name broke our rules, so we took it away. We gave you the name "
             + m.name + " instead.\n\nYou can type a new one in Profile. Please pick one that's OK for everyone." };
+    }
+    if (m.kind === "name_checking") {
+        return { title: "We're checking your name", text: "Some players told us your name isn't OK. Other players can't see it until we've looked at it."
+            + "\n\nYou don't have to do anything. We'll write to you when we've decided." };
+    }
+    if (m.kind === "name_fine") {
+        return { title: "Your name is fine", text: "We checked your name, " + m.name + ", and it's OK. Everyone can see it again.\n\nSorry for the trouble." };
     }
     if (m.kind === "warning" && WARNINGS[m.about]) {
         return { title: WARNINGS[m.about].title, text: "This is a warning for " + WARNINGS[m.about].what + ".\n\nPlease don't do it again. If you do, "
@@ -328,7 +460,7 @@ function rpcPlayerWarn(ctx, logger, nk, payload) {
     if (user === "") {
         fail("nobody has that name", NOT_FOUND);
     }
-    nk.storageWrite([mail(nk, user, "warning", { about: d.about })]);
+    nk.storageWrite([mail(nk, user, "warning", { about: d.about }), record(nk, user, 0, 1)]);
     return "{}";
 }
 
@@ -447,7 +579,7 @@ function rpcMatchTicket(ctx, logger, nk, payload) {
     }
     var now = Math.floor(Date.now() / 1000);
     var body = nk.base64UrlEncode(JSON.stringify({
-        account: user, name: namesOf(nk, [user])[user] || "", look: setup.look, arena: setup.arena, weapon: setup.weapon, ability: setup.ability,
+        account: user, name: publicNames(nk, [user])[user] || "", look: setup.look, arena: setup.arena, weapon: setup.weapon, ability: setup.ability,
         made: now, until: now + TICKET_SEC, id: hex(nk.secureRandomBytes(16))
     }), false);
     return JSON.stringify({ ticket: body + "." + hex(nk.hmacSha256Hash(body, ctx.env.ticket_key)) });
@@ -553,12 +685,12 @@ function rpcStatsGet(ctx, logger, nk, payload) {
     var user = needUser(ctx);
     var recent = (nk.storageList(user, HISTORY, 20).objects || []).map(function (o) { return o.value; });
     var ids = recent.map(function (m) { return m.opponent; }).filter(function (id) { return id !== ""; });
-    var names = namesOf(nk, ids);
+    var names = publicNames(nk, ids);
     return JSON.stringify({
         totals: readOne(nk, TOTALS, "main", user) || { all: emptyScore(), weapons: {}, left: 0 },
         recent: recent.map(function (m) {
             return {
-                opponent: names[m.opponent] || "", deleted: names[m.opponent] === undefined, result: m.result, weapon: m.weapon,
+                match: m.match, opponent: names[m.opponent] || "", deleted: names[m.opponent] === undefined, result: m.result, weapon: m.weapon,
                 opponent_weapon: m.opponent_weapon, ticks: m.ticks, left: m.left, ended: m.ended
             };
         })
@@ -576,12 +708,15 @@ function InitModule(ctx, logger, nk, initializer) {
     initializer.registerRpc("recovery_redeem", rpcRecoveryRedeem);
     initializer.registerRpc("match_ticket", rpcMatchTicket);
     initializer.registerRpc("stats_get", rpcStatsGet);
+    initializer.registerRpc("report_name", rpcReportName);
     initializer.registerRpc("mail_get", rpcMailGet);
     initializer.registerRpc("mail_read", rpcMailRead);
     initializer.registerRpc("mail_delete", rpcMailDelete);
     // For the match server and tools/backend.py only:
     initializer.registerRpc("name_remove", rpcNameRemove);
     initializer.registerRpc("player_warn", rpcPlayerWarn);
+    initializer.registerRpc("reports_get", rpcReportsGet);
+    initializer.registerRpc("report_decide", rpcReportDecide);
     initializer.registerRpc("match_result", rpcMatchResult);
     initializer.registerRpc("cleanup", rpcCleanup);
 

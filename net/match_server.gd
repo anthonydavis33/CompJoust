@@ -159,6 +159,8 @@ func _start_match(a: ENetPacketPeer, b: ENetPacketPeer) -> void:
 	mt.kit_p2 = SimStep.offered_kit(int(hellos[1].get("kit", 0)))
 	var m := ServerMatch.new(mt, seed, _next_id)
 	m.accounts = [str(hellos[0].get("account", "")), str(hellos[1].get("account", ""))]
+	if _gate != null:
+		m.record = Crypto.new().generate_random_bytes(16).hex_encode()
 	_next_id += 1
 	var most := Profile.MAX_LEN if _gate == null else Profile.MAX_SHOWN
 	var names: Array = [Profile.sanitize(str(hellos[0].get("name", "")), most), Profile.sanitize(str(hellos[1].get("name", "")), most)]

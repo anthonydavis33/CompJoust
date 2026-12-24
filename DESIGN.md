@@ -643,10 +643,11 @@ Design approved by the user 2026-12-23, built in stages. **Stages A (automatic a
 
 | File | Job |
 |---|---|
-| `backend/fwso.js` | The rules, run inside Nakama 3.43.1. Phones can call `setup_get`, `setup_save`, `name_set`, `account_delete`, `recovery_create`, `recovery_redeem`, `match_ticket`, `stats_get`, `mail_get`, `mail_read` and `mail_delete`; the match server `match_result` and `cleanup`. |
+| `backend/fwso.js` | The rules, run inside Nakama 3.43.1. Phones can call `setup_get`, `setup_save`, `name_set`, `account_delete`, `recovery_create`, `recovery_redeem`, `match_ticket`, `stats_get`, `report_name`, `mail_get`, `mail_read` and `mail_delete`; the match server `match_result` and `cleanup`. |
 | `net/account_gate.gd` | `AccountGate`: the match server's side. Checks tickets, reports results. |
 | `client/account_client.gd` | `AccountClient`: sign-in, syncing the setup, recovery, tickets, stats. Plain HTTP requests, no Nakama addon. |
 | `client/ui/account_pages.gd` | `AccountPages`: name, Mail, stats, recovery code (show, enter), delete. |
+| `tools/review.py` | The page where we decide about reported names. |
 | `tools/backend.py` | Installs, starts and stops Nakama, PostgreSQL 17 and a match server on the PC. Makes random keys in `build/backend` (not in git). Nakama and PostgreSQL listen on 127.0.0.1 only. |
 | `tools/backend_test.py` | End-to-end test against throwaway copies, three parts at once (about a minute). `tests/account_screens.gd` presses the real menus' buttons. |
 
@@ -684,7 +685,6 @@ Design approved by the user 2026-12-23, built in stages. **Stages A (automatic a
 - With no connection the name is used on the phone and asked for later. If it turns out to be taken, the player keeps the name they had, or is asked again.
 - 30 tries, then a 15-minute wait. There is no limit on how often a name changes.
 - First launch: type a name, then the tutorial. "I have a recovery code" is on the same screen. The look is chosen later in Profile.
-- **Before the public release:** a report button and a review page. Until then, names rely on the filter and on us removing them.
 
 **Screens (stage C):**
 - **Stats** (Profile): totals, per weapon, last 20 matches. Phones get opponents' names, not account IDs.
@@ -694,13 +694,24 @@ Design approved by the user 2026-12-23, built in stages. **Stages A (automatic a
 
 **Trying it on a phone:** `python tools/backend.py phone`, with a debug build installed. The account server is reached through the USB cable, so nothing new is opened on the Wi-Fi; matches go over Wi-Fi. The game reads its flags from `user://dev_args.txt` (debug builds only). First run 2026-12-23: the phone made its account and showed the name screen; a match from the phone is not yet checked.
 
-**Reporting names (not built):** a report button and a review page, which guild chat will share (see Talking to each other). A name reported by several players falls back to one made from our words.
+**Reporting names (built 2026-12-23):**
+- **In the game:** "Report name" beside the results panel after an online match, and on each match in My stats. It asks "Sure?" first. Only with an account.
+- **Only someone who played that match can report**, and each player counts once per name. The match server gives both players the match's id with the result (`record`); the phone sends that id and the name it showed, never an account. If the player has another name by then, nothing is reported.
+- **3 different reporters hide the name** from other players ("Unnamed player", "OPPONENT" in a match) until we decide. The owner still sees it and gets a Mail that we're checking.
+- **We decide** on `python tools/backend.py review`, a page on this PC only: it's fine, take the name away, or take it away and warn. `status` says how many are waiting.
+  - Fine: the name can't be reported again. If it was hidden, the owner gets a Mail that it's back.
+  - Taken away: as with `remove-name`.
+- **The page shows how often that player lost a name or was warned before.** That's kept in its own record (`RECORD`), because players can delete their Mail.
+- Changing the name yourself doesn't drop a report; we can still stop others from using it.
+- Reporters are stored only as a hash, enough to count each once. All of it goes with the reported player's account. 20 reports, then a 15-minute wait.
+- **Known gap:** three friends can hide someone's name until we look. If it happens, approving the name ends it for good.
+- **Not built:** reporting cheating; suspensions; a review page for the real server (this one works there through an SSH tunnel); a nudge when a report comes in. Guild chat needs its messages in the same reports.
 
 **Mail (built 2026-12-23):** messages from us to one player. One way: players can't write to us or to each other in it.
 - **An envelope** beside the player's name, on every tab. While something is unread it turns gold, glows and shows the number in red. It opens the inbox. Only with an account.
 - **What's sent today:** "We changed your name", by itself when we remove one, and a ready-made warning: `python tools/backend.py warn "Name" name|cheating|trading`.
 - **Nothing opens by itself** (user, 2026-12-23). The first version popped messages up on Home, which marked them read before the player ever saw a number.
-- **Delete** is on each message: gone at once, on every phone with that account. So Mail is not our record of who was warned; suspensions will need their own.
+- **Delete** is on each message: gone at once, on every phone with that account. So Mail is not our record of who was warned (`RECORD` is, see Reporting names).
 - **The server writes the texts** (`mailText` in `fwso.js`), so they can be changed or added without a new build. Whoever sends a warning picks a reason; nothing is written by hand. A removed name is never repeated.
 - The game looks for Mail at launch, on coming back to the menu or the app, when the inbox opens, and every 4 s or so outside matches. (Once a minute at first: too slow, the envelope seemed broken.) Before a public release, make that longer or have the server tell the phone, because every idle player asks. A name removed while the game is open changes there too, within seconds.
 - Opening a message marks it read, on every phone with that account. Read messages are deleted 90 days after they were sent (`cleanup`); unread ones stay. All of it goes with the account.
@@ -711,7 +722,7 @@ Design approved by the user 2026-12-23, built in stages. **Stages A (automatic a
 
 **Unexplained (2026-12-23):** in one headless test run, the player who had been waiting went silent the moment the match started and hung. The server handled it as a player leaving. It didn't happen again in 112 more starts (with and without accounts). If a tester reports a freeze at the start of an online match, begin here.
 
-**Next stages:** D the real server; then reports and suspensions; E privacy policy, last, so it covers both.
+**Next stages:** D the real server; then suspensions; E privacy policy, last, so it covers both.
 
 ## Online (Phase 2)
 

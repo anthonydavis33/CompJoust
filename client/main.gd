@@ -532,6 +532,7 @@ func _on_match_started(info: Dictionary) -> void:
 	_clear()
 	var g := Game.new()
 	g.setup_online(net, info, int(net_cfg["delay"]), _net_bot)
+	g.pages = pages
 	g.auto_quit = _net_auto
 	_net_matches += 1
 	g.auto_rematch = _net_auto and _net_matches <= _net_rematches

@@ -81,7 +81,7 @@ func report(m: ServerMatch, accounts: Array) -> void:
 	if over:
 		outcome = {MatchState.RESULT_P1: "p1", MatchState.RESULT_P2: "p2"}.get(m.state.result, "draw")
 	var d := {
-		"id": Crypto.new().generate_random_bytes(16).hex_encode(), "players": accounts, "outcome": outcome,
+		"id": m.record, "players": accounts, "outcome": outcome,
 		"weapons": kits.map(func(k: int) -> int: return SimStep.kit_weapon(k)),
 		"abilities": kits.map(func(k: int) -> int: return SimStep.kit_ability(k)),
 		"ticks": m.state.tick, "left": m.left_at.duplicate(), "ended": int(Time.get_unix_time_from_system()),

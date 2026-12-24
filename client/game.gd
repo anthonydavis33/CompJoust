@@ -74,6 +74,8 @@ var opp_gone := false  ## online: the opponent has left the server (no rematch p
 var rematch := ""  ## online, after the match: "", "asked" (we did), "offered" (they did)
 var _stall_since_ms := 0  ## when we last started waiting on the opponent's inputs (0 = not waiting)
 var _again_btn: Button
+var _report_btn: Button
+var pages: AccountPages  ## online with an account: for reporting the opponent's name
 var _pause_panel: PanelContainer
 var tutorial: TutorialView  ## mode "tutorial" only
 var _new_btn: Button
@@ -403,6 +405,7 @@ func _time_sync_skip() -> bool:
 func _on_net_result(res: Dictionary) -> void:
 	net_result = res
 	phrases.limit.new_round()  # the server's count started over when it sent this
+	_add_report_button()
 	if _ended:
 		_refresh_end_label()
 
@@ -455,13 +458,13 @@ func _refresh_end_label() -> void:
 
 ## Dev: one machine-readable line for tools/net_test, then quit.
 func _auto_quit_report() -> void:
-	print("NETRESULT player=%d result=%s tick=%d hash=%s server_tick=%d server_hash=%s match=%s rollbacks=%d max_depth=%d resim=%d stalls=%d sync_skips=%d desync=%s note=%s heard=%d vs=%s" % [
+	print("NETRESULT player=%d result=%s tick=%d hash=%s server_tick=%d server_hash=%s match=%s rollbacks=%d max_depth=%d resim=%d stalls=%d sync_skips=%d desync=%s note=%s heard=%d vs=%s record=%s" % [
 		local_player() + 1, Replay.result_text(state.result), state.tick, SimHash.to_hex(state.checksum()),
 		int(net_result.get("tick", -1)), SimHash.to_hex(int(net_result.get("hash", 0))),
 		"yes" if int(net_result.get("hash", -1)) == state.checksum() else "NO",
 		session.rollbacks, session.max_depth, session.resimulated, stalls, sync_skips,
 		"none" if net_desync.is_empty() else str(net_desync), net_note if net_note != "" else "-", phrases.heard,
-		player_name(1 - local_player()).replace(" ", "_")])
+		player_name(1 - local_player()).replace(" ", "_"), net_result.get("record", "")])
 	auto_quit = false
 	if auto_rematch:
 		_request_rematch()
@@ -780,6 +783,28 @@ func _show_end_panel() -> void:
 	var sy := hud.winner_screen_y(VictoryView.winner(state)) if hud != null else 180.0
 	_end_panel.position = Vector2(150, 8 if sy > 180.0 else 242)
 	_end_panel.visible = true
+	_place_report_button()
+
+
+## Beside the results panel, away from the buttons people press in a hurry.
+func _add_report_button() -> void:
+	var record := str(net_result.get("record", ""))
+	var who := Profile.sanitize(str(net_info.get("opponent_name", "")), Profile.MAX_SHOWN)
+	if pages == null or record == "" or who == "" or _report_btn != null:
+		return
+	_report_btn = Button.new()
+	_report_btn.theme = UiStyle.theme()
+	_report_btn.add_theme_font_size_override("font_size", 10)
+	_report_btn.custom_minimum_size = Vector2(76, 24)
+	_ui.add_child(_report_btn)
+	pages.report_button(_report_btn, record, who)
+	_place_report_button()
+
+
+func _place_report_button() -> void:
+	if _report_btn != null:
+		_report_btn.visible = _end_panel.visible
+		_report_btn.position = _end_panel.position + Vector2(-82, 4)
 
 
 func end_panel_shown() -> bool:

@@ -1,6 +1,6 @@
 class_name AccountPages
 extends Node
-## The account's screens: name, Mail, stats, recovery code (show and enter), delete.
+## The account's screens: name, Mail, stats (with reports), recovery code (show and enter), delete.
 ## Only exists with an account (main.gd). Built on main's plain screens; short
 ## sentences and big buttons.
 
@@ -217,9 +217,9 @@ func show_message(m: Dictionary) -> void:
 # ---------------------------------------------------------------- stats
 
 func show_stats() -> void:
-	var box := _page("%s: online matches" % Profile.player_name, 580)
+	var box := _page("%s: online matches" % Profile.player_name, 608)
 	var body := VBoxContainer.new()
-	body.custom_minimum_size = Vector2(580, 236)
+	body.custom_minimum_size = Vector2(608, 236)
 	box.add_child(body)
 	var note := _text(body, "Loading ...")
 	_button(_row(box), "Back", func() -> void: main.show_home("profile"), 100)
@@ -239,7 +239,7 @@ func show_stats() -> void:
 
 func _totals(t: Dictionary) -> Control:
 	var col := VBoxContainer.new()
-	col.custom_minimum_size = Vector2(190, 0)
+	col.custom_minimum_size = Vector2(176, 0)
 	main._section(col, "ALL MATCHES")
 	var grid := GridContainer.new()
 	grid.columns = 4
@@ -277,6 +277,29 @@ func _cell(parent: Control, t: String, col: Color, size := 12, width := 0) -> La
 	return l
 
 
+## Turns `b` into a report button. It asks once before sending, because it's easy to hit by accident.
+func report_button(b: Button, record: String, player: String) -> void:
+	b.text = "Report name"
+	var sure := [false]
+	b.pressed.connect(func() -> void:
+		if not sure[0]:
+			sure[0] = true
+			b.text = "Sure?"
+			await get_tree().create_timer(4.0).timeout
+			if is_instance_valid(b) and b.text == "Sure?":
+				sure[0] = false
+				b.text = "Report name"
+			return
+		b.disabled = true
+		b.text = "Sending"
+		var res := await account.report_name(record, player)
+		if not is_instance_valid(b):
+			return
+		b.text = {"ok": "Reported", "wait": "Too many"}.get(res, "Try again")
+		b.disabled = res != "later"
+		sure[0] = false)
+
+
 func _recent(list: Array) -> Control:
 	var col := VBoxContainer.new()
 	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -285,7 +308,7 @@ func _recent(list: Array) -> Control:
 		_cell(col, "No online matches yet. Go and joust!", UiStyle.MUTED)
 		return col
 	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(370, 210)
+	scroll.custom_minimum_size = Vector2(412, 210)
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	col.add_child(scroll)
 	var rows := VBoxContainer.new()
@@ -295,13 +318,19 @@ func _recent(list: Array) -> Control:
 		var row := HBoxContainer.new()
 		rows.add_child(row)
 		var res: Array = RESULTS.get(m["result"], RESULTS["abandoned"])
-		_cell(row, res[0], res[1], 11, 66)
+		_cell(row, res[0], res[1], 11, 60)
 		var who := str(m["opponent"])
 		if who == "":
 			who = "Deleted player" if m["deleted"] else "Unnamed player"
-		_cell(row, who, UiStyle.TEXT if not m["deleted"] else UiStyle.MUTED, 11, 146).clip_text = true
+		_cell(row, who, UiStyle.TEXT if not m["deleted"] else UiStyle.MUTED, 11, 124).clip_text = true
 		_cell(row, "%s v %s" % [_weapon(m["weapon"]), _weapon(m["opponent_weapon"])], UiStyle.MUTED, 10, 98)
-		_cell(row, ago(int(Time.get_unix_time_from_system()) - int(m["ended"])), UiStyle.MUTED, 10)
+		_cell(row, ago(int(Time.get_unix_time_from_system()) - int(m["ended"])), UiStyle.MUTED, 10, 34)
+		if str(m["opponent"]) != "":
+			var b := Button.new()
+			b.add_theme_font_size_override("font_size", 9)
+			b.custom_minimum_size = Vector2(66, 0)
+			row.add_child(b)
+			report_button(b, str(m["match"]), who)
 	return col
 
 

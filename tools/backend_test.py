@@ -5,7 +5,7 @@ and ports, wiped first). Phones are real headless copies of the game with their 
 Then it tries what a cheater or a stranger might try. Stops the servers at the end.
 One part: python tools/backend_test.py accounts|names|matches
 """
-import base64, hashlib, hmac, json, os, re, secrets, shutil, subprocess, sys, time, urllib.error, urllib.request
+import base64, hashlib, hmac, json, os, re, secrets, shutil, subprocess, sys, threading, time, urllib.error, urllib.parse, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 PARTS = {"accounts": "--test", "matches": "--test2", "names": "--test3"}
 PART = next((a for a in sys.argv[1:] if a in PARTS), "")
@@ -229,6 +229,111 @@ def mail_test():
     check("screens: the envelope counts unread Mail, which can be read and deleted", all(x["ok"] for x in ui), [x for x in ui if not x["ok"]])
 
 
+def reports_test():
+    """Players report names; we decide on the review page."""
+    import review
+    class P:  # an account that has typed a name
+        def __init__(self, name):
+            self.auth = "Bearer " + sign_in(secrets.token_hex(32))[1]["token"]
+            self.id = claims(self.auth)["uid"]
+            self.name = name
+            assert self.rpc("name_set", {"name": name})[0] == 200, name
+
+        def rpc(self, what, d={}):
+            return call(f"/v2/rpc/{what}?unwrap", json.dumps(d), self.auth)
+
+        def report(self, match, name):
+            return self.rpc("report_name", {"match": match, "name": name})[0]
+
+        def mail(self):
+            return [m["title"] for m in self.rpc("mail_get")[1]["mail"]]
+
+    def play(a, b):
+        i = secrets.token_hex(16)
+        assert server("match_result", {"id": i, "players": [a.id, b.id], "weapons": [0, 0], "abilities": [0, 0], "outcome": "p1", "ticks": 1000,
+                                       "left": [-1, -1], "ended": int(time.time()), "sim": 13, "hash": 5, "desyncs": 0})[0] == 200
+        return i
+    waiting = lambda: {r["name"]: r for r in server("reports_get", {})[1]["reports"]}
+    decide = lambda r, what: server("report_decide", {"account": r["account"], "key": r["key"], "what": what})
+    seen = lambda p: p.rpc("stats_get")[1]["recent"][0]["opponent"]
+
+    bad = P("Grubby Toad")
+    ps = [P(f"Watcher {c}") for c in "abcd"]
+    ms = [play(p, bad) for p in ps]
+    check("someone who didn't play them can't report", ps[1].report(ms[0], bad.name) == 404 and ps[0].report("0" * 32, bad.name) == 404 and not waiting())
+    check("rubbish is refused", [ps[0].rpc("report_name", d)[0] for d in ({}, {"match": "x", "name": "y"}, {"match": ms[0]}, {"match": ms[0], "name": 5})] == [400] * 4)
+    check("a name they no longer have isn't reported", ps[0].report(ms[0], "Other Name") == 200 and not waiting())
+    with ThreadPoolExecutor(8) as ex:
+        list(ex.map(lambda _: ps[0].report(ms[0], bad.name), range(8)))
+    check("one player counts once, however often they report", waiting()["Grubby Toad"]["reports"] == 1 and not waiting()["Grubby Toad"]["hidden"], waiting())
+    ps[1].report(ms[1], "grubby-toad")
+    check("two reports don't hide a name", seen(ps[0]) == "Grubby Toad" and bad.mail() == [])
+    ps[2].report(ms[2], bad.name)
+    ticket = lambda p: json.loads(base64.urlsafe_b64decode((lambda b: b + "=" * (-len(b) % 4))(p.rpc("match_ticket")[1]["ticket"].split(".")[0])))["name"]
+    for p in (bad, ps[0]):
+        p.rpc("setup_save", {"look": {}, "arena": {}, "weapon": 0, "ability": 0})
+    check("three do: for other players, in matches too", seen(ps[0]) == "" and ticket(bad) == "" and ticket(ps[0]) == ps[0].name)
+    check("its owner still sees it, and is told", bad.rpc("setup_get")[1]["name"] == "Grubby Toad" and bad.mail() == ["We're checking your name"], bad.mail())
+    check("no reporter is stored in the open", not any(p.id in sql("SELECT value::text FROM storage WHERE collection='report'") for p in ps))
+    check("phones can't see reports or decide", [ps[0].rpc(r, {})[0] for r in ("reports_get", "report_decide")] == [403] * 2)
+
+    check("we say it's fine: it's back, and the owner is told", decide(waiting()["Grubby Toad"], "fine")[0] == 200 and seen(ps[0]) == "Grubby Toad"
+          and "Your name is fine" in bad.mail() and not waiting(), bad.mail())
+    check("and can't be reported again", ps[3].report(ms[3], bad.name) == 200 and not waiting())
+
+    worse = P("Grubby Newt")
+    m = play(ps[0], worse)
+    ps[0].report(m, worse.name)
+    r = waiting()["Grubby Newt"]
+    d = decide(r, "warn")
+    check("taken away with a warning: new name, two Mails", d[0] == 200 and worse.rpc("setup_get")[1]["name"] == d[1]["name"] != "Grubby Newt"
+          and sorted(worse.mail()) == ["A warning about your name", "We changed your name"], (d, worse.mail()))
+    check("deciding twice does nothing", decide(r, "remove")[0] == 404 and len(worse.mail()) == 2)
+    check("a name from us can't be reported", ps[0].report(m, d[1]["name"]) == 200 and not waiting())
+    worse.rpc("name_set", {"name": "Grubby Slug"})
+    ps[0].report(m, "Grubby Slug")
+    r = waiting()["Grubby Slug"]
+    check("the next report shows their record, even if they delete the Mail", (r["removed"], r["warned"], r["current"]) == (1, 1, True), r)
+    worse.rpc("name_set", {"name": "Lovely Slug"})
+    r = waiting()["Grubby Slug"]
+    check("changing it themselves doesn't lose the report", not r["current"] and decide(r, "remove")[0] == 200 and worse.rpc("setup_get")[1]["name"] == "Lovely Slug"
+          and ps[1].rpc("name_set", {"name": "Grubby Slug"})[0] == 400, r)
+    check("too many reports in a row get a wait", [ps[3].report(ms[3], "Nobody") for _ in range(20)][-1] == 429)
+
+    # The page itself.
+    ps[0].report(m, "Lovely Slug")
+    port = 7391 + B.OFFSET
+    page = review.serve(B.ask_server, port)
+    threading.Thread(target=page.serve_forever, daemon=True).start()
+
+    def web(data=None, host=None):
+        req = urllib.request.Request(f"http://127.0.0.1:{port}/", data=urllib.parse.urlencode(data).encode() if data else None, headers={"Host": host} if host else {})
+        try:
+            return 200, urllib.request.urlopen(req, timeout=10).read().decode()
+        except urllib.error.HTTPError as e:
+            return e.code, ""
+    text = web()[1]
+    form = dict(re.findall(r"name=(token|account|key) value='([^']*)'", text))
+    check("the review page lists the name, and no key", "Lovely Slug" in text and "Reported by 1 player" in text and B.keys()["http_key"] not in text, text)
+    check("other websites can't use it", web(host="evil.example")[0] == 403 and web({**form, "token": "x", "what": "remove"})[0] == 403 and "Lovely Slug" in waiting())
+    after = web({**form, "what": "fine"})[1]
+    check("a click decides", "Kept." in after and "Nothing to review" in after and not waiting(), after)
+    check("a name is shown as text, never as code", "<b>x" not in review.page([{"name": "<b>x", "reports": 1, "hidden": False, "first": 0, "removed": 0, "warned": 0, "current": True, "account": "'>", "key": "<"}], "t", "<i>"))
+    page.shutdown()
+
+    u = phone("rep", "name:Report Rita", "sync")[1]["user"]
+    ps[0].id, keep = u, ps[0].id
+    play(ps[0], worse)
+    ps[0].id = keep
+    ui = phone("rep", "tutorial", "restart", "press:PROFILE", "press:My stats", "press:Report name", "press:Sure?", "see:Reported", script="account_screens")
+    check("screens: report from My stats", all(x["ok"] for x in ui), [x for x in ui if not x["ok"]])
+    bye = P("Leaving Lou")
+    m = play(ps[1], bye)
+    ps[1].report(m, bye.name)
+    bye.rpc("account_delete")
+    check("a deleted account leaves no report behind", "Leaving Lou" not in waiting())
+
+
 def delete_test():
     """An account with a name, setup, code and history, on two phones."""
     d = phone("d", "look:baby_dragon,1,2", "name:Sleepy Llama", "sync", "code")
@@ -397,6 +502,8 @@ def matches_test():
     n1, n2 = phone("m1", "sync")[0]["name"], phone("m2", "sync")[0]["name"]
     check("recent matches name the opponent", n1 != n2 and s1["recent"][0]["opponent"] == n2 and s2["recent"][0]["opponent"] == n1, s1)
     seen = [re.search(r"NETRESULT .*", (PHONES / f"{n}.log").read_text(encoding="utf-8"))[0] for n in ("m1", "m2")]
+    recs = [re.search(r"record=(\w+)", s) for s in seen]
+    check("both players know which match to report", all(recs) and recs[0][1] == recs[1][1] in [d["id"] for d in saved], seen)
     check("and so did the match itself", f"vs={n2}" in seen[0].replace("_", " ") and f"vs={n1}" in seen[1].replace("_", " "), seen)
     check("a match both quit is kept as abandoned", sq["totals"]["all"] == {"wins": 0, "losses": 0, "draws": 0, "abandoned": 1} and sq["totals"]["left"] == 1, sq)
 
@@ -481,6 +588,7 @@ def main():
             screens_test()
             names_test()
             mail_test()
+            reports_test()
             codes = delete_test()
         else:
             matches_test()

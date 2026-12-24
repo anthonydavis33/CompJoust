@@ -18,14 +18,14 @@ func _start() -> void:
 
 
 ## Buttons or labels on screen now whose text starts with / contains `t`.
-func _find(t: String, type: String) -> Control:
+func _find(t: String, type: String, greyed := false) -> Control:
 	for n in app.find_children("*", type, true, false):
 		var c := n as Control
 		if not c.is_visible_in_tree() or c.is_queued_for_deletion():
 			continue
 		var s: String = c.get("text")
 		if (s.strip_edges() == t or s.begins_with(t + "\n")) if type == "Button" else s.contains(t):
-			if type != "Button" or not (c as Button).disabled:
+			if type != "Button" or greyed or not (c as Button).disabled:
 				return c
 	return null
 
@@ -68,7 +68,7 @@ func _run() -> void:
 		var out := ""
 		match step:
 			"press": ok = await _press(v)
-			"see": ok = await _until(func() -> bool: return _find(v, "Label") != null or _find(v, "Button") != null)
+			"see": ok = await _until(func() -> bool: return _find(v, "Label") != null or _find(v, "Button", true) != null)
 			"type":
 				for c in v.replace("-", ""):
 					ok = await _press(c) and ok
