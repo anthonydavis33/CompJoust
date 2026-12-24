@@ -128,14 +128,14 @@ python tools/backend.py stop
 
 Decide about names, guilds and chat messages players have reported (opens a page in your browser):
 
+```
+python tools/backend.py review
+```
+
 Try a whole Grand Tourney in minutes: move its clock to sign-up (`sign`), the first day (`play`), the next day (`day`) or the results (`end`). `real` goes back to the real week and forgets the pretend ones.
 
 ```powershell
 python tools/backend.py tourney sign
-```
-
-```
-python tools/backend.py review
 ```
 
 Take a bad name away for good, or send a player a ready-made warning (`name`, `cheating`, `trading`, `chat` or `guild`). Both arrive as Mail in the game:
