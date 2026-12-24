@@ -778,6 +778,20 @@ Design approved by the user 2026-12-23, built in stages. **Stages A (automatic a
 | client killed mid-match (`-KillAfterSec 11`) | 2 | the leaver plays on as NONE inputs; the other client finishes on the server's exact hash and wins |
 | `-Rematches 1` | 2 | rematch with the sides swapped; both matches in sync |
 
+## Emotes and phrases (planned, not built)
+
+User direction 2026-12-23: players talk with emotes and a few short phrases, like Clash Royale, and can't spam them. There is no typed chat.
+
+The details below are proposals:
+- **Six phrases:** "Good luck!", "Good game!", "Wow!", "Nice hit!", "So close!", "Oops!".
+- **Emotes:** small animated pictures in our own art. Everyone starts with four; more are cosmetics to earn or buy. Players choose which ones to bring.
+- **Where:** a small button opens the choices, in the match intro, during the fight and on the results panel. The whole screen is the flap control, so touches on the button and the choices must not flap (as with the ability button).
+- **Shown** in a bubble by the sender's name at the top of the screen, never over the riders or the field.
+- **No spam:** one every 3 s and at most 5 during the fight. The server enforces it, not only the phone.
+- **Mute:** tap the opponent's bubble to silence them for that match, plus a setting that hides all emotes.
+- **Looks only.** They travel as their own message, outside the sim, so they can't affect a match, its hashes or its replay. Only a number is sent, and the server refuses one it doesn't know.
+- Bots use them now and then.
+
 ## Dev shortcuts
 
 ```
