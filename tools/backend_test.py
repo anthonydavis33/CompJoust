@@ -427,8 +427,20 @@ def why(answer):  # the code in an error, which says more than the HTTP status
     return (json.loads(answer[1]) if isinstance(answer[1], str) else answer[1])["code"]
 
 
-def make(p, name, tag, open_=True):
-    return p.rpc("guild_make", {"name": name, "tag": tag, "open": open_, "banner": BANNER})
+def ready(*ids):  # allowed to make a guild: enough matches (draws, so no wins are added), and none made this week
+    foe = "00000000-0000-4000-8000-" + secrets.token_hex(6)  # nobody we know
+    for i in ids:
+        for _ in range(5):
+            server("match_result", {"id": secrets.token_hex(16), "players": [i, foe], "weapons": [0, 0], "abilities": [0, 0], "outcome": "draw", "ticks": 1000,
+                                    "left": [-1, -1], "ended": int(time.time()) - 30, "sim": 13, "hash": 5, "desyncs": 0})
+
+
+def make(p, name, tag, open_=True, **more):
+    if not hasattr(p, "ready"):
+        ready(p.id)
+        p.ready = True
+    sql(f"DELETE FROM storage WHERE collection='guild_member' AND key='made' AND user_id='{p.id}'")
+    return p.rpc("guild_make", {"name": name, "tag": tag, "open": open_, "banner": BANNER, **more})
 
 
 def gid(p, name):
@@ -449,11 +461,52 @@ def won(a, b, **more):
                                    "left": [-1, -1], "ended": int(time.time()), "sim": 13, "hash": 5, "desyncs": 0, **more})
 
 
+def spam_test():
+    ned, foe, pal = P("New Ned"), P("Other Otto"), P("Pal Pam")
+    ask = lambda p, name, tag, **m: p.rpc("guild_make", {"name": name, "tag": tag, "open": True, "banner": BANNER, **m})[1]
+    age = lambda name, field, days: sql(f"UPDATE storage SET value = jsonb_set(value, '{{{field}}}', '{int(time.time()) - days * 86400}') WHERE collection='guild' AND value->>'name'='{name}'")
+    names = lambda **f: [g["name"] for g in pal.rpc("guild_list", f)[1]["guilds"]]
+    check("a new player can't make a guild, and is told why", "Finish 5 online matches" in ask(ned, "Spam One", "SPM").get("stop", "") and "Finish 5" in guild(ned)["stop"] and not names(search="Spam"))
+    for i in range(4):
+        won(ned, foe) if i % 2 else won(foe, ned)
+    won(ned, foe, friendly=True), won(ned, foe, outcome="abandoned")
+    check("friendly and abandoned matches don't count", "Finish 1 more online match to" in ask(ned, "Spam One", "SPM").get("stop", ""), guild(ned))
+    won(ned, foe)
+    check("after 5 matches they can", guild(ned)["stop"] == "" and ask(ned, "Quiet Quails", "QQ", kind=1, lang=2) == {})
+    ned.rpc("guild_leave")
+    check("one guild a week, leaving it doesn't help", "Next one in 7 days" in ask(ned, "Spam Two", "SPT").get("stop", "") and "one guild a week" in guild(ned)["stop"])
+    sql(f"UPDATE storage SET value = jsonb_set(value, '{{at}}', '{int(time.time()) - 7 * 86400 - 5}') WHERE collection='guild_member' AND key='made' AND user_id='{ned.id}'")
+    check("a week later they can again", ask(ned, "Quiet Quails", "QQ", kind=1, lang=2) == {})
+
+    a, b, c = P("Filter Fee"), P("Filter Foe"), P("Filter Fum")
+    make(a, "Chill Chaps", "CC", kind=0, lang=0), make(b, "New Nobles", "NN", False, kind=3, lang=2), make(c, "Wild Kinds", "WK", kind=99, lang="x")
+    check("filters: type, language, both, join at once", names(kind=1) == ["Quiet Quails"] and sorted(names(lang=2)) == ["New Nobles", "Quiet Quails"] and names(kind=3, lang=2) == ["New Nobles"]
+          and names(kind=1, lang=0) == [] and sorted(names(now=True)) == ["Chill Chaps", "Quiet Quails", "Wild Kinds"], names())
+    check("filters work with a search, and nonsense is harmless", names(search="new", kind=3) == ["New Nobles"] and names(search="new", kind=1) == []
+          and len(names(kind="' OR 1=1", lang={}, now="x")) == 4 and guild(c)["guild"]["kind"] == 0 and guild(c)["guild"]["lang"] == 0, names())
+    b.rpc("guild_edit", {"name": "New Nobles", "tag": "NN", "open": True, "kind": 2, "lang": 1, "banner": BANNER})
+    check("the leader can change the type", names(kind=2, lang=1, now=True) == ["New Nobles"])
+    pal.rpc("guild_join", {"guild": gid(ned, "Chill Chaps")})
+    check("bigger guilds come first", names()[0] == "Chill Chaps", names())
+    age("Chill Chaps", "active", 8)
+    first = names()
+    age("Chill Chaps", "active", 15)
+    check("not played this week: last. Quiet for two weeks: only found by name", first[-1] == "Chill Chaps" and "Chill Chaps" not in names() and names(search="chill") == ["Chill Chaps"], (first, names()))
+    won(pal, foe)
+    check("one match brings it back", names()[0] == "Chill Chaps")
+
+    age("Quiet Quails", "alone", 15), age("New Nobles", "alone", 13), age("Chill Chaps", "alone", 15)
+    n = server("cleanup", {})[1]["guilds"]
+    check("a guild of one closes after two weeks, with a Mail; others stay", n == 1 and "Quiet Quails" not in names(search="quiet") and guild(ned)["state"] == "none"
+          and "Your guild has closed" in ned.mail() and {"New Nobles", "Chill Chaps", "Wild Kinds"} <= set(names()), (n, names()))
+    check("its name is free again", make(ned, "Quiet Quails", "QQ")[1] == {})
+
+
 def guilds_test():
     lee, ola, max_, zed = P("Leader Lee"), P("Officer Ola"), P("Member Max"), P("Outsider Zed")
     code = [make(lee, n, t) for n, t in (("ab", "OWL"), ("Porn Owls", "OWL"), ("Night Owls", "KKK"), ("Night Owls", "owl"), ("Night Owls", "TOOLONG"), ("Night Owls", "12"), (5, "OWL"), ("Night Owls", None))]
     check("rude or malformed guild names and tags are refused", [c[0] for c in code] == [400] * 8 and why(code[2]) == 11 and guild(lee)["state"] == "none", code)
-    check("a guild can be made", make(lee, "Night Owls", "OWL")[0] == 200 and guild(lee)["guild"] == {"name": "Night Owls", "tag": "OWL", "open": True, "banner": BANNER, "size": 1}, guild(lee))
+    check("a guild can be made", make(lee, "Night Owls", "OWL")[0] == 200 and guild(lee)["guild"] == {"name": "Night Owls", "tag": "OWL", "open": True, "banner": BANNER, "size": 1, "kind": 0, "lang": 0, "days": 0}, guild(lee))
     n, tg = make(zed, "night-owls", "ABC"), make(zed, "Day Owls", "0WL")
     check("names and tags have one owner, look-alikes too", (n[0], why(n), tg[0], why(tg)) == (409, 6, 409, 10), (n, tg))
     check("one guild each", make(lee, "Second Guild", "TWO")[0] == 403)
@@ -602,7 +655,7 @@ def friendly_test():
     """Two real games: make a guild, join, chat, challenge, play. Then the refusals."""
     B.start_match("--short")
     more = (f"--matchserver=127.0.0.1:{B.MATCH_PORT}",)
-    phone("fa", "name:Friendly Fay", "sync")
+    ready(phone("fa", "name:Friendly Fay", "sync")[-1]["user"])
     phone("fb", "name:Friendly Flo", "sync")
     ui = lambda n, *s, **k: phone(n, *s, script="account_screens", more=more, **k)
     a = ui("fa", "tutorial", "restart", "press:GUILD", "press:Make a guild", "guildname:x,Y", "press:Make it!", "see:Name: 3 to 20", "guildname:Test Pilots,tp", "press:Make it!",
@@ -619,7 +672,7 @@ def friendly_test():
     check("a challenge puts the two in a match, tags showing", all(x["ok"] for x in a + b) and a[3]["out"] == "[TP] Friendly Fay|[TP] Friendly Flo" and b[3]["out"] == "[TP] Friendly Flo|[TP] Friendly Fay",
           [x for x in a + b if not x["ok"] or x["step"] == "match"])
     s = lambda: stats("fa")[1]
-    check("it's saved as friendly and changes no totals", wait_for(lambda: s()["recent"], 10) and s()["recent"][0]["friendly"] and sum(s()["totals"]["all"].values()) == 0, s())
+    check("it's saved as friendly and changes no totals", wait_for(lambda: s()["recent"], 10) and s()["recent"][0]["friendly"] and sum(s()["totals"]["all"].values()) == 5, s())  # 5: from ready()
     with ThreadPoolExecutor(2) as ex:
         fb = ex.submit(ui, "fb", "see:Friendly Fay wants a friendly match!", "press:Not now", "press:GUILD", "see:Test Pilots", "press:SETTINGS", "press:Blocked players", "see:You haven't blocked anyone", sec=60)
         fa = ex.submit(ui, "fa", "press:GUILD", "press:Members  2 / 30", "press:Challenge", "see:Friendly Flo can't play right now", "press:Back", "see:QUICK MATCH")
@@ -806,6 +859,7 @@ def matches_test():
     B.kill("match", B.Path(B.GODOT))
     B.start()
     B.start_match("--short")
+    up = time.time()
     check("and arrive after both servers restart", wait_for(lambda: not list(box.glob("*.json")), 30))
 
     (u1, s1), (u2, s2), (_, sq) = stats("m1"), stats("m2"), stats("q1")
@@ -847,10 +901,11 @@ def matches_test():
     gone = {**done, "id": secrets.token_hex(16), "players": [u1, "12345678-1234-1234-1234-123456789012"]}
     check("a deleted opponent doesn't block the result", server("match_result", gone)[0] == 200)
 
+    time.sleep(max(0, up + 8 - time.time()))  # the match server does its own clean-up 5 s after it starts
     old = lambda c, days: sql(f"UPDATE storage SET create_time = now() - interval '{days} days' WHERE collection='{c}' AND key LIKE '%{done['id']}'")
     old("recording", 31), old("match", 89), old("history", 91)
     n = server("cleanup", {})[1]
-    check("old data is dropped on time", n == {"match": 0, "history": 2, "recording": 1, "mail": 0, "chat": 0, "friendly": 0}, n)
+    check("old data is dropped on time", n == {"match": 0, "history": 2, "recording": 1, "mail": 0, "chat": 0, "friendly": 0, "guilds": 0}, n)
 
 
 def tickets_test():
@@ -926,6 +981,7 @@ def main():
             reports_test()
             codes = delete_test()
         elif PART == "guilds":
+            spam_test()
             guilds_test()
             chat_test()
             friendly_test()

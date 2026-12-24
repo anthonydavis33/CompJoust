@@ -876,6 +876,13 @@ User decisions 2026-12-23: the leader chooses open or ask-first; 30 members; wee
 - **Mail** for: accepted, not accepted, removed, new leader, and everything about a reported name.
 - **"online"** in the member list means the game is open on the menu. It's kept in memory only.
 - **On the server** a guild is one record with all members, always saved with its version, so people joining or leaving at the same moment can't undo each other (tested: 8 at once for 4 places).
+- **Against guilds made in bulk** (user 2026-12-24: "make it so we can't have spam guilds made by one person (or a bot)"):
+  - To make one you need 5 finished online matches; friendly and abandoned ones don't count. Joining needs none.
+  - One new guild a week per player, even if you leave or close the last one. The phone says why, and how long is left.
+  - A guild with one member for 14 days closes by itself, with a Mail, and its name is free again (the daily clean-up).
+  - A guild whose members haven't finished a match for 14 days leaves the list; searching for its name still finds it. One match brings it back.
+  - **Still open:** someone patient with many accounts can play the matches. A limit per network address needs the real server (on the PC every phone has the same address), and has to allow for schools and phone networks sharing one. A price in Crowns can come with the shop.
+- **Finding one** (user 2026-12-24): search by name or tag, plus filters for type (Casual, Competitive, Social, New players), language, and "Join right away". The leader sets type and language. Order: room first, then played this week, then biggest. At most 30 results; no pages yet.
 - **Not built:** guild ladder (with ranked), guild against guild, invites by link or code, replacing a leader who stays away, rewards and bought banner parts.
 
 ## Dev shortcuts

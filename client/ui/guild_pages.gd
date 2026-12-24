@@ -9,6 +9,9 @@ extends Node
 
 const CHAT_SEC := 2.5
 const ROLES := ["", "Officer", "Leader"]
+## The server only knows these by number (backend/fwso.js GUILD_KINDS, GUILD_LANGS): add new ones at the end.
+const KINDS := ["Casual", "Competitive", "Social", "New players"]
+const LANGS := ["English", "Español", "Français", "Deutsch", "Português", "Italiano", "Other"]
 const OFFLINE := "Can't reach the server. Try again."
 const BAD := Color(1, 0.6, 0.5)
 const GOOD := Color(0.45, 0.95, 0.5)
@@ -19,11 +22,22 @@ var account: AccountClient
 
 var _info := {}  ## the last guild_get
 var _search := ""
+var _kind := -1  ## filters; -1 = any
+var _lang := -1
+var _now := false
 
 
 static func title(g: Dictionary) -> String:
 	var n := str(g.get("name", ""))
 	return ("[%s] " % g["tag"] if str(g.get("tag", "")) != "" else "") + (n if n != "" else "Unnamed guild")
+
+
+static func played(days: int) -> String:
+	return "played today" if days < 1 else "played yesterday" if days < 2 else "last played %d days ago" % days
+
+
+static func about(g: Dictionary) -> String:
+	return "%s, %s" % [KINDS[clampi(int(g.get("kind", 0)), 0, KINDS.size() - 1)], LANGS[clampi(int(g.get("lang", 0)), 0, LANGS.size() - 1)]]
 
 
 static func who(d: Dictionary) -> String:
@@ -138,43 +152,92 @@ func _browse(box: VBoxContainer) -> void:
 		_list(holder[0])
 	_small(top, "Search", look, 70)
 	find.text_submitted.connect(func(_t: String) -> void: look.call())
-	var make := _small(top, "Make a guild", func() -> void: show_edit({}), 120)
+	var why := Label.new()
+	why.visible = false
+	why.add_theme_font_size_override("font_size", 12)
+	why.add_theme_color_override("font_color", UiStyle.GOLD)
+	var stop := str(_info.get("stop", ""))
+	var make := _small(top, "Make a guild", func() -> void:
+		if stop == "":
+			show_edit({})
+		else:
+			why.text = stop
+			why.visible = true, 120)
 	make.size_flags_horizontal = Control.SIZE_SHRINK_END | Control.SIZE_EXPAND
+	box.add_child(why)
+	var filters := HBoxContainer.new()
+	filters.add_theme_constant_override("separation", 6)
+	box.add_child(filters)
+	_filter(filters, "Type", KINDS, _kind, 150, func(v: int) -> void: _kind = v; _list(holder[0]))
+	_filter(filters, "Language", LANGS, _lang, 160, func(v: int) -> void: _lang = v; _list(holder[0]))
+	var now := CheckButton.new()
+	now.text = "Join right away"
+	now.add_theme_font_size_override("font_size", 11)
+	now.button_pressed = _now
+	now.toggled.connect(func(on: bool) -> void: _now = on; _list(holder[0]))
+	filters.add_child(now)
 	if _info["state"] == "asked":
 		var row := HBoxContainer.new()
 		box.add_child(row)
 		_label(row, "You asked to join %s. We'll send you a Mail when they answer." % title(_info["guild"]), 11, UiStyle.GOLD)
 		var n := _label(row, "", 11, BAD)
 		_small(row, "Take it back", func() -> void: _do(n, "guild_leave", {}, _back_to_tab), 90)
-	var rows := _scroll(box, Vector2(box.custom_minimum_size.x, box.custom_minimum_size.y - (62 if _info["state"] == "asked" else 34)))
+	var rows := _scroll(box, Vector2(box.custom_minimum_size.x, 0))
+	rows.get_parent().size_flags_vertical = Control.SIZE_EXPAND_FILL
 	holder.append(rows)
 	_list(rows)
+
+
+## A button that opens a list. With `what`, the first choice is "any" (-1).
+func _filter(parent: Control, what: String, names: Array, value: int, width: float, cb: Callable) -> void:
+	var o := OptionButton.new()
+	o.add_theme_font_size_override("font_size", 11)
+	o.custom_minimum_size = Vector2(width, 24)
+	var first := 0 if what == "" else 1
+	if first == 1:
+		o.add_item("%s: any" % what)
+	for n: String in names:
+		o.add_item(n)
+	o.get_popup().add_theme_font_size_override("font_size", 13)
+	o.get_popup().add_theme_constant_override("v_separation", 10)
+	o.get_popup().add_theme_stylebox_override("panel", UiStyle.box(UiStyle.NAVY, UiStyle.EDGE))
+	o.get_popup().add_theme_stylebox_override("hover", UiStyle.box(UiStyle.PANEL, UiStyle.GOLD, 1, 3))
+	o.selected = value + first
+	o.item_selected.connect(func(i: int) -> void: cb.call(i - first))
+	parent.add_child(o)
 
 
 func _list(rows: VBoxContainer) -> void:
 	for c in rows.get_children():
 		c.queue_free()
 	var note := _label(rows, "Loading ...", 12, UiStyle.MUTED)
-	var r := await account.ask("guild_list", {"search": _search})
+	var r := await account.ask("guild_list", {"search": _search, "kind": _kind, "lang": _lang, "now": _now})
 	if not is_instance_valid(note):
 		return
-	note.text = OFFLINE if not r["ok"] else ""
+	note.text = "" if r["ok"] else "That's a lot of searching. Wait a minute." if int(r["code"]) == 429 else OFFLINE
+	note.visible = note.text != ""
 	if not r["ok"]:
 		return
 	if r["data"]["guilds"].is_empty():
-		note.text = "No guilds found. Try another name, or make one yourself!" if _search != "" else "No guilds yet. Make the first one!"
+		note.visible = true
+		note.text = "No guilds yet. Make the first one!" if _search == "" and _kind < 0 and _lang < 0 and not _now else "No guilds found. Try another name or fewer filters, or make one yourself!"
 	for g: Dictionary in r["data"]["guilds"]:
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 10)
 		rows.add_child(row)
 		row.add_child(GuildBanner.make(g["banner"], 24))
-		_label(row, title(g), 14, UiStyle.TEXT, 250)
+		var texts := VBoxContainer.new()
+		texts.add_theme_constant_override("separation", -3)
+		row.add_child(texts)
+		_label(texts, title(g), 14, UiStyle.TEXT, 250)
+		_label(texts, "%s, %s" % [about(g), played(int(g["days"]))], 11, UiStyle.MUTED, 250)
 		_label(row, "%d / %d" % [g["size"], r["data"]["most"]], 12, UiStyle.MUTED, 56)
 		var full := int(g["size"]) >= int(r["data"]["most"])
 		var b := _small(row, "Full" if full else "Join" if g["open"] else "Ask to join", func() -> void: pass, 100)
 		b.disabled = full or (_info["state"] == "asked" and title(g) == title(_info["guild"]))
 		b.pressed.connect(func() -> void:
 			b.disabled = true
+			note.visible = true
 			_do(note, "guild_join", {"guild": g["id"]}, _back_to_tab, {429: "That guild is full, or you've tried too often. Try another, or wait a while."}))
 		pages.report_button(_small(row, "", func() -> void: pass, 84), func() -> String: return await account.report("report_guild", {"guild": g["id"]}))
 
@@ -199,6 +262,7 @@ func _guild(box: VBoxContainer) -> void:
 	var n := _label(names, str(g["name"]) if str(g["name"]) != "" else "Unnamed guild", 14)
 	n.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	n.custom_minimum_size.x = 130
+	_label(names, about(g), 11, UiStyle.MUTED)
 	var week: Dictionary = _info["week"]
 	_label(left, "THIS WEEK'S GOAL", 11, UiStyle.GOLD)
 	var bar := ProgressBar.new()
@@ -459,7 +523,14 @@ func show_edit(g: Dictionary) -> void:
 	var say_open := func(on: bool) -> void: open.text = "Anyone can join" if on else "People ask first"
 	say_open.call(open.button_pressed)
 	open.toggled.connect(say_open)
-	picks.add_child(open)
+	var side := VBoxContainer.new()
+	side.add_theme_constant_override("separation", 6)
+	cols.add_child(side)
+	var chosen := {"kind": int(g.get("kind", 0)), "lang": int(g.get("lang", 0))}
+	for p in [["kind", "Type", KINDS], ["lang", "Language", LANGS]]:
+		_label(side, p[1], 11, UiStyle.MUTED)
+		_filter(side, "", p[2], chosen[p[0]], 150, func(v: int) -> void: chosen[p[0]] = v)
+	side.add_child(open)
 	pages._button(pages._row(box), "Back", _back_to_tab, 100)
 	save.pressed.connect(func() -> void:
 		var n := " ".join(name_edit.text.strip_edges().split(" ", false))
@@ -472,7 +543,7 @@ func show_edit(g: Dictionary) -> void:
 			return
 		save.disabled = true
 		note.text = "Checking ..."
-		var r := await account.ask("guild_make" if fresh else "guild_edit", {"name": n, "tag": tg, "open": open.button_pressed, "banner": b})
+		var r := await account.ask("guild_make" if fresh else "guild_edit", {"name": n, "tag": tg, "open": open.button_pressed, "kind": chosen["kind"], "lang": chosen["lang"], "banner": b})
 		if not is_instance_valid(save):
 			return
 		save.disabled = false

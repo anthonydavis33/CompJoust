@@ -45,6 +45,10 @@ var CHAT = "chat";             // {text, hidden?: reported by several, fine?: we
 var BLOCK = "block";           // owned by who blocks, key = the account they blocked
 var FRIENDLY = "friendly";     // challenges: see "friendly matches"
 var GUILD_MOST = 30, ASKS_MOST = 30, GUILD_NAME_MAX = 20;
+// Against guilds made in bulk by one person or a program:
+var MAKE_MATCHES = 5, MAKE_DAYS = 7;   // finished online matches before you can make one, and days between two of your own
+var ALONE_DAYS = 14, QUIET_DAYS = 14;  // closed after so long with one member; left out of the list after so long without a match
+var GUILD_KINDS = 4, GUILD_LANGS = 7;  // how many the phone offers (GuildPages.KINDS, LANGS)
 var GOALS = [10, 25, 50, 100, 200, 350, 500];
 var CALL_SEC = 120;            // how long a challenge waits for an answer
 var CHAT_MAX = 200;
@@ -626,6 +630,7 @@ var NOTES = {
     guild_no: ["Your request to join a guild", "The guild you asked to join didn't accept you this time. There are more guilds in the Guild tab, or you can make your own."],
     guild_out: ["You're no longer in your guild", "The guild's leader or an officer removed you. You can join another guild or make your own in the Guild tab."],
     guild_lead: ["You now lead your guild", "You're the new leader. You can change the guild's name and banner, choose officers and decide who joins."],
+    guild_closed: ["Your guild has closed", "Nobody else joined your guild for two weeks, so we closed it and its name is free again.\n\nYou can join another guild in the Guild tab, or try again with a new one."],
     guild_checking: ["We're checking your guild's name", "Some players told us your guild's name or tag isn't OK. Other players can't see them until we've looked.\n\nYou don't have to do anything. We'll write to you when we've decided."],
     guild_fine: ["Your guild's name is fine", "We checked your guild's name and tag, and they're OK. Everyone can see them again.\n\nSorry for the trouble."],
     chat_removed: ["We removed a message", "One of your messages in guild chat broke our rules, so we took it away.\n\nPlease keep the chat friendly for everyone."]
@@ -772,6 +777,7 @@ function changeGuild(nk, id, change) {
             fail("no such guild", NOT_FOUND);
         }
         var g = o[0].value, more = change(g) || {}, writes = more.writes || [], deletes = more.deletes || [];
+        g.alone = g.members.length === 1 ? g.alone || seconds() : 0;  // since when it has had one member
         if (g.members.length === 0) {
             deletes.push({ collection: GUILD, key: id, userId: NOBODY, version: o[0].version });
             g.asks.forEach(function (a) { deletes.push({ collection: MEMBER, key: "main", userId: a.id }); });
@@ -862,26 +868,46 @@ function mayName(nk, user) {
     return locked > 0 ? JSON.stringify({ stop: "You can't name a guild" + until(locked) + "." }) : "";
 }
 
-// {name, tag, open, banner}. Codes as for a player's name; 12 / 6 with "tag" in the message are about the tag.
-function rpcGuildMake(ctx, logger, nk, payload) {
-    var user = needUser(ctx), d = parse(payload), stop = mayName(nk, user);
-    if (stop !== "") {
-        return stop;
+// Why this player can't make a guild right now, or "".
+function makeStop(nk, user) {
+    var locked = banOf(nk, user).name;
+    if (locked > 0) {
+        return "You can't name a guild" + until(locked) + ".";
     }
-    limited(nk, "names", user, NAME_TRIES, WAIT_SEC);
-    var g = { name: d.name, tag: d.tag, open: d.open === true, banner: bannerOf(d.banner), members: [newMember(nk, user, LEADER)], asks: [],
-        hidden: false, extra: { week: 0, wins: 0 } };
-    checkTitles(nk, g.name, g.tag);
+    var left = MAKE_MATCHES - played(readOne(nk, TOTALS, "main", user));
+    if (left > 0) {
+        return "Finish " + left + (left < MAKE_MATCHES ? " more" : "") + " online match" + (left === 1 ? "" : "es") + " to make a guild. You can join one right away.";
+    }
+    var made = readOne(nk, MEMBER, "made", user), wait = made === null ? 0 : Math.ceil((made.at + MAKE_DAYS * 86400 - seconds()) / 86400);
+    return wait > 0 ? "You can make one guild a week. Next one in " + wait + (wait === 1 ? " day." : " days.") : "";
+}
+
+function choice(v, most) {
+    return typeof v === "number" && v >= 0 && v < most ? Math.floor(v) : 0;
+}
+
+// {name, tag, open, kind, lang, banner}. Codes as for a player's name; 12 / 6 with "tag" in the message are about the tag.
+function rpcGuildMake(ctx, logger, nk, payload) {
+    var user = needUser(ctx), d = parse(payload);
     if (guildOf(nk, user) !== "") {
         fail("already in a guild", DENIED);
     }
+    var stop = makeStop(nk, user);
+    if (stop !== "") {
+        return JSON.stringify({ stop: stop });
+    }
+    limited(nk, "names", user, NAME_TRIES, WAIT_SEC);
+    var g = { name: d.name, tag: d.tag, open: d.open === true, kind: choice(d.kind, GUILD_KINDS), lang: choice(d.lang, GUILD_LANGS), active: seconds(), alone: seconds(),
+        banner: bannerOf(d.banner), members: [newMember(nk, user, LEADER)], asks: [],
+        hidden: false, extra: { week: 0, wins: 0 } };
+    checkTitles(nk, g.name, g.tag);
     cancelAsk(nk, user);
     var id = hex(nk.secureRandomBytes(16));
     checkFree(nk, id, g.name, g.tag);
     var member = priv(MEMBER, "main", user, { guild: id, asked: false });
     member.version = "*";
     try {
-        nk.storageWrite([priv(GUILD, id, NOBODY, g), member].concat(claimWrites(g, id, null)));
+        nk.storageWrite([priv(GUILD, id, NOBODY, g), member, priv(MEMBER, "made", user, { at: seconds() })].concat(claimWrites(g, id, null)));
     } catch (e) {
         checkFree(nk, id, g.name, g.tag);  // someone took it this very moment?
         fail("busy, try again", UNAVAILABLE);
@@ -910,6 +936,8 @@ function rpcGuildEdit(ctx, logger, nk, payload) {
             out = { writes: claimWrites(g, id, old), deletes: claims(old).filter(function (c) { return now.indexOf(c.key) < 0; }) };
         }
         g.open = d.open === true;
+        g.kind = choice(d.kind, GUILD_KINDS);
+        g.lang = choice(d.lang, GUILD_LANGS);
         g.banner = banner;
         return out;
     });
@@ -925,16 +953,23 @@ function needRole(g, user, least) {
 }
 
 function titles(g) {  // as everyone sees them: hidden while we check a reported name
-    return { name: g.hidden ? "" : g.name, tag: g.hidden ? "" : g.tag, banner: g.banner, open: g.open, size: g.members.length };
+    return { name: g.hidden ? "" : g.name, tag: g.hidden ? "" : g.tag, banner: g.banner, open: g.open, size: g.members.length,
+        kind: g.kind || 0, lang: g.lang || 0, days: Math.floor((seconds() - (g.active || seconds())) / 86400) };  // days since a member's last online match
 }
 
-// {search}: up to 30 guilds with room first, then the biggest.
+// {search, kind, lang, now}: up to 30 guilds. First those with room, then those that played this week, then the
+// biggest. `now`: only those you can join at once. Quiet guilds only turn up when you search for their name.
 function rpcGuildList(ctx, logger, nk, payload) {
-    needUser(ctx);
-    var q = String(parse(payload).search || "").replace(/[^A-Za-z0-9 .\-]/g, "").slice(0, GUILD_NAME_MAX);
+    limited(nk, "lists", needUser(ctx), 60, 60);
+    var d = parse(payload), pick = function (v) { return typeof v === "number" && v >= 0 ? String(Math.floor(v)) : ""; };
+    var q = String(d.search || "").replace(/[^A-Za-z0-9 .\-]/g, "").slice(0, GUILD_NAME_MAX);
     var rows = nk.sqlQuery("SELECT key, value::text AS value FROM storage WHERE collection = $1 AND value->>'hidden' = 'false'"
-        + " AND (value->>'name' ILIKE $2 OR value->>'tag' ILIKE $3) ORDER BY jsonb_array_length(value->'members') >= $4::int,"
-        + " jsonb_array_length(value->'members') DESC, create_time LIMIT 30", [GUILD, "%" + q + "%", q + "%", GUILD_MOST]);
+        + " AND (value->>'name' ILIKE $2 OR value->>'tag' ILIKE $3) AND ($5 = '' OR COALESCE(value->>'kind', '0') = $5) AND ($6 = '' OR COALESCE(value->>'lang', '0') = $6)"
+        + " AND ($7 = '' OR (value->>'open' = 'true' AND jsonb_array_length(value->'members') < $4::int))"
+        + " AND ($2 <> '%%' OR COALESCE((value->>'active')::bigint, $8::bigint) >= $8::bigint) ORDER BY jsonb_array_length(value->'members') >= $4::int,"
+        + " COALESCE((value->>'active')::bigint, 0) < $9::bigint, jsonb_array_length(value->'members') DESC, create_time LIMIT 30",
+        [GUILD, "%" + q + "%", q + "%", String(GUILD_MOST), pick(d.kind), pick(d.lang), d.now === true ? "1" : "",
+            String(seconds() - QUIET_DAYS * 86400), String(seconds() - 7 * 86400)]);
     return JSON.stringify({ guilds: rows.map(function (r) { var t = titles(JSON.parse(r.value)); t.id = r.key; return t; }), most: GUILD_MOST });
 }
 
@@ -1083,10 +1118,10 @@ function rpcGuildGet(ctx, logger, nk, payload) {
     var user = needUser(ctx), mine = readOne(nk, MEMBER, "main", user);
     var g = mine === null ? null : readOne(nk, GUILD, mine.guild, NOBODY);
     if (g === null) {
-        return JSON.stringify({ state: "none" });
+        return JSON.stringify({ state: "none", stop: makeStop(nk, user) });
     }
     if (mine.asked) {
-        return JSON.stringify({ state: "asked", guild: titles(g) });
+        return JSON.stringify({ state: "asked", guild: titles(g), stop: makeStop(nk, user) });
     }
     var me = find(g.members, "id", user), week = weekStart(), wins = winsOf(nk, g.members, week);
     var names = publicNames(nk, g.members.concat(me.role > 0 ? g.asks : []).map(function (x) { return x.id; }));
@@ -1475,6 +1510,18 @@ function emptyScore() {
     return { wins: 0, losses: 0, draws: 0, abandoned: 0 };
 }
 
+// Remembers that a guild's members still play, at most once a day.
+function guildPlayed(nk, logger, user) {
+    try {
+        var id = guildOf(nk, user), g = id === "" ? null : readOne(nk, GUILD, id, NOBODY);
+        if (g !== null && !(g.active > seconds() - 86400)) {
+            changeGuild(nk, id, function (now) { now.active = seconds(); });
+        }
+    } catch (e) {  // never let it get in the way of saving a match
+        logger.warn("guild of %s not marked active: %s", user, String(e.message || e));
+    }
+}
+
 // {id, players: [account, account], weapons, abilities, outcome: p1|p2|draw|abandoned, ticks,
 //  left: [tick or -1, ...], ended, sim, hash, desyncs, recording?}
 // Everything about one match is written together or not at all, and only the first time.
@@ -1534,6 +1581,9 @@ function rpcMatchResult(ctx, logger, nk, payload) {
         }
         try {
             nk.storageWrite(writes);
+            if (!match.friendly && match.outcome !== "abandoned") {
+                match.players.forEach(function (id) { if (id !== NOBODY) { guildPlayed(nk, logger, id); } });
+            }
             // `stop`: suspended while they were playing. The match server lets them have no rematch.
             return JSON.stringify({ repeated: false, stop: match.players.filter(function (id) { return id !== NOBODY && banOf(nk, id).online > 0; }) });
         } catch (e) {
@@ -1555,6 +1605,20 @@ function rpcCleanup(ctx, logger, nk, payload) {
     });
     out.mail = nk.sqlExec("DELETE FROM storage WHERE collection = $1 AND value->>'read' <> '0' AND create_time < now() - ($2 || ' days')::interval",
         [MAIL, String(MAIL_DAYS)]).rowsAffected;
+    out.guilds = 0;
+    nk.sqlQuery("SELECT key FROM storage WHERE collection = $1 AND jsonb_array_length(value->'members') = 1", [GUILD]).forEach(function (r) {
+        var closed = false;
+        changeGuild(nk, r.key, function (g) {
+            closed = g.members.length === 1 && g.alone > 0 && g.alone < seconds() - ALONE_DAYS * 86400;
+            if (!closed) {
+                return {};
+            }
+            var last = g.members[0];
+            g.members = [];
+            return { deletes: [{ collection: MEMBER, key: "main", userId: last.id }], writes: [mail(nk, last.id, "guild_closed", {})] };
+        });
+        out.guilds += closed ? 1 : 0;
+    });
     return JSON.stringify(out);
 }
 
