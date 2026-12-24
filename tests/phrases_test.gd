@@ -44,8 +44,12 @@ func _limit() -> void:
 	_check(n == P.MOST, "at most %d before the match ends" % P.MOST)
 	l.new_round()
 	_check(l.take(1000000) and not l.take(1000001), "after the match the count starts over, the wait doesn't")
-	_check(P.valid(0) and P.valid(5) and not P.valid(6) and not P.valid(-1) and not P.valid("Hi") and not P.valid(null),
+	_check(P.valid(0) and P.valid(5) and not P.valid(6) and P.valid(P.EMOTE)
+		and P.valid(P.EMOTE + P.EMOTES.size() - 1) and not P.valid(P.EMOTE + P.EMOTES.size()) and not P.valid(99) and not P.valid(-1) and not P.valid("Hi") and not P.valid(null),
 		"only known numbers are valid")
+	for e: String in P.EMOTES:
+		var tex: Texture2D = load("res://art/emotes/%s.png" % e)
+		_check(tex != null and tex.get_height() == 48 and tex.get_width() % 48 == 0 and tex.get_width() > 48, "%s has its frames" % e)
 
 
 func _server() -> void:
@@ -65,15 +69,15 @@ func _server() -> void:
 		c.append(n)
 		await _wait(300, server)
 	c[0].say(0)
-	c[1].say(2)
+	c[1].say(102)
 	await _wait(200, server)
-	_check(got == [[2], [0]], "each phrase reaches the opponent only: %s" % str(got))
+	_check(got == [[102], [0]], "a phrase and an emote reach the opponent only: %s" % str(got))
 	for i in 40:  # a changed game that ignores its own limit
 		c[0].say(1)
 	await _wait(200, server)
 	_check(got[1] == [0], "the server drops spam")
 	await _wait(2700, server)
-	for id in [99, -1, "swear", null, [1], 1.5]:
+	for id in [99, 104, -1, "swear", null, [1], 1.5]:
 		c[0]._send(Proto.control(Proto.SAY, {"id": id}), 0, true)
 	await _wait(200, server)
 	_check(got[1] == [0] and server._info.size() == 2, "the server drops anything that isn't a phrase")
@@ -114,13 +118,16 @@ func _touches() -> void:
 	var field := Vector2(120, 200)
 	_check(_tap(g, field) == 1, "a tap on the field flaps")
 	_check(_tap(g, v.button_rect().get_center(), 1) == 0 and v.is_open, "the button opens the choices and doesn't flap")
-	_check(_tap(g, v.choice_rect(4).get_center(), 1) == 0 and not v.is_open and v._bubbles[0].get("text") == "So close!",
+	_check(_tap(g, v.choice_rect(4).get_center(), 1) == 0 and not v.is_open and v._bubbles[0].get("id") == 4,
 		"a choice is said, closes the choices and doesn't flap")
 	_tap(g, v.button_rect().get_center())
-	_check(_tap(g, v.choice_rect(2).get_center()) == 0 and v._bubbles[0]["text"] == "So close!", "too soon: nothing is said, and no flap")
+	_check(_tap(g, v.choice_rect(2).get_center()) == 0 and v._bubbles[0]["id"] == 4, "too soon: nothing is said, and no flap")
 	_check(_tap(g, field) == 1 and not v.is_open, "a tap elsewhere closes the choices and still flaps")
 	v.hear(2)
-	_check(v._bubbles[1].get("text") == "Wow!", "the opponent's phrase shows")
+	_check(v._bubbles[1].get("id") == 2, "the opponent's phrase shows")
+	v.limit.set("_last_ms", -1)
+	_tap(g, v.button_rect().get_center())
+	_check(_tap(g, v.choice_rect(103).get_center(), 1) == 0 and v._bubbles[0]["id"] == 103, "an emote is sent with one tap")
 	_tap(g, v.button_rect().get_center())
 	_check(_tap(g, v.mute_rect().get_center()) == 0 and v.muted() and v._bubbles[1].is_empty(), "mute hides the opponent's bubble")
 	v.hear(2)
@@ -129,7 +136,7 @@ func _touches() -> void:
 	v.hear(1)
 	_check(not v.muted() and not v._bubbles[1].is_empty(), "unmute brings them back")
 	var boxes: Array = []
-	for i in 6:
+	for i: int in v._choices():
 		boxes.append(v.choice_rect(i))
 	boxes.append(v.mute_rect())
 	var clear := true

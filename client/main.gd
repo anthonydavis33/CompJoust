@@ -300,7 +300,7 @@ func _settings_page(box: VBoxContainer) -> void:
 	phr.toggled.connect(func(on: bool) -> void:
 		phr.text = "On" if on else "Off"
 		PhraseView.set_enabled(on))
-	_grid_row(agrid, "Phrases in matches", phr)
+	_grid_row(agrid, "Phrases and emotes", phr)
 	if account != null:
 		_section(box, "ACCOUNT")
 		var acc := HBoxContainer.new()

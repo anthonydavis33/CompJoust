@@ -784,7 +784,7 @@ User direction 2026-12-23: opponents talk with ready-made phrases and emotes, li
 | Who | How | State |
 |---|---|---|
 | Opponents in a match | Six ready-made phrases | Built 2026-12-23 |
-| Opponents in a match | Animated emotes | Planned |
+| Opponents in a match | Four animated emotes | Built 2026-12-23 |
 | Guild members | Typed chat, with report and block | Planned, with guilds |
 
 ### Phrases in matches (built)
@@ -795,15 +795,28 @@ User direction 2026-12-23: opponents talk with ready-made phrases and emotes, li
 - **Touches** reach it before the player's controls and never flap. It doesn't use Godot buttons, because those only follow the first finger.
 - **Bubbles** show for 3 s in each player's top corner, clear of the riders, the banner and the results panel.
 - **No spam:** one every 3 s, at most 5 until the match ends and 5 after it. The phone greys the choices out; the server enforces it too (with 2.5 s, so uneven delay never drops an honest one).
-- **Mute** is in the choices, not on the bubble as first planned: a tap in that corner is easy to make by accident while flapping. It lasts through rematches. Settings > Phrases in matches turns everything off.
-- **Never touches the sim.** Only the phrase's number travels, as its own message (`SAY`), so hashes and replays are unaffected. The server drops numbers it doesn't know. Old builds and servers ignore the message, so `PROTOCOL` stays 3 (tested both ways).
+- **Mute** is in the choices, not on the bubble as first planned: a tap in that corner is easy to make by accident while flapping. It lasts through rematches. Settings > Phrases and emotes turns everything off.
+- **Never touches the sim.** Only a number travels, as its own message (`SAY`), so hashes and replays are unaffected. The server drops numbers it doesn't know. Old builds and servers ignore the message, so `PROTOCOL` stays 3 (tested both ways).
 - **The bot** says something now and then, under the same limit.
 - Add new phrases at the end of the list; never reorder it.
 - **Tests:** `tests/phrases_test.gd` (limit, a real server, touches, layout), and `net_test` checks that each client hears the other.
 
-### Emotes (planned)
+### Emotes (built)
 
-Small animated pictures in our own art, in the same menu and under the same limit. Everyone starts with four; more are cosmetics to earn or buy. Players choose which to bring.
+| Emote | Who |
+|---|---|
+| Laugh | The Void Worm, its mouth opening with each HA |
+| Cry | The baby dragon, tears running into a puddle |
+| Rage | The great helm, red hot, steam coming off it |
+| Shock | The griffin, eye popping, with a "!" |
+
+- They sit beside the phrases in the same choices panel, so opening it covers no more height than before. Everyone has all four.
+- **They share the phrases' rules:** one message every 3 s, 5 per match, and the same mute and Settings switch. Each plays for 3 s in a bubble under the player's name; player 2's is mirrored.
+- Numbers start at 100 (`Phrases.EMOTE`), so both lists can grow. Older builds and servers ignore them.
+- **Art:** `tools/art/make_emotes.py` animates the game's own cosmetics art, so they cost no PixelLab generations. `art/emotes/<name>.png` is a strip of 48 px frames, 90 ms each, drawn 1:1.
+- **To add one:** a function in that script, its name at the end of `Phrases.EMOTES`, and the art run again. The panel widens by a column for every two.
+- The bot uses shock when it hits you, and cry or rage when it's hit. It never laughs at you.
+- **Not built:** sounds, and emotes to earn or buy with a set to pick from.
 
 ### Guild chat (planned, with guilds)
 

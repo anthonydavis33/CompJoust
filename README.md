@@ -50,7 +50,7 @@ Or run the automated check: a server plus two bot clients, in sync under simulat
 
 ```powershell
 .\tools\net_test.ps1
-# Phrases in matches: the spam limit, the server and touches (10 s)
+# Phrases and emotes in matches: the spam limit, the server and touches (10 s)
 godot --headless --path . -s res://tests/phrases_test.gd
 ```
 

@@ -1,10 +1,10 @@
 class_name Phrases
 extends RefCounted
-## The ready-made phrases players can send each other in a match, and the limit that stops
-## spam. Only a phrase's number travels (NetProtocol.SAY). The phone uses the limit to grey
+## The ready-made phrases and animated emotes players can send each other in a match, and the
+## limit that stops spam (one for both). Only a number travels (NetProtocol.SAY). The phone uses the limit to grey
 ## out its buttons; the server keeps its own, so a changed game can't get around it.
 ##
-## Never reorder or remove a phrase while older builds are out: add new ones at the end.
+## Never reorder or remove any while older builds are out: add new ones at the end of their list.
 
 const LIST := ["Good luck!", "Good game!", "Wow!", "Nice hit!", "So close!", "Oops!"]
 const LUCK := 0
@@ -13,6 +13,14 @@ const WOW := 2
 const HIT := 3
 const CLOSE := 4
 const OOPS := 5
+
+## Emote numbers start here, so both lists can grow. Art: art/emotes/<name>.png (tools/art/make_emotes.py).
+const EMOTE := 100
+const EMOTES := ["laugh", "cry", "rage", "shock"]
+const LAUGH := 100
+const CRY := 101
+const RAGE := 102
+const SHOCK := 103
 
 const GAP_MS := 3000  ## between two phrases from one player
 ## The server allows a little less, so uneven network delay never drops an honest one.
@@ -54,4 +62,8 @@ func take(now_ms: int) -> bool:
 
 
 static func valid(id: Variant) -> bool:
-	return id is int and id >= 0 and id < LIST.size()
+	return id is int and ((id >= 0 and id < LIST.size()) or is_emote(id))
+
+
+static func is_emote(id: int) -> bool:
+	return id >= EMOTE and id < EMOTE + EMOTES.size()

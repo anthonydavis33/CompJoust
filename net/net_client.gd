@@ -10,7 +10,7 @@ signal result_received(res: Dictionary)
 signal desync_reported(d: Dictionary)
 signal opponent_left(info: Dictionary)  ## {in_match, tick}: see NetProtocol.OPPONENT_LEFT
 signal rematch_offered
-signal said(id: int)  ## the opponent sent a phrase (Phrases.LIST)
+signal said(id: int)  ## the opponent sent a phrase or an emote (Phrases)
 signal waiting  ## queued on the server, looking for an opponent
 signal connection_lost(reason: String)
 
