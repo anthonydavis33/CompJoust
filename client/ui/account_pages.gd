@@ -107,11 +107,13 @@ func name_box(parent: Control, button: String, start: String, done: Callable, na
 		var res := await account.choose_name(n)
 		if is_instance_valid(ok):
 			ok.disabled = false
-			if NAME_NOTES.has(res):
+			if res == "locked":
+				say.call(account.locked, true)
+			elif NAME_NOTES.has(res):
 				say.call(NAME_NOTES[res], true)
 			else:
 				say.call("Saved" if res == "ok" else "Saved on this phone. We'll check it when you're online.", false)
-		if not NAME_NOTES.has(res):
+		if res != "locked" and not NAME_NOTES.has(res):
 			done.call()
 	ok.pressed.connect(save)
 	edit.text_submitted.connect(func(_t: String) -> void: save.call())
@@ -212,6 +214,19 @@ func show_message(m: Dictionary) -> void:
 			note.text = "Can't reach the server. Try again."
 			del.disabled = false)
 	account.read_mail(m)
+
+
+# ---------------------------------------------------------------- suspended
+
+## Instead of searching for an opponent.
+func show_stopped() -> void:
+	var box := _page("You can't play online right now", 420)
+	var t := _text(box, account.stopped, 14)
+	t.custom_minimum_size.y = 120
+	t.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	var row := _row(box)
+	_button(row, "Play a bot", func() -> void: main._pick_bot("bot", main.bot_level), 130)
+	_button(row, "Back", func() -> void: main.show_home("home"), 100)
 
 
 # ---------------------------------------------------------------- stats

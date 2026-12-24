@@ -109,6 +109,7 @@ func _ready() -> void:
 				"names": pages.show_names("Taken Name")
 				"stats": pages.show_stats()
 				"mail": pages.show_mail()
+				"online": show_online()
 				"message": pages.show_message({"id": "", "title": "A warning about your name", "text": "This is a warning.", "sent": 0, "read": true})
 				"code": pages.show_code()
 				"remind": pages.show_code(true)
@@ -516,6 +517,9 @@ func _join(host: String, port: int) -> void:
 		var ticket := await account.match_ticket()
 		if n != _join_no:
 			return  # cancelled, or started again, while we were asking
+		if ticket == "" and account.stopped != "":
+			pages.show_stopped()
+			return
 		if ticket == "":
 			net.connection_lost.emit("can't reach the account server")
 			return

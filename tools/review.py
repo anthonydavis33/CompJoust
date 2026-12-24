@@ -1,11 +1,13 @@
-"""The page where we decide about reported names: python tools/backend.py review
+"""The page where we decide about reported names and end suspensions: python tools/backend.py review
 
 Runs on this PC only (127.0.0.1). The account server's key stays in this program; the browser never gets it.
 """
 import html, secrets, time, urllib.parse, webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-DONE = {"fine": "Kept. That name can't be reported again.", "remove": "Taken away.", "warn": "Taken away, with a warning."}
+DONE = {"fine": "Kept. That name can't be reported again.", "remove": "Taken away.", "warn": "Taken away, with a warning.",
+        "lock30": "Taken away. They can't choose their own name for 30 days.", "lock": "Taken away. They can't choose their own name any more.",
+        "lift": "Suspension ended."}
 STYLE = """
 body { background: #121429; color: #f0f2ff; font: 16px system-ui, sans-serif; max-width: 860px; margin: 32px auto; padding: 0 16px }
 h1 { font-size: 24px } p, small { color: #9ea8cc } .note { color: #ffc740 }
@@ -15,6 +17,7 @@ h1 { font-size: 24px } p, small { color: #9ea8cc } .note { color: #ffc740 }
 form { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 0 }
 button { font: inherit; color: #f0f2ff; background: #2a2f57; border: 2px solid #525c94; border-radius: 6px; padding: 8px 14px; cursor: pointer }
 button:hover, button:focus-visible { border-color: #ffc740 } button.bad { background: #6e1a1f; border-color: #f26661 }
+h2 { font-size: 20px; margin-top: 32px } button.next { outline: 2px solid #ffc740; outline-offset: 2px }
 """
 
 
@@ -30,7 +33,7 @@ def times(n: int) -> str:
     return "never" if n == 0 else "once" if n == 1 else f"{n} times"
 
 
-def page(reports: list, token: str, note: str) -> str:
+def page(reports: list, stopped: list, token: str, note: str) -> str:
     e = lambda v: html.escape(str(v), quote=True)
     out = [f"<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content='width=device-width'><title>Reported names ({len(reports)})</title>",
            f"<meta http-equiv=refresh content='20;url=/'><style>{STYLE}</style><h1>Reported names</h1>"]
@@ -39,15 +42,27 @@ def page(reports: list, token: str, note: str) -> str:
     if not reports:
         out.append("<p>Nothing to review. This page looks again every 20 seconds.</p>")
     for r in reports:
+        choices = [("remove", "Take the name away"), ("warn", "Take it away and warn")]
+        usual = "warn"  # the first time; then no name of their own for 30 days; then for good
+        if r["current"]:
+            choices += [("lock30", "Take it away, no own name for 30 days"), ("lock", "Take it away, no own name ever")]
+            usual = ["warn", "lock30", "lock"][min(r["removed"], 2)]
         people = "1 player" if r["reports"] == 1 else f"{r['reports']} players"
         out.append(f"<div class=case><span class=name>{e(r['name'])}</span>{'<span class=hidden>hidden from other players</span>' if r['hidden'] else ''}"
-                   f"<p>Reported by {people}, first {ago(time.time() - r['first'])}. This player lost a name before: {times(r['removed'])}. Warned before: {times(r['warned'])}."
+                   f"<p>Reported by {people}, first {ago(time.time() - r['first'])}. This player lost a name before: {times(r['removed'])}. Warned before: {times(r['warned'])}. Suspended before: {times(r['suspended'])}."
                    + ("" if r["current"] else " <b>They have already changed it themselves</b>, so removing it only stops anyone from using it again.") + "</p>"
                    f"<form method=post><input type=hidden name=token value='{token}'><input type=hidden name=account value='{e(r['account'])}'>"
                    f"<input type=hidden name=key value='{e(r['key'])}'><button name=what value=fine>It's fine</button>"
-                   "<button class=bad name=what value=remove>Take the name away</button><button class=bad name=what value=warn>Take it away and warn</button></form></div>")
+                   + "".join(f"<button class='bad{' next' if v == usual else ''}' name=what value={v}>{t}</button>" for v, t in choices) + "</form></div>")
     if reports:
-        out.append("<small>Taking a name away gives the player a made-up one, tells them by Mail, and stops anyone from using the old one again.</small>")
+        out.append("<small>Taking a name away gives the player a made-up one, tells them by Mail, and stops anyone from using the old one again. "
+                   "The gold outline is the usual next step for that player if the name is bad.</small>")
+    out.append("<h2>Suspended players</h2>" + ("" if stopped else "<p>Nobody right now.</p>"))
+    for s in stopped:
+        what = ([f"Can't play online {s['online']}, for {s['about']}."] if s["online"] else []) + ([f"Can't choose their own name {s['named']}."] if s["named"] else [])
+        out.append(f"<div class=case><span class=name>{e(s['name'] or 'Unnamed player')}</span><p>{e(' '.join(what))}</p>"
+                   f"<form method=post><input type=hidden name=token value='{token}'><input type=hidden name=account value='{e(s['account'])}'>"
+                   "<button name=what value=lift>End it now</button></form></div>")
     return "".join(out) + "</html>"
 
 
@@ -64,7 +79,7 @@ def handler(ask, token: str, hosts: set):
 
         def reply(self, note=""):
             try:
-                body, code = page(ask("reports_get", {})["reports"], token, note), 200
+                body, code = page(ask("reports_get", {})["reports"], ask("suspensions_get", {})["players"], token, note), 200
             except SystemExit as e:  # how backend.py says what went wrong
                 body, code = f"<!doctype html><meta charset=utf-8><style>{STYLE}</style><h1>Reported names</h1><p>{html.escape(str(e))}</p>", 503
             self.send_response(code)
@@ -89,6 +104,10 @@ def handler(ask, token: str, hosts: set):
                 self.send_error(403)
                 return
             try:
+                if f.get("what") == "lift":
+                    ask("player_suspend", {"account": f.get("account", ""), "days": 0})
+                    self.reply(DONE["lift"])
+                    return
                 new = ask("report_decide", {k: f.get(k, "") for k in ("account", "key", "what")}).get("name")
                 self.reply(DONE[f["what"]] + (f" They are now called {new}." if new else ""))
             except SystemExit as e:

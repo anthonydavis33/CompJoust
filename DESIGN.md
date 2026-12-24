@@ -698,31 +698,41 @@ Design approved by the user 2026-12-23, built in stages. **Stages A (automatic a
 - **In the game:** "Report name" beside the results panel after an online match, and on each match in My stats. It asks "Sure?" first. Only with an account.
 - **Only someone who played that match can report**, and each player counts once per name. The match server gives both players the match's id with the result (`record`); the phone sends that id and the name it showed, never an account. If the player has another name by then, nothing is reported.
 - **3 different reporters hide the name** from other players ("Unnamed player", "OPPONENT" in a match) until we decide. The owner still sees it and gets a Mail that we're checking.
-- **We decide** on `python tools/backend.py review`, a page on this PC only: it's fine, take the name away, or take it away and warn. `status` says how many are waiting.
+- **We decide** on `python tools/backend.py review`, a page on this PC only: it's fine, take the name away, take it away and warn, or take it away and stop the player choosing their own name (see Suspensions). `status` says how many are waiting.
   - Fine: the name can't be reported again. If it was hidden, the owner gets a Mail that it's back.
   - Taken away: as with `remove-name`.
 - **The page shows how often that player lost a name or was warned before.** That's kept in its own record (`RECORD`), because players can delete their Mail.
 - Changing the name yourself doesn't drop a report; we can still stop others from using it.
 - Reporters are stored only as a hash, enough to count each once. All of it goes with the reported player's account. 20 reports, then a 15-minute wait.
 - **Known gap:** three friends can hide someone's name until we look. If it happens, approving the name ends it for good.
-- **Not built:** reporting cheating; suspensions; a review page for the real server (this one works there through an SSH tunnel); a nudge when a report comes in. Guild chat needs its messages in the same reports.
+- **Not built:** reporting cheating; a review page for the real server (this one works there through an SSH tunnel); a nudge when a report comes in. Guild chat needs its messages in the same reports.
+
+**Suspensions (built 2026-12-23):** two separate things, kept in one record per player (`BAN`).
+- **No online play**, for cheating or win trading: `python tools/backend.py suspend "Name" 7 cheating|trading`, or `forever` instead of the days. `unsuspend "Name"` ends it early, and so does the review page, which lists everyone suspended.
+  - The account server gives no ticket, so the match server never lets them in. Play shows why and until when, and offers a bot.
+  - They can still sign in, read Mail, change their look and see their matches; otherwise they'd never learn why.
+  - Suspended during a match: the match plays out and counts, so the opponent loses nothing. Then no rematch: the account server answers a result with who must stop (`stop`). A rematch both asked for in the same instant can still start.
+- **No name of their own**, for repeated bad names: the first time a warning, the second 30 days, the third for good. The review page outlines the usual step in gold; we still choose. They keep the name we gave them and can play online. Profile says why and until when.
+- Each sends one Mail, and one more if we end it early. They end by themselves at the date (UTC), without a Mail.
+- `RECORD` counts suspensions too, shown on the review page.
+- **Known gap:** accounts are free and hold nothing personal, so a suspended player can delete theirs, or reinstall, and start again with an empty record. They lose their progress, name and later their purchases. Stopping it needs something tied to the phone, such as Google's Play Integrity; decide with the Play release and the privacy policy.
+- **Not built:** finding cheaters or fixed matches (we decide by hand, from the saved recordings), chat bans, and an "Ask us to check again" button.
 
 **Mail (built 2026-12-23):** messages from us to one player. One way: players can't write to us or to each other in it.
 - **An envelope** beside the player's name, on every tab. While something is unread it turns gold, glows and shows the number in red. It opens the inbox. Only with an account.
-- **What's sent today:** "We changed your name", by itself when we remove one, and a ready-made warning: `python tools/backend.py warn "Name" name|cheating|trading`.
+- **What's sent today:** what happens to a reported name, suspensions, and a ready-made warning: `python tools/backend.py warn "Name" name|cheating|trading`.
 - **Nothing opens by itself** (user, 2026-12-23). The first version popped messages up on Home, which marked them read before the player ever saw a number.
 - **Delete** is on each message: gone at once, on every phone with that account. So Mail is not our record of who was warned (`RECORD` is, see Reporting names).
 - **The server writes the texts** (`mailText` in `fwso.js`), so they can be changed or added without a new build. Whoever sends a warning picks a reason; nothing is written by hand. A removed name is never repeated.
 - The game looks for Mail at launch, on coming back to the menu or the app, when the inbox opens, and every 4 s or so outside matches. (Once a minute at first: too slow, the envelope seemed broken.) Before a public release, make that longer or have the server tell the phone, because every idle player asks. A name removed while the game is open changes there too, within seconds.
 - Opening a message marks it read, on every phone with that account. Read messages are deleted 90 days after they were sent (`cleanup`); unread ones stay. All of it goes with the account.
-- **Not built:** suspending a player, chat bans, "we checked your name and it's fine", rewards, news to everyone, and an "Ask us to check again" button. Each adds a kind to `mailText`. The warnings say what may come next, but nothing enforces it yet.
-- A suspended player must still be able to sign in and read their Mail, or they'd never learn why. The suspension stops online play only.
+- **Not built:** chat bans, rewards, news to everyone, and an "Ask us to check again" button. Each adds a kind to `mailText`.
 
 **Not done yet:** removing accounts unused for 24 months (before launch).
 
 **Unexplained (2026-12-23):** in one headless test run, the player who had been waiting went silent the moment the match started and hung. The server handled it as a player leaving. It didn't happen again in 112 more starts (with and without accounts). If a tester reports a freeze at the start of an online match, begin here.
 
-**Next stages:** D the real server; then suspensions; E privacy policy, last, so it covers both.
+**Next stages:** D the real server; E privacy policy, last, so it covers both.
 
 ## Online (Phase 2)
 

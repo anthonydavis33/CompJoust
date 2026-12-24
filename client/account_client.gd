@@ -31,6 +31,8 @@ var state := "off"  ## off, offline, ready
 var user_id := ""
 var paused := false  ## no syncing: the player is choosing a name, or has just deleted their account
 var mail: Array = []  ## newest first: {id, title, text, sent, read}. The server writes the texts
+var stopped := ""  ## why we can't play online, in the server's words; "" = we can (as of the last ticket)
+var locked := ""  ## why we can't choose a name, after choose_name said "locked"
 var played := 0  ## finished online matches, as of launch
 
 var _name := ""
@@ -146,13 +148,17 @@ func _push(setup: Dictionary) -> bool:
 
 
 ## A ticket to show the match server (net/account_gate.gd): works once, for a minute. Saves
-## a changed look or weapon first, because the ticket carries what the server has. "" = offline.
+## a changed look or weapon first, because the ticket carries what the server has. "" = offline, or
+## suspended (`stopped` says why).
 func match_ticket() -> String:
+	stopped = ""
 	while _working:
 		await get_tree().process_frame
 	if not await sync():
 		return ""
 	var r := await _rpc("match_ticket", {})
+	if r["data"].get("suspended", false):
+		stopped = str(r["data"].get("text", ""))
 	return str(r["data"].get("ticket", "")) if r["ok"] else ""
 
 
@@ -259,7 +265,8 @@ func needs_name() -> bool:
 	return _name == ""
 
 
-## Ask the server for a name. Returns "ok", "taken", "no" (not allowed), "wait" (too many tries) or
+## Ask the server for a name. Returns "ok", "taken", "no" (not allowed), "wait" (too many tries),
+## "locked" (we took that right away; `locked` says how long) or
 ## "later": no connection, so it's used on this phone now and asked for once there is one.
 func choose_name(n: String) -> String:
 	while _working:
@@ -276,6 +283,9 @@ func choose_name(n: String) -> String:
 		400: return "no"
 		409: return "taken"
 		429: return "wait"
+	if r["ok"] and r["data"].get("locked", false):
+		locked = str(r["data"].get("text", ""))
+		return "locked"
 	paused = false
 	_wait = 0.0
 	_want_name = "" if r["ok"] else n
@@ -306,11 +316,11 @@ func _server_name(n: String) -> void:
 func _claim_name() -> bool:
 	var asked := _want_name
 	var r := await _rpc("name_set", {"name": asked})
-	if r["ok"]:
+	if r["ok"] and not r["data"].get("locked", false):
 		_want_name = ""
 		_set_name(str(r["data"].get("name", asked)))
 		return true
-	if not r["code"] in [400, 409]:
+	if not r["ok"] and not r["code"] in [400, 409]:
 		return false
 	var s := await _rpc("setup_get", {})  # back to the name the account has, if any
 	if not s["ok"]:

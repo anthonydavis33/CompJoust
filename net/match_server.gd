@@ -256,6 +256,11 @@ func _on_rematch(peer: ENetPacketPeer) -> void:
 	if other == null or not _info.has(other) or _info[other]["match"] != null:
 		_send(peer, NetProtocol.control(NetProtocol.OPPONENT_LEFT, {"in_match": false}))
 		return
+	if _gate != null and (_gate.stopped(inf["hello"]["account"]) or _gate.stopped(_info[other]["hello"]["account"])):
+		for q in [peer, other]:  # suspended a moment ago; finding a new match tells them why
+			_info[q]["partner"] = null
+			_send(q, NetProtocol.control(NetProtocol.OPPONENT_LEFT, {"in_match": false}))
+		return
 	inf["rematch"] = true
 	if not _info[other].get("rematch", false):
 		_send(other, NetProtocol.control(NetProtocol.REMATCH_OFFER))

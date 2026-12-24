@@ -139,6 +139,13 @@ python tools/backend.py remove-name "Bad Name"
 python tools/backend.py warn "Name" name
 ```
 
+Stop a player from playing online for some days (or `forever`), for `cheating` or `trading` (fixed matches), or end it early. The review page lists everyone suspended:
+
+```
+python tools/backend.py suspend "Name" 7 cheating
+python tools/backend.py unsuspend "Name"
+```
+
 Test everything on a throwaway copy:
 
 ```powershell

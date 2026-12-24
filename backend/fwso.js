@@ -33,7 +33,9 @@ var BAD_NUMBERS = /69|666|88|420|911|1312|8008/;
 var REMOVED = "removed_name"; // no owner, key = nameKey: names we took away, which nobody may take again
 var FINE = "fine_name";       // no owner, key = nameKey: names we looked at and allowed; reports about them are ignored
 var REPORT = "report";        // owned by the reported player, key = nameKey: {name, by: [reporters, hashed], first, hidden}
-var RECORD = "record";        // one per player who was in trouble: {removed, warned}. Mail can be deleted; this can't
+var RECORD = "record";        // one per player who was in trouble: {removed, warned, suspended}. Mail can be deleted; this can't
+var BAN = "ban";              // {online, about, name}: until when they can't play online / choose their own name; 0 = they can
+var FOREVER = 9999999999;
 var HIDE_AT = 3;              // reports from this many players hide the name until we've looked at it
 var REPORTS_MOST = 20;        // per account before a wait
 var NAME_MIN = 3, NAME_MAX = 14;  // the same in client/profile.gd
@@ -51,6 +53,7 @@ var LOOKALIKE = { a: "a4", b: "b8", e: "e3", g: "g9", i: "i1l", l: "l1", o: "o0"
 var OURS = ["admin", "administrator", "mod", "moderator", "official", "staff", "support", "developer", "system", "bot", "you", "opponent",
     "dummy", "player", "player1", "player2", "deletedplayer", "unnamedplayer", "flyingwithsharpobjects", "fwso"];
 
+var UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 var INVALID = 3, NOT_FOUND = 5, TAKEN = 6, DENIED = 7, TOO_MANY = 8, UNAVAILABLE = 14;
 
 function fail(message, code) {
@@ -223,6 +226,10 @@ function rpcNameSet(ctx, logger, nk, payload) {
         fail("too many tries, wait a while", TOO_MANY);
     }
     nk.localcachePut("names:" + user, tries + 1, WAIT_SEC);
+    var locked = banOf(nk, user).name;
+    if (locked > 0) {
+        return JSON.stringify({ locked: true, text: "You can't choose your own name" + until(locked) + "." });
+    }
     if (!nameAllowed(name) || readOne(nk, REMOVED, nameKey(name), NOBODY) !== null) {
         fail("name not allowed", INVALID);
     }
@@ -250,12 +257,12 @@ function rpcNameRemove(ctx, logger, nk, payload) {
     if (user === "") {
         fail("nobody has that name", NOT_FOUND);
     }
-    return JSON.stringify({ name: takeName(nk, user, key, false) });
+    return JSON.stringify({ name: takeName(nk, user, key, false, 0) });
 }
 
 // Takes a typed name away for good: its owner gets one made of our words, a Mail about it, and may type
-// another. All of it happens or none. Returns their new name.
-function takeName(nk, user, key, warn) {
+// another, unless `lock` says until when they can't. All of it happens or none. Returns their new name.
+function takeName(nk, user, key, warn, lock) {
     for (var i = 0; i < 60; i++) {
         var b = new Uint8Array(nk.secureRandomBytes(4));
         var number = String(1000 + (b[2] * 256 + b[3]) % 9000);
@@ -264,7 +271,12 @@ function takeName(nk, user, key, warn) {
         }
         var given = FIRST[b[0] % FIRST.length] + "_" + SECOND[b[1] % SECOND.length] + "_" + number;
         var name = given.replace(/_/g, " ");
-        var writes = [priv(REMOVED, key, NOBODY, {}), mail(nk, user, "name_removed", { name: name }), record(nk, user, 1, warn ? 1 : 0)];
+        var writes = [priv(REMOVED, key, NOBODY, {}), mail(nk, user, "name_removed", { name: name, locked: lock }), record(nk, user, { removed: 1, warned: warn ? 1 : 0 })];
+        if (lock > 0) {
+            var ban = banOf(nk, user);
+            ban.name = lock;
+            writes.push(priv(BAN, "main", user, ban));
+        }
         if (warn) {
             writes.push(mail(nk, user, "warning", { about: "name" }));
         }
@@ -279,9 +291,89 @@ function takeName(nk, user, key, warn) {
 }
 
 // The player's record with this added, ready to be written.
-function record(nk, user, removed, warned) {
-    var r = readOne(nk, RECORD, "main", user) || { removed: 0, warned: 0 };
-    return priv(RECORD, "main", user, { removed: r.removed + removed, warned: r.warned + warned });
+function record(nk, user, add) {
+    var r = recordOf(nk, user);
+    Object.keys(add).forEach(function (k) { r[k] += add[k]; });
+    return priv(RECORD, "main", user, r);
+}
+
+function recordOf(nk, user) {
+    var r = readOne(nk, RECORD, "main", user) || {};
+    return { removed: r.removed || 0, warned: r.warned || 0, suspended: r.suspended || 0 };
+}
+
+// ---------------------------------------------------------------- suspensions
+
+// What's in force now. One that has run out counts as 0. They can always sign in, read Mail and play bots.
+function banOf(nk, user) {
+    var b = readOne(nk, BAN, "main", user) || { online: 0, about: "", name: 0 }, now = Date.now() / 1000;
+    return { online: b.online > now ? b.online : 0, about: b.about, name: b.name > now ? b.name : 0 };
+}
+
+function until(when) {
+    var months = "January February March April May June July August September October November December".split(" ");
+    var d = new Date(when * 1000);
+    return when === FOREVER ? " any more" : " until " + d.getUTCDate() + " " + months[d.getUTCMonth()] + " " + d.getUTCFullYear();
+}
+
+function suspendedText(about, when) {
+    return "You can't play online" + until(when) + ". The reason is " + WARNINGS[about].what + ".\n\nYou can still play against bots.";
+}
+
+// The player called `name`, typed or given by us, or the account itself.
+function findPlayer(nk, d) {
+    var user = "";
+    if (typeof d.account === "string" && UUID.test(d.account)) {
+        user = Object.keys(namesOf(nk, [d.account]))[0] || "";
+    } else if (typeof d.name === "string") {
+        user = ownerOf(nk, "n." + nameKey(d.name)) || ownerOf(nk, d.name.replace(/ /g, "_"));
+    }
+    if (user === "") {
+        fail("nobody has that name", NOT_FOUND);
+    }
+    return user;
+}
+
+// {name or account, days, about: cheating | trading}. days: 1 or more, -1 = for good, 0 = end every
+// suspension now, including the one on their name. Not for phones.
+function rpcPlayerSuspend(ctx, logger, nk, payload) {
+    needServer(ctx);
+    var d = parse(payload), days = d.days;
+    if (typeof days !== "number" || days % 1 !== 0 || days < -1 || days > 3650) {
+        fail("days must be 1 to 3650", INVALID);
+    }
+    if (days !== 0 && ["cheating", "trading"].indexOf(d.about) < 0) {
+        fail("suspend for one of: cheating, trading", INVALID);
+    }
+    var user = findPlayer(nk, d), ban = banOf(nk, user);
+    if (days === 0) {
+        if (ban.online === 0 && ban.name === 0) {
+            fail("that player isn't suspended", NOT_FOUND);
+        }
+        nk.storageWrite([priv(BAN, "main", user, { online: 0, about: "", name: 0 }), mail(nk, user, "ended", { online: ban.online > 0, name: ban.name > 0 })]);
+        return "{}";
+    }
+    ban.online = days === -1 ? FOREVER : Math.floor(Date.now() / 1000) + days * 86400;
+    ban.about = d.about;
+    nk.storageWrite([priv(BAN, "main", user, ban), mail(nk, user, "suspended", { about: d.about, until: ban.online }), record(nk, user, { suspended: 1 })]);
+    return "{}";
+}
+
+// Everyone who is suspended now. Not for phones.
+function rpcSuspensionsGet(ctx, logger, nk, payload) {
+    needServer(ctx);
+    var rows = nk.sqlQuery("SELECT user_id::text AS account FROM storage WHERE collection = $1 AND greatest((value->>'online')::bigint, (value->>'name')::bigint)"
+        + " > extract(epoch FROM now()) ORDER BY update_time DESC LIMIT 200", [BAN]);
+    var names = namesOf(nk, rows.map(function (r) { return r.account; }));
+    return JSON.stringify({
+        players: rows.map(function (r) {
+            var b = banOf(nk, r.account);
+            return {
+                account: r.account, name: names[r.account] || "", online: b.online > 0 ? until(b.online).trim() : "",
+                about: b.online > 0 ? WARNINGS[b.about].what : "", named: b.name > 0 ? until(b.name).trim() : ""
+            };
+        })
+    });
 }
 
 // ---------------------------------------------------------------- reports
@@ -339,20 +431,21 @@ function rpcReportsGet(ctx, logger, nk, payload) {
         + " ORDER BY jsonb_array_length(value->'by') DESC, create_time LIMIT 100", [REPORT]);
     return JSON.stringify({
         reports: rows.map(function (row) {
-            var r = JSON.parse(row.value), rec = readOne(nk, RECORD, "main", row.account) || { removed: 0, warned: 0 };
+            var r = JSON.parse(row.value), rec = recordOf(nk, row.account);
             return {
                 account: row.account, key: row.key, name: r.name, reports: r.by.length, hidden: r.hidden, first: r.first,
-                current: ownerOf(nk, "n." + row.key) === row.account, removed: rec.removed, warned: rec.warned
+                current: ownerOf(nk, "n." + row.key) === row.account, removed: rec.removed, warned: rec.warned, suspended: rec.suspended
             };
         })
     });
 }
 
-// {account, key, what: fine | remove | warn (remove and warn)}. Not for phones.
+// {account, key, what: fine | remove | warn (remove and warn) | lock30 | lock (remove, and no name of
+// their own for 30 days or for good)}. Not for phones.
 function rpcReportDecide(ctx, logger, nk, payload) {
     needServer(ctx);
     var d = parse(payload), what = d.what, key = String(d.key), user = String(d.account);
-    if (["fine", "remove", "warn"].indexOf(what) < 0 || !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(user)) {
+    if (["fine", "remove", "warn", "lock30", "lock"].indexOf(what) < 0 || !UUID.test(user)) {
         fail("bad request", INVALID);
     }
     var r = readOne(nk, REPORT, key, user);
@@ -365,11 +458,12 @@ function rpcReportDecide(ctx, logger, nk, payload) {
         return "{}";
     }
     if (ownerOf(nk, "n." + key) === user) {
-        return JSON.stringify({ name: takeName(nk, user, key, what === "warn") });
+        var lock = what === "lock" ? FOREVER : what === "lock30" ? Math.floor(Date.now() / 1000) + 30 * 86400 : 0;
+        return JSON.stringify({ name: takeName(nk, user, key, what === "warn", lock) });
     }
     // They have changed it themselves: only make sure nobody uses it again.
     nk.multiUpdate([], [priv(REMOVED, key, NOBODY, {})].concat(
-        what === "warn" ? [record(nk, user, 0, 1), mail(nk, user, "warning", { about: "name" })] : []), gone);
+        what !== "remove" ? [record(nk, user, { warned: 1 }), mail(nk, user, "warning", { about: "name" })] : []), gone);
     return "{}";
 }
 
@@ -387,7 +481,8 @@ var WARNINGS = {
 function mailText(m) {
     if (m.kind === "name_removed") {
         return { title: "We changed your name", text: "Your name broke our rules, so we took it away. We gave you the name "
-            + m.name + " instead.\n\nYou can type a new one in Profile. Please pick one that's OK for everyone." };
+            + m.name + " instead.\n\n" + (m.locked > 0 ? "You can't choose your own name" + until(m.locked) + "."
+                : "You can type a new one in Profile. Please pick one that's OK for everyone.") };
     }
     if (m.kind === "name_checking") {
         return { title: "We're checking your name", text: "Some players told us your name isn't OK. Other players can't see it until we've looked at it."
@@ -395,6 +490,13 @@ function mailText(m) {
     }
     if (m.kind === "name_fine") {
         return { title: "Your name is fine", text: "We checked your name, " + m.name + ", and it's OK. Everyone can see it again.\n\nSorry for the trouble." };
+    }
+    if (m.kind === "suspended") {
+        return { title: "You can't play online" + (m.until === FOREVER ? " any more" : " for a while"), text: suspendedText(m.about, m.until) };
+    }
+    if (m.kind === "ended") {
+        return { title: "Your suspension is over", text: "We ended it early. " + (m.online ? "You can play online again." : "")
+            + (m.online && m.name ? " " : "") + (m.name ? "You can choose your own name again, in Profile." : "") };
     }
     if (m.kind === "warning" && WARNINGS[m.about]) {
         return { title: WARNINGS[m.about].title, text: "This is a warning for " + WARNINGS[m.about].what + ".\n\nPlease don't do it again. If you do, "
@@ -452,15 +554,12 @@ function rpcMailRead(ctx, logger, nk, payload) {
 // {name, about: one of WARNINGS}. Not for phones.
 function rpcPlayerWarn(ctx, logger, nk, payload) {
     needServer(ctx);
-    var d = parse(payload), name = String(d.name);
+    var d = parse(payload);
     if (typeof d.about !== "string" || !WARNINGS.hasOwnProperty(d.about)) {
         fail("warn about one of: " + Object.keys(WARNINGS).join(", "), INVALID);
     }
-    var user = ownerOf(nk, "n." + nameKey(name)) || ownerOf(nk, name.replace(/ /g, "_"));  // typed, or given by us
-    if (user === "") {
-        fail("nobody has that name", NOT_FOUND);
-    }
-    nk.storageWrite([mail(nk, user, "warning", { about: d.about }), record(nk, user, 0, 1)]);
+    var user = findPlayer(nk, d);
+    nk.storageWrite([mail(nk, user, "warning", { about: d.about }), record(nk, user, { warned: 1 })]);
     return "{}";
 }
 
@@ -573,6 +672,10 @@ function hex(buffer) {
 // server has saved, so a phone can't claim another account or gear. Works once, for a minute.
 function rpcMatchTicket(ctx, logger, nk, payload) {
     var user = needUser(ctx);
+    var ban = banOf(nk, user);
+    if (ban.online > 0) {
+        return JSON.stringify({ suspended: true, text: suspendedText(ban.about, ban.online) });
+    }
     var setup = readOne(nk, SETUP, "main", user);
     if (setup === null) {
         fail("no setup saved yet", NOT_FOUND);
@@ -609,9 +712,8 @@ function emptyScore() {
 function rpcMatchResult(ctx, logger, nk, payload) {
     needServer(ctx);
     var d = parse(payload, 65536);
-    var uuid = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
     var arrays = Array.isArray(d.players) && Array.isArray(d.weapons) && Array.isArray(d.abilities) && Array.isArray(d.left);
-    if (!arrays || !/^[0-9a-f]{32}$/.test(d.id) || !uuid.test(d.players[0]) || !uuid.test(d.players[1]) || d.players[0] === d.players[1]
+    if (!arrays || !/^[0-9a-f]{32}$/.test(d.id) || !UUID.test(d.players[0]) || !UUID.test(d.players[1]) || d.players[0] === d.players[1]
         || ["p1", "p2", "draw", "abandoned"].indexOf(d.outcome) < 0) {
         fail("bad result", INVALID);
     }
@@ -657,7 +759,8 @@ function rpcMatchResult(ctx, logger, nk, payload) {
         }
         try {
             nk.storageWrite(writes);
-            return JSON.stringify({ repeated: false });
+            // `stop`: suspended while they were playing. The match server lets them have no rematch.
+            return JSON.stringify({ repeated: false, stop: match.players.filter(function (id) { return id !== NOBODY && banOf(nk, id).online > 0; }) });
         } catch (e) {
             if (attempt === 4) {
                 logger.warn("match %s not saved: %s", d.id, String(e.message || e));
@@ -715,6 +818,8 @@ function InitModule(ctx, logger, nk, initializer) {
     // For the match server and tools/backend.py only:
     initializer.registerRpc("name_remove", rpcNameRemove);
     initializer.registerRpc("player_warn", rpcPlayerWarn);
+    initializer.registerRpc("player_suspend", rpcPlayerSuspend);
+    initializer.registerRpc("suspensions_get", rpcSuspensionsGet);
     initializer.registerRpc("reports_get", rpcReportsGet);
     initializer.registerRpc("report_decide", rpcReportDecide);
     initializer.registerRpc("match_result", rpcMatchResult);

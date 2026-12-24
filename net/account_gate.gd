@@ -20,6 +20,8 @@ var _http_key := ""
 var _ticket_key := PackedByteArray()
 var _outbox := ""
 var _used := {}  ## ticket id -> when it runs out
+var _stopped := {}  ## accounts suspended during a match here: no rematch. A new ticket clears it
+var _reply := {}  ## what the account server answered last
 var _born := int(Time.get_unix_time_from_system())
 var _busy := false
 var _wait := 0.0
@@ -68,8 +70,13 @@ func check(ticket: String) -> Dictionary:
 	if int(t["until"]) < now or int(t["made"]) < _born or _used.has(t["id"]):
 		return {}
 	_used[t["id"]] = int(t["until"])
+	_stopped.erase(str(t["account"]))  # suspended players get no ticket
 	return {"account": str(t["account"]), "name": str(t["name"]), "loadout": Cosmetics.with_defaults(t["look"]),
 		"arena": t["arena"], "kit": SimStep.kit(int(t["weapon"]), int(t["ability"]))}
+
+
+func stopped(account: String) -> bool:
+	return _stopped.has(account)
 
 
 # ---------------------------------------------------------------- results
@@ -130,6 +137,8 @@ func _send_next() -> void:
 	var path := _outbox.path_join(files[0])
 	var code := await _rpc("match_result", FileAccess.get_file_as_string(path))
 	if code == 200:
+		for a in _reply.get("stop", []):
+			_stopped[a] = true
 		DirAccess.remove_absolute(path)
 		_delay = 1.0
 		_wait = 0.0
@@ -154,5 +163,7 @@ func _rpc(id: String, body: String) -> int:
 			"Authorization: Basic " + Marshalls.utf8_to_base64(_http_key + ":")], HTTPClient.METHOD_POST, body) == OK:
 		var res: Array = await http.request_completed
 		code = res[1] if res[0] == HTTPRequest.RESULT_SUCCESS else 0
+		var d: Variant = JSON.parse_string((res[3] as PackedByteArray).get_string_from_utf8()) if code == 200 else null
+		_reply = d if d is Dictionary else {}
 	http.queue_free()
 	return code

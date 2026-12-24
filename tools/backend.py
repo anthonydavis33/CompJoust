@@ -8,8 +8,10 @@
   python tools/backend.py play two   the same with a second window: another player with its own save folder
   python tools/backend.py phone      start them for the phone on USB (an installed debug build); "phone off" undoes it
   python tools/backend.py remove-name "Bad Name"   take a typed name away for good; its owner gets a made-up one and a Mail
-  python tools/backend.py review     open the page where you decide about reported names
+  python tools/backend.py review     open the page with reported names and suspended players
   python tools/backend.py warn "Name" name|cheating|trading   send that player a ready-made warning by Mail
+  python tools/backend.py suspend "Name" 7 cheating|trading   no online play for 7 days ("forever" works too)
+  python tools/backend.py unsuspend "Name"   end it early
   python tools/backend.py reset      delete the local accounts (asks first)
 
 Add --test (or --test2, --test3) for a throwaway copy on other ports (tools/backend_test.py uses it).
@@ -262,6 +264,16 @@ if __name__ == "__main__":
         name, about = words(2)
         ask_server("player_warn", {"name": name, "about": about})
         print("warning sent to", name)
+    elif cmd == "suspend":
+        name, days, about = words(3)
+        if days != "forever" and not days.isdigit() or days == "0":
+            sys.exit('say how many days, or "forever"')
+        ask_server("player_suspend", {"name": name, "days": -1 if days == "forever" else int(days), "about": about})
+        print(name, "can't play online any more" if days == "forever" else f"can't play online for {days} day{'s' if days != '1' else ''}")
+    elif cmd == "unsuspend":
+        name = words(1)[0]
+        ask_server("player_suspend", {"name": name, "days": 0})
+        print(name, "isn't suspended any more")
     elif cmd == "review":
         import review
         review.run(ask_server, 7391 + OFFSET)

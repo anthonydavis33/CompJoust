@@ -229,30 +229,33 @@ def mail_test():
     check("screens: the envelope counts unread Mail, which can be read and deleted", all(x["ok"] for x in ui), [x for x in ui if not x["ok"]])
 
 
+class P:  # an account that has typed a name
+    def __init__(self, name):
+        self.auth = "Bearer " + sign_in(secrets.token_hex(32))[1]["token"]
+        self.id = claims(self.auth)["uid"]
+        self.name = name
+        assert self.rpc("name_set", {"name": name})[0] == 200, name
+
+    def rpc(self, what, d={}):
+        return call(f"/v2/rpc/{what}?unwrap", json.dumps(d), self.auth)
+
+    def report(self, match, name):
+        return self.rpc("report_name", {"match": match, "name": name})[0]
+
+    def mail(self):
+        return [m["title"] for m in self.rpc("mail_get")[1]["mail"]]
+
+
+def play(a, b):
+    i = secrets.token_hex(16)
+    assert server("match_result", {"id": i, "players": [a.id, b.id], "weapons": [0, 0], "abilities": [0, 0], "outcome": "p1", "ticks": 1000,
+                                   "left": [-1, -1], "ended": int(time.time()), "sim": 13, "hash": 5, "desyncs": 0})[0] == 200
+    return i
+
+
 def reports_test():
     """Players report names; we decide on the review page."""
     import review
-    class P:  # an account that has typed a name
-        def __init__(self, name):
-            self.auth = "Bearer " + sign_in(secrets.token_hex(32))[1]["token"]
-            self.id = claims(self.auth)["uid"]
-            self.name = name
-            assert self.rpc("name_set", {"name": name})[0] == 200, name
-
-        def rpc(self, what, d={}):
-            return call(f"/v2/rpc/{what}?unwrap", json.dumps(d), self.auth)
-
-        def report(self, match, name):
-            return self.rpc("report_name", {"match": match, "name": name})[0]
-
-        def mail(self):
-            return [m["title"] for m in self.rpc("mail_get")[1]["mail"]]
-
-    def play(a, b):
-        i = secrets.token_hex(16)
-        assert server("match_result", {"id": i, "players": [a.id, b.id], "weapons": [0, 0], "abilities": [0, 0], "outcome": "p1", "ticks": 1000,
-                                       "left": [-1, -1], "ended": int(time.time()), "sim": 13, "hash": 5, "desyncs": 0})[0] == 200
-        return i
     waiting = lambda: {r["name"]: r for r in server("reports_get", {})[1]["reports"]}
     decide = lambda r, what: server("report_decide", {"account": r["account"], "key": r["key"], "what": what})
     seen = lambda p: p.rpc("stats_get")[1]["recent"][0]["opponent"]
@@ -318,7 +321,7 @@ def reports_test():
     check("other websites can't use it", web(host="evil.example")[0] == 403 and web({**form, "token": "x", "what": "remove"})[0] == 403 and "Lovely Slug" in waiting())
     after = web({**form, "what": "fine"})[1]
     check("a click decides", "Kept." in after and "Nothing to review" in after and not waiting(), after)
-    check("a name is shown as text, never as code", "<b>x" not in review.page([{"name": "<b>x", "reports": 1, "hidden": False, "first": 0, "removed": 0, "warned": 0, "current": True, "account": "'>", "key": "<"}], "t", "<i>"))
+    check("a name is shown as text, never as code", "<b>x" not in review.page([{"name": "<b>x", "reports": 1, "hidden": False, "first": 0, "removed": 0, "warned": 0, "suspended": 0, "current": True, "account": "'>", "key": "<"}], [], "t", "<i>"))
     page.shutdown()
 
     u = phone("rep", "name:Report Rita", "sync")[1]["user"]
@@ -332,6 +335,89 @@ def reports_test():
     ps[1].report(m, bye.name)
     bye.rpc("account_delete")
     check("a deleted account leaves no report behind", "Leaving Lou" not in waiting())
+
+
+def suspensions_test():
+    """No online play for a while or for good, and no name of their own after repeat trouble."""
+    import review
+    suspend = lambda p, days, about="cheating", **d: server("player_suspend", {"name": p.name, "days": days, "about": about, **d})[0]
+    ticket = lambda p: p.rpc("match_ticket")[1]
+    waiting = lambda: {r["name"]: r for r in server("reports_get", {})[1]["reports"]}
+    listed = lambda: {r["name"]: r for r in server("suspensions_get", {})[1]["players"]}
+
+    a, b = P("Cheaty Goose"), P("Honest Goose")
+    for p in (a, b):
+        p.rpc("setup_save", {"look": {}, "arena": {}, "weapon": 0, "ability": 0})
+    check("anyone can play at first", "ticket" in ticket(a) and not listed())
+    bad = [suspend(a, d) for d in (-2, 1.5, "7", 9999, None)] + [suspend(a, 7, w) for w in ("name", "constructor", None)]
+    check("only a sensible time and a known reason", bad == [400] * 8 and "ticket" in ticket(a), bad)
+    check("only someone who exists", server("player_suspend", {"name": "Nobody Here", "days": 1, "about": "cheating"})[0] == 404 and suspend(a, 0) == 404)
+    check("phones can't suspend anyone, or see who is", [b.rpc(r, {"name": a.name, "days": 1, "about": "cheating"})[0] for r in ("player_suspend", "suspensions_get")] == [403] * 2)
+    ok, t = suspend(a, 7), ticket(a)
+    day = time.gmtime(time.time() + 7 * 86400)
+    when = f"{day.tm_mday} {time.strftime('%B', day)} {day.tm_year}"
+    check("suspended: no ticket, but told why and until when", ok == 200 and t.get("suspended") and "ticket" not in t and when in t["text"] and "cheating" in t["text"], t)
+    m = a.rpc("mail_get")[1]["mail"]
+    check("the Mail says the same", len(m) == 1 and m[0]["title"] == "You can't play online for a while" and when in m[0]["text"], m)
+    check("they can still sign in, save and see their matches", a.rpc("setup_get")[0] == a.rpc("stats_get")[0] == a.rpc("setup_save", {"look": {}, "arena": {}, "weapon": 1, "ability": 0})[0] == 200)
+    check("nobody else is affected", "ticket" in ticket(b) and list(listed()) == ["Cheaty Goose"], listed())
+    res = lambda x, y: server("match_result", {"id": secrets.token_hex(16), "players": [x.id, y.id], "weapons": [0, 0], "abilities": [0, 0], "outcome": "p1", "ticks": 1000,
+                                               "left": [-1, -1], "ended": int(time.time()), "sim": 13, "hash": 5, "desyncs": 0})
+    r = res(a, b)
+    check("suspended during a match: it counts, and the match server is told", r == (200, {"repeated": False, "stop": [a.id]}), r)
+    sql(f"UPDATE storage SET value = jsonb_set(value, '{{online}}', '{int(time.time()) - 1}') WHERE collection='ban' AND user_id='{a.id}'")
+    check("it ends by itself", "ticket" in ticket(a) and not listed() and res(a, b)[1]["stop"] == [])
+    suspend(a, -1, "trading")
+    t = ticket(a)
+    check("for good", "any more" in t["text"] and "win" in t["text"].lower() and "any more" in a.mail()[0], (t, a.mail()))
+    check("ended early: playing again, with a Mail", suspend(a, 0, None) == 200 and "ticket" in ticket(a) and "Your suspension is over" in a.mail())
+
+    # Names: a warning, then 30 days without one of their own, then for good.
+    c = P("Rotten Egg")
+    r = play(b, c)
+    b.report(r, c.name)
+    w = waiting()["Rotten Egg"]
+    got = server("report_decide", {"account": w["account"], "key": w["key"], "what": "lock30"})[1]["name"]
+    no = c.rpc("name_set", {"name": "Fresh Egg"})
+    check("30 days: a name from us, and they can't change it", no[0] == 200 and no[1].get("locked") and " until " in no[1]["text"] and c.rpc("setup_get")[1]["name"] == got, (got, no))
+    m = c.rpc("mail_get")[1]["mail"]
+    check("told in one Mail, which doesn't invite a new name", len(m) == 1 and "You can't choose your own name until" in m[0]["text"] and "Profile" not in m[0]["text"], m)
+    c.rpc("setup_save", {"look": {}, "arena": {}, "weapon": 0, "ability": 0})
+    check("they can still play online", "ticket" in ticket(c))
+    sql(f"UPDATE storage SET value = jsonb_set(value, '{{name}}', '1') WHERE collection='ban' AND user_id='{c.id}'")
+    check("after that they can", c.rpc("name_set", {"name": "Fresh Egg"})[1].get("name") == "Fresh Egg")
+    b.report(r, "Fresh Egg")
+    w = waiting()["Fresh Egg"]
+    html = review.page([w], [], "t", "")
+    check("the review page suggests the next step", w["removed"] == 1 and "class='bad next' name=what value=lock30" in html and html.count("bad next") == 1, html)
+    server("report_decide", {"account": w["account"], "key": w["key"], "what": "lock"})
+    check("for good", "any more" in c.rpc("name_set", {"name": "Third Egg"})[1]["text"])
+
+    port = 7391 + B.OFFSET
+    page = review.serve(B.ask_server, port)
+    threading.Thread(target=page.serve_forever, daemon=True).start()
+    text = urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=10).read().decode()
+    form = dict(re.findall(r"name=(token|account) value='([^']*)'", text))
+    after = urllib.request.urlopen(f"http://127.0.0.1:{port}/", urllib.parse.urlencode({**form, "what": "lift"}).encode(), timeout=10).read().decode()
+    page.shutdown()
+    check("the review page lists them and can end it", "choose their own name any more" in text and "Suspension ended" in after and "Nobody right now" in after, (text, after))
+    check("so they can choose a name again", c.rpc("name_set", {"name": "Third Egg"})[1].get("name") == "Third Egg")
+
+    # The real screens.
+    phone("sus", "name:Banned Bob", "sync")
+    server("player_suspend", {"name": "Banned Bob", "days": 3, "about": "cheating"})
+    ui = phone("sus", "tutorial", "restart", "press:PLAY", "see:You can't play online until", "press:Back", "mail:1", "press:You can't play online for a while",
+               "see:You can still play against bots", "restart", "press:PLAY", "press:Play a bot", script="account_screens")
+    check("screens: Play says why, and offers a bot", all(x["ok"] for x in ui), [x for x in ui if not x["ok"]])
+    given = server("name_remove", {"name": "Banned Bob"})[1]["name"]
+    sql(f"UPDATE storage SET value = jsonb_set(value, '{{name}}', '9999999999') WHERE collection='ban' AND user_id=(SELECT id FROM users WHERE username='{given.replace(' ', '_')}')")
+    ui = phone("sus", "sync")
+    ui = phone("sus", "restart", "name:" + given, "press:PROFILE", "write:Bobby", "press:Save name", "see:You can't choose your own name any more", "name:" + given, script="account_screens")
+    check("screens: Profile says why a name can't be changed", all(x["ok"] for x in ui), [x for x in ui if not x["ok"]])
+    d = P("Gone Goose")
+    suspend(d, 5)
+    d.rpc("account_delete")
+    check("deleting the account takes its suspension along", sql(f"SELECT count(*) FROM storage WHERE collection IN ('ban', 'record') AND user_id='{d.id}'") == "0" and not any(r["account"] == d.id for r in listed().values()))
 
 
 def delete_test():
@@ -441,10 +527,10 @@ def stats(name):
     return r["user"], json.loads(r["out"])
 
 
-def player(name):
+def player(name, *more):
     """The real game with a bot playing online, as phone `name`."""
     log = open(PHONES / f"{name}.log", "w", encoding="utf-8")
-    return subprocess.Popen([B.GODOT, "--headless", "--path", str(B.ROOT), "--", f"--online=127.0.0.1:{B.MATCH_PORT}", "--bot"] + B.game_flags(),
+    return subprocess.Popen([B.GODOT, "--headless", "--path", str(B.ROOT), "--", f"--online=127.0.0.1:{B.MATCH_PORT}", "--bot", *more] + B.game_flags(),
                             env=dict(os.environ, APPDATA=str(PHONES / name)), stdout=log, stderr=log)
 
 
@@ -561,6 +647,25 @@ def tickets_test():
     check("one account can't queue against itself", tw == "waiting|this account joined from somewhere else", tw)
 
 
+def stopped_test():
+    """Someone suspended while playing gets no more rematches."""
+    count = lambda what: match_log().count(what)
+    before, ends = count(" start:"), count(" end:")
+    ps = [player(n, "--rematches=9") for n in ("m1", "m2")]
+    check("a match with rematches starts", wait_for(lambda: match_log().count(" start:") > before, 15))
+    server("player_suspend", {"name": "Phoenix m1", "days": 1, "about": "cheating"})
+    played = lambda: count(" start:") - before
+    wait_for(lambda: count(" end:") - ends >= 1, 40)
+    time.sleep(4)
+    if played() == 2:  # the rematch asked for in the same instant may still start
+        wait_for(lambda: count(" end:") - ends >= 2, 40)
+        time.sleep(4)
+    n = played()
+    check("suspended during a match: at most the one already asked for follows", 1 <= n <= 2 and count(" end:") - ends == n, (n, match_log()[-600:]))
+    for p in ps:
+        subprocess.run(["taskkill", "/F", "/T", "/PID", str(p.pid)], capture_output=True)
+
+
 def all_parts():
     ps = [subprocess.Popen([sys.executable, __file__, p], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8")
           for p in PARTS]
@@ -581,6 +686,7 @@ def main():
         if PART == "accounts":
             acct, codes = phones_test()
             stranger_test()
+            suspensions_test()
             B.stop()
             B.start()
             check("accounts survive a server restart", phone("c", "sync")[0]["user"] == acct)
@@ -593,6 +699,7 @@ def main():
         else:
             matches_test()
             tickets_test()
+            stopped_test()
         log = "".join(f.read_text(encoding="utf-8", errors="replace") for f in B.DATA.iterdir() if f.suffix in (".log", ".out"))
         secret = [s for s in set(ids) | set(codes) | {c.replace("-", "") for c in codes} if s in log]
         check("logs hold no IDs or recovery codes", len(ids) > 10 and not secret, len(secret))
