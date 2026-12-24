@@ -87,6 +87,10 @@ func _run() -> void:
 			"code":
 				ok = await _until(func() -> bool: return _code() != "" and _find("Make a new code", "Button") != null)
 				out = _code()
+			"mail":  # the envelope on Home, with this many unread
+				ok = await _until(func() -> bool: return app._screen is Control and app._screen.get("unread") == int(v))
+				if ok:
+					app._screen._mail.pressed.emit()
 			"tutorial":  # it started by itself; count it as done
 				# (By path: naming the classes would compile them before the Sfx autoload exists.)
 				ok = await _until(func() -> bool:

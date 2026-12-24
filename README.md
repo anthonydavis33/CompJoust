@@ -126,6 +126,13 @@ Stop them:
 python tools/backend.py stop
 ```
 
+Take a bad name away for good, or send a player a ready-made warning (`name`, `cheating` or `trading`). Both arrive as Mail in the game:
+
+```
+python tools/backend.py remove-name "Bad Name"
+python tools/backend.py warn "Name" name
+```
+
 Test everything on a throwaway copy:
 
 ```powershell

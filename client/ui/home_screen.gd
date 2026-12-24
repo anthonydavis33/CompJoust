@@ -8,6 +8,7 @@ extends Control
 
 signal play_pressed(mode: String)  ## "online" or "bot" (bot level: `bot_level`)
 signal tab_selected(tab: String)
+signal mail_pressed
 
 const TABS := [["home", "HOME"], ["profile", "PROFILE"], ["replays", "REPLAYS"], ["settings", "SETTINGS"]]
 const TOP_H := 30.0
@@ -26,8 +27,10 @@ var bot_level := BotInputSource.MEDIUM
 var content: Control  ## where the current tab builds its page
 var tab := "home"
 var mode := "online"
+var unread := -1  ## unread Mail, on the envelope beside your name; -1 = no account, no envelope
 
 var _who: Button  ## your name, top left
+var _mail: Button
 var _tab_buttons := {}
 var _bg: TextureRect
 var _hero: Node2D
@@ -78,11 +81,19 @@ func _build_top_bar() -> void:
 	var who := Button.new()
 	_who = who
 	show_name()
-	who.position = Vector2(6, 4)
-	who.size = Vector2(0, TOP_H - 8)
 	who.add_theme_font_size_override("font_size", 12)
 	who.pressed.connect(func() -> void: select_tab("profile"))
-	add_child(who)
+	var row := HBoxContainer.new()
+	row.position = Vector2(6, 4)
+	row.add_theme_constant_override("separation", 8)
+	add_child(row)
+	row.add_child(who)
+	_mail = Button.new()
+	_mail.custom_minimum_size = Vector2(40, 0)
+	_mail.pressed.connect(func() -> void: mail_pressed.emit())
+	_mail.draw.connect(_draw_mail)
+	row.add_child(_mail)
+	show_unread(unread)
 	var title := Label.new()
 	title.text = "FLYING WITH SHARP OBJECTS"
 	title.add_theme_font_size_override("font_size", 15)
@@ -96,6 +107,25 @@ func _build_top_bar() -> void:
 
 func show_name() -> void:
 	_who.text = "  %s  " % (Profile.player_name if Profile.has_name() else "PLAYER")
+
+
+func show_unread(n: int) -> void:
+	unread = n
+	_mail.visible = n >= 0
+	_mail.queue_redraw()
+
+
+## An envelope, with a red count while something is unread.
+func _draw_mail() -> void:
+	var r := Rect2((_mail.size / 2 - Vector2(10, 7)).round(), Vector2(20, 14))
+	var col := UiStyle.GOLD if unread > 0 else UiStyle.TEXT
+	_mail.draw_rect(r, col)
+	var mid := r.position + Vector2(10, 8)
+	_mail.draw_polyline(PackedVector2Array([r.position + Vector2(1, 1), mid, Vector2(r.end.x - 1, r.position.y + 1)]), UiStyle.NAVY, 2.0)
+	if unread > 0:
+		var c := Vector2(_mail.size.x - 4, 5)
+		_mail.draw_circle(c, 7.5, Color(0.9, 0.15, 0.15))
+		_mail.draw_string(ThemeDB.fallback_font, c + Vector2(-8, 4), str(mini(unread, 9)), HORIZONTAL_ALIGNMENT_CENTER, 16, 10, Color.WHITE)
 
 
 func _build_tab_bar() -> void:

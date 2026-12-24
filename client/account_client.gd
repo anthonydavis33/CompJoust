@@ -13,6 +13,7 @@ extends Node
 signal setup_applied  ## the saved setup came from the server and replaced the one on this phone
 
 signal name_changed  ## Profile.player_name is new
+signal mail_changed  ## `mail` is new
 signal name_refused(n: String)  ## a name typed with no connection turned out to be taken or not allowed
 
 const PATH := "user://account.cfg"
@@ -20,6 +21,7 @@ const DEV_ARGS := "user://dev_args.txt"
 const REMIND_AFTER := 10  ## matches, before we remind the player to save a recovery code
 const TICK_SEC := 2.0
 const RETRY_SEC := 30.0  ## after a failed try
+const MAIL_SEC := 60.0  ## between two looks for new Mail (not in a match)
 
 var url := ""
 var server_key := ""
@@ -28,6 +30,7 @@ var can_apply := func() -> bool: return true
 var state := "off"  ## off, offline, ready
 var user_id := ""
 var paused := false  ## no syncing: the player is choosing a name, or has just deleted their account
+var mail: Array = []  ## newest first: {id, title, text, popup, sent, read}. The server writes the texts
 var played := 0  ## finished online matches, as of launch
 
 var _name := ""
@@ -40,6 +43,8 @@ var _token := ""
 var _synced := ""  ## hash of the setup both sides last agreed on; "" = never (the server's wins)
 var _pulled := false  ## asked the server for its setup since launch
 var _incoming := {}  ## a setup from the server waiting for can_apply
+var _mail_at := -1  ## when we last asked, in ms; -1 = ask now
+var _read_here := {}  ## opened on this phone, in case the server hasn't heard yet
 var _working := false
 var _wait := 0.0
 
@@ -110,6 +115,8 @@ func _sync() -> bool:
 		_incoming = {} if fresh else _clean(s)
 	if _want_name != "" and not await _claim_name():
 		return false
+	if can_apply.call() and (_mail_at < 0 or Time.get_ticks_msec() - _mail_at > MAIL_SEC * 1000):
+		await _get_mail()  # (a failure here must not hold up the setup)
 	if _dev_setup():
 		return true
 	var mine := local_setup()
@@ -147,6 +154,65 @@ func match_ticket() -> String:
 		return ""
 	var r := await _rpc("match_ticket", {})
 	return str(r["data"].get("ticket", "")) if r["ok"] else ""
+
+
+# ---------------------------------------------------------------- mail
+
+func unread() -> int:
+	return mail.filter(func(m: Dictionary) -> bool: return not m["read"]).size()
+
+
+## The oldest unread message that must not be missed (a warning, say), or {}.
+func urgent_mail() -> Dictionary:
+	var u := mail.filter(func(m: Dictionary) -> bool: return m["popup"] and not m["read"])
+	return {} if u.is_empty() else u[-1]
+
+
+## Look for new Mail now. False = no connection.
+func refresh_mail() -> bool:
+	while _working:
+		await get_tree().process_frame
+	_working = true
+	var ok := (_token != "" or await _sign_in()) and await _get_mail()
+	_working = false
+	return ok
+
+
+func _get_mail() -> bool:
+	var who := user_id
+	var r := await _rpc("mail_get", {})
+	if not r["ok"] or who != user_id or not r["data"].get("mail") is Array:
+		return false
+	_mail_at = Time.get_ticks_msec()
+	var had := mail.map(func(m: Dictionary) -> String: return m["id"])
+	var now: Array = []
+	for m: Dictionary in r["data"]["mail"]:
+		if _read_here.has(m["id"]) and not m["read"]:
+			m["read"] = true
+			_rpc("mail_read", {"id": m["id"]})  # it didn't get through last time
+		if not m["id"] in had and not m["read"]:
+			_pulled = false  # it may be about something that changed, such as our name
+		now.append(m)
+	if now != mail:
+		mail = now
+		mail_changed.emit()
+	return true
+
+
+func read_mail(m: Dictionary) -> void:
+	if m["read"]:
+		return
+	m["read"] = true
+	_read_here[m["id"]] = true
+	mail_changed.emit()
+	await _rpc("mail_read", {"id": m["id"]})
+
+
+func _forget_mail() -> void:
+	mail = []
+	_mail_at = -1
+	_read_here = {}
+	mail_changed.emit()
 
 
 # ---------------------------------------------------------------- name
@@ -330,6 +396,7 @@ func _become(id: String, player_name: String, code: String) -> void:
 	_code = code
 	_code_hash = ""
 	_reminded = false
+	_forget_mail()
 	_set_name(player_name)  # saves
 
 
@@ -408,6 +475,7 @@ func _sign_in() -> bool:
 		_pulled = false
 		_code = ""
 		_reminded = false
+		_forget_mail()
 	return true
 
 

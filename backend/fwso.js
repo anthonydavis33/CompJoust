@@ -18,6 +18,9 @@ var MATCH = "match";          // one per match, no owner, key = match id: what h
 var RECORDING = "recording";  // no owner, key = match id: the inputs, to replay it
 var HISTORY = "history";      // one per player per match, newest first: their side of it
 var TOTALS = "totals";        // one per player: wins, losses, draws, per weapon
+var MAIL = "mail";            // from us to one player, newest first: {kind, about?, name?, sent, read: 0 or when}
+var MAIL_DAYS = 90;           // read mail goes after this; unread mail stays
+var MAIL_MOST = 50;           // shown in the inbox
 var KEEP_DAYS = { match: 90, history: 90, recording: 30 };
 var TICKET_SEC = 60;
 
@@ -218,7 +221,7 @@ function rpcNameSet(ctx, logger, nk, payload) {
 }
 
 // {name} -> {name: the one they have now}. Takes a typed name away for good: its owner gets one made of our
-// words and may type another. Not for phones.
+// words, a Mail about it, and may type another. Not for phones.
 function rpcNameRemove(ctx, logger, nk, payload) {
     needServer(ctx);
     var key = nameKey(String(parse(payload).name));
@@ -235,13 +238,86 @@ function rpcNameRemove(ctx, logger, nk, payload) {
         }
         var given = FIRST[b[0] % FIRST.length] + "_" + SECOND[b[1] % SECOND.length] + "_" + number;
         try {
-            nk.accountUpdateId(user, given, "", null, null, null, null, null);
-            return JSON.stringify({ name: given.replace(/_/g, " ") });
+            var name = given.replace(/_/g, " ");
+            nk.multiUpdate([{ userId: user, username: given, displayName: "" }], [mail(nk, user, "name_removed", { name: name })]);
+            return JSON.stringify({ name: name });
         } catch (e) {
             // someone has it: try another
         }
     }
     fail("busy, try again", UNAVAILABLE);
+}
+
+// ---------------------------------------------------------------- mail
+
+// What we warn players about. The person sending one picks from these, so no message is written by hand.
+var WARNINGS = {
+    name: { title: "A warning about your name", what: "using a name that breaks our rules", next: "we may stop you from choosing your own name" },
+    cheating: { title: "A warning about cheating", what: "cheating in online matches", next: "we may stop you from playing online" },
+    trading: { title: "A warning about fixed matches", what: "agreeing with someone else who wins a match", next: "we may stop you from playing online" }
+};
+
+// Written here and not in the app, so a text can be changed or added without a new build.
+// Never repeat a removed name. `popup`: the game opens it by itself, once.
+function mailText(m) {
+    if (m.kind === "name_removed") {
+        return { title: "We changed your name", popup: true, text: "Your name broke our rules, so we took it away. We gave you the name "
+            + m.name + " instead.\n\nYou can type a new one in Profile. Please pick one that's OK for everyone." };
+    }
+    if (m.kind === "warning" && WARNINGS[m.about]) {
+        return { title: WARNINGS[m.about].title, popup: true, text: "This is a warning for " + WARNINGS[m.about].what + ".\n\nPlease don't do it again. If you do, "
+            + WARNINGS[m.about].next + "." };
+    }
+    return null;
+}
+
+// One message, ready to be written.
+function mail(nk, user, kind, more) {
+    var now = Math.floor(Date.now() / 1000);
+    more.kind = kind;
+    more.sent = now;
+    more.read = 0;
+    return priv(MAIL, ("0000000000" + (9999999999 - now)).slice(-10) + "-" + hex(nk.secureRandomBytes(4)), user, more);
+}
+
+function rpcMailGet(ctx, logger, nk, payload) {
+    var user = needUser(ctx), out = [];
+    (nk.storageList(user, MAIL, MAIL_MOST).objects || []).forEach(function (o) {
+        var t = mailText(o.value);
+        if (t !== null) {
+            out.push({ id: o.key, title: t.title, text: t.text, popup: t.popup, sent: o.value.sent, read: o.value.read > 0 });
+        }
+    });
+    return JSON.stringify({ mail: out });
+}
+
+// {id}: the player opened it.
+function rpcMailRead(ctx, logger, nk, payload) {
+    var user = needUser(ctx), id = parse(payload).id;
+    if (typeof id !== "string" || !/^[0-9]{10}-[0-9a-f]{8}$/.test(id)) {
+        fail("bad request", INVALID);
+    }
+    var m = readOne(nk, MAIL, id, user);
+    if (m !== null && m.read === 0) {
+        m.read = Math.floor(Date.now() / 1000);
+        nk.storageWrite([priv(MAIL, id, user, m)]);
+    }
+    return "{}";
+}
+
+// {name, about: one of WARNINGS}. Not for phones.
+function rpcPlayerWarn(ctx, logger, nk, payload) {
+    needServer(ctx);
+    var d = parse(payload), name = String(d.name);
+    if (typeof d.about !== "string" || !WARNINGS.hasOwnProperty(d.about)) {
+        fail("warn about one of: " + Object.keys(WARNINGS).join(", "), INVALID);
+    }
+    var user = ownerOf(nk, "n." + nameKey(name)) || ownerOf(nk, name.replace(/ /g, "_"));  // typed, or given by us
+    if (user === "") {
+        fail("nobody has that name", NOT_FOUND);
+    }
+    nk.storageWrite([mail(nk, user, "warning", { about: d.about })]);
+    return "{}";
 }
 
 // ---------------------------------------------------------------- setup and recovery
@@ -455,6 +531,8 @@ function rpcCleanup(ctx, logger, nk, payload) {
         out[c] = nk.sqlExec("DELETE FROM storage WHERE collection = $1 AND create_time < now() - ($2 || ' days')::interval",
             [c, String(KEEP_DAYS[c])]).rowsAffected;
     });
+    out.mail = nk.sqlExec("DELETE FROM storage WHERE collection = $1 AND value->>'read' <> '0' AND create_time < now() - ($2 || ' days')::interval",
+        [MAIL, String(MAIL_DAYS)]).rowsAffected;
     return JSON.stringify(out);
 }
 
@@ -486,8 +564,11 @@ function InitModule(ctx, logger, nk, initializer) {
     initializer.registerRpc("recovery_redeem", rpcRecoveryRedeem);
     initializer.registerRpc("match_ticket", rpcMatchTicket);
     initializer.registerRpc("stats_get", rpcStatsGet);
+    initializer.registerRpc("mail_get", rpcMailGet);
+    initializer.registerRpc("mail_read", rpcMailRead);
     // For the match server and tools/backend.py only:
     initializer.registerRpc("name_remove", rpcNameRemove);
+    initializer.registerRpc("player_warn", rpcPlayerWarn);
     initializer.registerRpc("match_result", rpcMatchResult);
     initializer.registerRpc("cleanup", rpcCleanup);
 

@@ -78,6 +78,10 @@ func _run() -> void:
 			"recover": out = await a.recover(v)
 			"ticket": out = await a.match_ticket()
 			"stats": out = JSON.stringify(await a.stats())
+			"mail":
+				await a.refresh_mail()
+				out = JSON.stringify(a.mail)
+			"read": await a.read_mail(a.mail[int(v)])
 			"join": out = await _join(v)  # PORT,TICKET ("" = the old way, a typed name)
 			"twice":  # PORT: the same account from two connections
 				var n1 := NetClient.new()

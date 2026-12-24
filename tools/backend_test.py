@@ -179,13 +179,44 @@ def names_test():
     check("a removed name becomes one of ours", gone[0] == 200 and re.fullmatch(r"[A-Z][a-z]+ [A-Z][a-z]+ [1-9]\d{3}", now) and gone[1]["name"] == now, (gone, now))
     check("nobody can take it again", ask(name, me) == 400 and ask("LavaLouse", who()) == 400)
     check("but its owner can type another", ask("Lava Lamp", me) == 200)
+    box = call("/v2/rpc/mail_get?unwrap", "{}", me)[1]["mail"]
+    check("its owner gets a Mail that doesn't repeat it", len(box) == 1 and now in box[0]["text"] and "lava louse" not in json.dumps(box).lower() and box[0]["popup"] and not box[0]["read"], box)
     check("removing an unknown name says so", server("name_remove", {"name": "Nobody Here"})[0] == 404)
+
+
+def mail_test():
+    p = phone("mail", "name:Mail Llama", "sync", "mail")
+    check("a new account has no Mail", p[2]["out"] == "[]", p)
+    other = phone("mail2", "name:Mail Moose", "sync")
+    get = lambda: json.loads(phone("mail", "mail")[0]["out"])
+    check("warnings are sent by name", [server("player_warn", {"name": "MAIL-LLAMA", "about": a})[0] for a in ("name", "cheating", "trading")] == [200] * 3)
+    m = get()
+    check("they arrive, unread", len(m) == 3 and not any(x["read"] for x in m) and all(x["title"] and len(x["text"]) > 40 and x["popup"] for x in m), m)
+    check("and nobody else gets them", json.loads(phone("mail2", "mail")[0]["out"]) == [])
+    phone("mail", "mail", "read:1")
+    n = get()
+    check("an opened one stays read", [x["read"] for x in n] == [False, True, False] and [x["id"] for x in n] == [x["id"] for x in m], n)
+    code = [server("player_warn", d)[0] for d in ({"name": "Mail Llama", "about": "rudeness"}, {"name": "Mail Llama", "about": "constructor"}, {"name": "Mail Llama"}, {"name": "Nobody Here", "about": "name"})]
+    check("only ready-made warnings, to someone who exists", code == [400, 400, 400, 404], code)
+    me = "Bearer " + sign_in(secrets.token_hex(32))[1]["token"]
+    check("a phone can't warn anyone", call("/v2/rpc/player_warn?unwrap", json.dumps({"name": "Mail Llama", "about": "name"}), me)[0] == 403)
+    codes = [call("/v2/rpc/mail_read?unwrap", json.dumps({"id": i}), me)[0] for i in (m[0]["id"], "x", None, 5)]
+    check("or mark someone else's Mail, or rubbish", codes == [200, 400, 400, 400] and not get()[0]["read"], codes)
+    sql("UPDATE storage SET create_time = now() - interval '91 days' WHERE collection='mail'")
+    check("old Mail goes once it's been read", server("cleanup", {})[1]["mail"] == 1 and [x["read"] for x in get()] == [False, False])
+
+    given = server("name_remove", {"name": "Mail Moose"})[1]["name"]
+    check("someone with a name from us can be warned too", server("player_warn", {"name": given, "about": "name"})[0] == 200)
+    ui = phone("mail2", "tutorial", "restart", "see:We changed your name", "press:OK", "see:A warning", "press:OK", "name:" + given, "mail:0", "see:We changed your name", "press:A warning about your name",
+               "see:Please don't do it again", "press:OK", "press:Back", "see:QUICK MATCH", "restart", "mail:0", "see:Back", script="account_screens")
+    check("screens: Mail opens by itself once, then waits in the inbox", all(x["ok"] for x in ui), [x for x in ui if not x["ok"]])
 
 
 def delete_test():
     """An account with a name, setup, code and history, on two phones."""
     d = phone("d", "look:baby_dragon,1,2", "name:Sleepy Llama", "sync", "code")
     acct, code, name = d[-1]["user"], d[-1]["out"], d[-1]["name"]
+    server("player_warn", {"name": name, "about": "name"})
     d2 = phone("d2", f"recover:{code}", "sync")
     other = phone("e", "name:Jolly Lynx", "sync")[1]["user"]
     now = int(time.time())
@@ -380,7 +411,7 @@ def matches_test():
     old = lambda c, days: sql(f"UPDATE storage SET create_time = now() - interval '{days} days' WHERE collection='{c}' AND key LIKE '%{done['id']}'")
     old("recording", 31), old("match", 89), old("history", 91)
     n = server("cleanup", {})[1]
-    check("old data is dropped on time", n == {"match": 0, "history": 2, "recording": 1}, n)
+    check("old data is dropped on time", n == {"match": 0, "history": 2, "recording": 1, "mail": 0}, n)
 
 
 def tickets_test():
@@ -432,6 +463,7 @@ def main():
         elif PART == "names":
             screens_test()
             names_test()
+            mail_test()
             codes = delete_test()
         else:
             matches_test()

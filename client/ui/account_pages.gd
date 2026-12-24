@@ -1,6 +1,6 @@
 class_name AccountPages
 extends Node
-## The account's screens: name, stats, recovery code (show and enter), delete.
+## The account's screens: name, Mail, stats, recovery code (show and enter), delete.
 ## Only exists with an account (main.gd). Built on main's plain screens; short
 ## sentences and big buttons.
 
@@ -136,6 +136,78 @@ func show_names(refused := "") -> void:
 		_button(_row(box), "I have a recovery code", func() -> void: show_enter_code(true), 200)
 	else:
 		nb["say"].call("\"%s\" is taken or not allowed." % refused, true)
+
+
+# ---------------------------------------------------------------- mail
+
+## Messages from us to the player, one way. The server writes them (mailText in backend/fwso.js).
+func show_mail() -> void:
+	var box := _page("Mail", 460)
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(460, 220)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	box.add_child(scroll)
+	var rows := VBoxContainer.new()
+	rows.custom_minimum_size = Vector2(446, 0)
+	rows.add_theme_constant_override("separation", 6)
+	scroll.add_child(rows)
+	_button(_row(box), "Back", func() -> void: main.show_home("home"), 100)
+	var fill := func(empty: String) -> void:
+		for c in rows.get_children():
+			c.queue_free()
+		for m: Dictionary in account.mail:
+			_mail_row(rows, m)
+		if account.mail.is_empty():
+			_text(rows, empty, 13, UiStyle.MUTED)
+	fill.call("Loading ...")
+	var before := account.mail.duplicate(true)
+	var ok := await account.refresh_mail()
+	if is_instance_valid(rows) and (before.is_empty() or before != account.mail):
+		fill.call("No messages." if ok else "Can't reach the server. Try again later.")
+
+
+func _mail_row(rows: Control, m: Dictionary) -> void:
+	var b := _button(rows, "", func() -> void: show_message(m, show_mail), 446)
+	b.text = str(m["title"])
+	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	b.add_theme_font_size_override("font_size", 13)
+	if m["read"]:
+		b.add_theme_color_override("font_color", UiStyle.MUTED)
+	else:
+		b.add_theme_stylebox_override("normal", UiStyle.box(UiStyle.PANEL, UiStyle.GOLD))
+	var when := Label.new()
+	when.text = ("" if m["read"] else "NEW   ") + _when(m)
+	when.add_theme_font_size_override("font_size", 11)
+	when.add_theme_color_override("font_color", UiStyle.MUTED if m["read"] else UiStyle.GOLD)
+	when.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	when.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	when.set_anchors_preset(Control.PRESET_FULL_RECT)
+	when.offset_right = -10
+	b.add_child(when)
+
+
+func _when(m: Dictionary) -> String:
+	return ago(int(Time.get_unix_time_from_system()) - int(m["sent"]))
+
+
+func show_message(m: Dictionary, back: Callable) -> void:
+	var box := _page(str(m["title"]), 420)
+	_text(box, "From the game team, " + ("just now" if _when(m) == "now" else _when(m) + " ago"), 11, UiStyle.MUTED)
+	var t := _text(box, str(m["text"]), 14)
+	t.custom_minimum_size.y = 130
+	t.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_button(_row(box), "OK", back, 120)
+	account.read_mail(m)
+
+
+## A message that must not be missed opens by itself on the Home tab, once.
+func pop_mail() -> void:
+	var home := main._screen as HomeScreen
+	if home == null or home.is_queued_for_deletion() or home.tab != "home":
+		return
+	var m := account.urgent_mail()
+	if not m.is_empty():
+		show_message(m, func() -> void: main.show_home("home"))
 
 
 # ---------------------------------------------------------------- stats

@@ -7,7 +7,8 @@
   python tools/backend.py play       start them, then the game signed in to them
   python tools/backend.py play two   the same with a second window: another player with its own save folder
   python tools/backend.py phone      start them for the phone on USB (an installed debug build); "phone off" undoes it
-  python tools/backend.py remove-name "Bad Name"   take a typed name away for good; its owner gets a made-up one
+  python tools/backend.py remove-name "Bad Name"   take a typed name away for good; its owner gets a made-up one and a Mail
+  python tools/backend.py warn "Name" name|cheating|trading   send that player a ready-made warning by Mail
   python tools/backend.py reset      delete the local accounts (asks first)
 
 Add --test (or --test2, --test3) for a throwaway copy on other ports (tools/backend_test.py uses it).
@@ -218,6 +219,26 @@ def phone(on: bool):
     print(f"ready: open the game on the phone (cable in, same Wi-Fi as this PC, {lan}). Undo: python tools/backend.py phone off")
 
 
+def words(n: int) -> list:
+    """The n words after the command."""
+    w = [a for a in sys.argv[1:] if not a.startswith("--")][1:]
+    if len(w) != n:
+        sys.exit(__doc__)
+    return w
+
+
+def ask_server(rpc: str, d: dict) -> dict:
+    """One of the account server's calls that phones can't make."""
+    req = urllib.request.Request(f"{URL}/v2/rpc/{rpc}?unwrap", data=json.dumps(d).encode(),
+                                 headers={"Authorization": "Basic " + base64.b64encode((keys()["http_key"] + ":").encode()).decode()})
+    try:
+        return json.loads(urllib.request.urlopen(req, timeout=10).read())
+    except urllib.error.HTTPError as e:
+        sys.exit("failed: " + str(json.loads(e.read()).get("message", e.code)))
+    except OSError:
+        sys.exit("The account server isn't running. Run: python tools/backend.py start")
+
+
 if __name__ == "__main__":
     cmd = next((a for a in sys.argv[1:] if not a.startswith("--")), "")
     if cmd == "install":
@@ -232,13 +253,12 @@ if __name__ == "__main__":
               "| match server", "up" if our_pid("match", Path(GODOT)) else "down")
     elif cmd == "reset":
         reset()
-    elif cmd == "remove-name":  # its owner gets a made-up one and nobody can take the old one again
-        req = urllib.request.Request(URL + "/v2/rpc/name_remove?unwrap", data=json.dumps({"name": sys.argv[sys.argv.index(cmd) + 1]}).encode(),
-                                     headers={"Authorization": "Basic " + base64.b64encode((keys()["http_key"] + ":").encode()).decode()})
-        try:
-            print("removed. They are now called", json.loads(urllib.request.urlopen(req, timeout=10).read())["name"])
-        except urllib.error.HTTPError as e:
-            sys.exit("nobody has that name" if e.code == 404 else f"failed: {e.read().decode()}")
+    elif cmd == "remove-name":  # its owner gets a made-up one and a Mail, and nobody can take the old one again
+        print("removed. They are now called", ask_server("name_remove", {"name": words(1)[0]})["name"])
+    elif cmd == "warn":
+        name, about = words(2)
+        ask_server("player_warn", {"name": name, "about": about})
+        print("warning sent to", name)
     elif cmd == "phone":
         phone("off" not in sys.argv)
     elif cmd == "play":

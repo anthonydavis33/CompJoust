@@ -643,10 +643,10 @@ Design approved by the user 2026-12-23, built in stages. **Stages A (automatic a
 
 | File | Job |
 |---|---|
-| `backend/fwso.js` | The rules, run inside Nakama 3.43.1. Phones can call `setup_get`, `setup_save`, `name_set`, `account_delete`, `recovery_create`, `recovery_redeem`, `match_ticket` and `stats_get`; the match server `match_result` and `cleanup`. |
+| `backend/fwso.js` | The rules, run inside Nakama 3.43.1. Phones can call `setup_get`, `setup_save`, `name_set`, `account_delete`, `recovery_create`, `recovery_redeem`, `match_ticket`, `stats_get`, `mail_get` and `mail_read`; the match server `match_result` and `cleanup`. |
 | `net/account_gate.gd` | `AccountGate`: the match server's side. Checks tickets, reports results. |
 | `client/account_client.gd` | `AccountClient`: sign-in, syncing the setup, recovery, tickets, stats. Plain HTTP requests, no Nakama addon. |
-| `client/ui/account_pages.gd` | `AccountPages`: name, stats, recovery code (show, enter), delete. |
+| `client/ui/account_pages.gd` | `AccountPages`: name, Mail, stats, recovery code (show, enter), delete. |
 | `tools/backend.py` | Installs, starts and stops Nakama, PostgreSQL 17 and a match server on the PC. Makes random keys in `build/backend` (not in git). Nakama and PostgreSQL listen on 127.0.0.1 only. |
 | `tools/backend_test.py` | End-to-end test against throwaway copies, three parts at once (about a minute). `tests/account_screens.gd` presses the real menus' buttons. |
 
@@ -680,11 +680,11 @@ Design approved by the user 2026-12-23, built in stages. **Stages A (automatic a
 - Typed in Profile and on the first screen. 3 to 14 plain letters and digits, with single spaces, `-`, `_` or `.` between them. Plain letters only, because look-alike letters from other alphabets would get around the filter.
 - **One owner each.** Capitals, spaces and the swaps 0/O and 1/L/I don't make a different name, so nobody can pose as "redderick" with "Redder1ck". A name is free again once its owner changes it or deletes the account.
 - **Filter** (`nameAllowed` in `fwso.js`): rude words and hate, also when spaced out or written with digits; web addresses; more than 6 digits (phone numbers); and names that pass for us ("Admin"). Words that hide in harmless names ("Bass", "Hancock") are refused only as whole words. It stops the obvious, not everything.
-- **Removing a name:** `python tools/backend.py remove-name "Bad Name"`. The owner becomes something like "Rusty Tiger 4821", made from our word lists, until they type another. Nobody can take the removed name again.
+- **Removing a name:** `python tools/backend.py remove-name "Bad Name"`. The owner becomes something like "Rusty Tiger 4821", made from our word lists, until they type another. Nobody can take the removed name again. The owner gets a Mail.
 - With no connection the name is used on the phone and asked for later. If it turns out to be taken, the player keeps the name they had, or is asked again.
 - 30 tries, then a 15-minute wait. There is no limit on how often a name changes.
 - First launch: type a name, then the tutorial. "I have a recovery code" is on the same screen. The look is chosen later in Profile.
-- **Before the public release:** a report button, a review page and Mail. Until then, names rely on the filter and on us removing them.
+- **Before the public release:** a report button and a review page. Until then, names rely on the filter and on us removing them.
 
 **Screens (stage C):**
 - **Stats** (Profile): totals, per weapon, last 20 matches. Phones get opponents' names, not account IDs.
@@ -696,16 +696,21 @@ Design approved by the user 2026-12-23, built in stages. **Stages A (automatic a
 
 **Reporting names (not built):** a report button and a review page, which guild chat will share (see Talking to each other). A name reported by several players falls back to one made from our words.
 
-**Mail (decided 2026-12-23, not built):**
-- An inbox in the game, from us to a player: a removed name, a warning, a chat ban, a suspension, and later rewards and news.
-- One way. Players can't write to us or to each other in it. Messages are ready-made texts with blanks filled in, in plain words.
-- A suspended player can still sign in and read their Mail, or they'd never learn why. The suspension stops online play only.
+**Mail (built 2026-12-23):** messages from us to one player. One way: players can't write to us or to each other in it.
+- **An envelope** beside the player's name, on every tab, with a red count while something is unread. It opens the inbox. Only with an account.
+- **What's sent today:** "We changed your name", by itself when we remove one, and a ready-made warning: `python tools/backend.py warn "Name" name|cheating|trading`.
+- **Can't be missed:** both open by themselves on the Home tab, once, oldest first. Never during a match, or while the player is on another tab.
+- **The server writes the texts** (`mailText` in `fwso.js`), so they can be changed or added without a new build. Whoever sends a warning picks a reason; nothing is written by hand. A removed name is never repeated.
+- The game looks for Mail at launch, then every minute outside matches, and when the inbox opens. A name removed while the game is open changes there too, within that minute.
+- Opening a message marks it read, on every phone with that account. Read messages are deleted 90 days after they were sent (`cleanup`); unread ones stay. All of it goes with the account.
+- **Not built:** suspending a player, chat bans, "we checked your name and it's fine", rewards, news to everyone, and an "Ask us to check again" button. Each adds a kind to `mailText`. The warnings say what may come next, but nothing enforces it yet.
+- A suspended player must still be able to sign in and read their Mail, or they'd never learn why. The suspension stops online play only.
 
 **Not done yet:** removing accounts unused for 24 months (before launch).
 
 **Unexplained (2026-12-23):** in one headless test run, the player who had been waiting went silent the moment the match started and hung. The server handled it as a player leaving. It didn't happen again in 112 more starts (with and without accounts). If a tester reports a freeze at the start of an online match, begin here.
 
-**Next stages:** D the real server; then Mail and reports; E privacy policy, last, so it covers both.
+**Next stages:** D the real server; then reports and suspensions; E privacy policy, last, so it covers both.
 
 ## Online (Phase 2)
 
