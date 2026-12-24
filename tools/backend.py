@@ -14,6 +14,7 @@
   python tools/backend.py unsuspend "Name"   end it early
   python tools/backend.py tourney sign|play|day|end   move the Grand Tourney's clock ahead: sign-up, first day, next day,
                                      results. "tourney real" goes back to the real week and forgets what was played
+  python tools/backend.py event onehit|lava|moon|lucky   play that event now; "event real" goes back to the calendar
   python tools/backend.py reset      delete the local accounts (asks first)
 
 Add --test (or --test2 to --test5) for a throwaway copy on other ports (tools/backend_test.py uses it).
@@ -285,6 +286,11 @@ if __name__ == "__main__":
             sys.exit('say: python tools/backend.py tourney sign|play|day|end|real')
         r = ask_server("tourney_clock", {"to": to})
         print("back to the real week" if to == "real" else f"the Tourney is on: day {r['day'] - 2} of 4" if r["play"] else "sign-up is open")
+    elif cmd == "event":
+        to = (words(1) or [""])[0]
+        if to not in ("onehit", "lava", "moon", "lucky", "real"):
+            sys.exit('say: python tools/backend.py event onehit|lava|moon|lucky|real')
+        print("the event is now", ask_server("event_set", {} if to == "real" else {"id": to})["id"])
     elif cmd == "phone":
         phone("off" not in sys.argv)
     elif cmd == "play":

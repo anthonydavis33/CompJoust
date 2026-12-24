@@ -743,6 +743,7 @@ def tourney_test():
     lee = guild(ann)["xp"]["have"]
 
     # The end.
+    rivals = any(g["tag"] == "BLU" for g in tg(ann)["group"])  # the groups are drawn at random
     clock("end")
     with ThreadPoolExecutor(6) as ex:
         see = list(ex.map(guild, [ann, bob, cid] + more[:5]))
@@ -750,7 +751,7 @@ def tourney_test():
     last = tg(ann)["last"]
     check("paid out once: place, trophy, experience, a Mail to who played", last["place"] == 1 and last["points"] == 1590 and g["guild"]["trophies"] == 1 and g["xp"]["have"] == lee + 159 + 500
           and ann.mail().count("Your guild won its Grand Tourney!") == 1 and cid.mail().count("Your guild won its Grand Tourney!") == 1 and not late.mail(), (last, g["guild"], g["xp"], lee, ann.mail()))
-    check("the other group has its own winner; no points, no prize or Mail", see[1]["guild"]["trophies"] == 1 and not any(m.mail() or guild(m)["guild"]["trophies"] or guild(m)["xp"]["have"] for m in more[:5]), see[1]["guild"])
+    check("second place, or first in the other group; no points, no prize or Mail", see[1]["guild"]["trophies"] == (0 if rivals else 1) and len(bob.mail()) == 1 and not any(m.mail() or guild(m)["guild"]["trophies"] or guild(m)["xp"]["have"] for m in more[:5]), (rivals, see[1]["guild"], bob.mail()))
     server("cleanup", {})
     check("and never twice", guild(ann)["guild"]["trophies"] == 1 and len(ann.mail()) == 1 and not tg(ann)["signed"] and not tg(ann)["play"])
     check("a phone can't move the clock", ann.rpc("tourney_clock", {"to": "end"})[0] == 403)
@@ -779,6 +780,47 @@ def tourney_test():
     check("an ordinary ticket has no seat", x is None and y is None)
     clock("real")
     check("back to the real week", not sql("SELECT key FROM storage WHERE collection LIKE 'tourney%'"))
+
+
+def event_test():
+    """The Event: calendar, queue, bot, and that its matches are saved with their rules. Uses tourney_test's match server."""
+    calendar = lambda f: re.search(r"(?:EVENTS|ORDER) :?= (\[.*?\])", (B.ROOT / f).read_text(encoding="utf-8"))[1]
+    order = json.loads(calendar("backend/fwso.js"))
+    put = lambda id=None: server("event_set", {"id": id} if id else {})
+    now = int(time.time())
+    check("the phone and the server have the same calendar", order == json.loads(calendar("shared/events.gd")) and put()[1]["id"] == order[now // 172800 % 4]
+          and abs(put()[1]["left"] - (172800 - now % 172800)) < 5, (order, put()))
+    ada = P("Event Ada")
+    check("only we can change it, and only to one that exists", ada.rpc("event_set", {"id": "moon"})[0] == 403 and put("golf")[0] == 400)
+    ui = lambda n, *s: phone(n, *s, script="account_screens", more=(f"--matchserver=127.0.0.1:{B.MATCH_PORT}",), sec=100)
+    with ThreadPoolExecutor(2) as ex:
+        list(ex.map(lambda n: phone(n, f"name:Event {n}", "sync"), ("ea", "eb")))
+    put("moon")
+    ada.rpc("setup_save", {"look": {}, "arena": {}, "weapon": 0, "ability": 0})
+    body = lambda args: json.loads(base64.urlsafe_b64decode((lambda b: b + "=" * (-len(b) % 4))(ada.rpc("match_ticket", args)[1]["ticket"].split(".")[0])))
+    check("the ticket and the menu say which one is on", body({"event": True})["event"] == "moon" and body({})["event"] == "" and ada.rpc("mail_get")[1]["event"]["id"] == "moon")
+    go = ("tutorial", "restart", "press:EVENT: MOON JOUST", "press:PLAY", "match", "result", "see:New opponent")
+    with ThreadPoolExecutor(2) as ex:
+        r = list(ex.map(lambda n: ui(n, *go), ("ea", "eb")))
+    check("two players meet in the Event", all(x["ok"] for x in r[0] + r[1]) and "event moon" in match_log() and r[0][4]["out"] == "Event ea|Event eb", [x for x in r[0] + r[1] if not x["ok"] or x["step"] == "match"])
+    wait_for(lambda: len(stats("ea")[1]["recent"]) >= 1, 10)
+    one = stats("ea")[1]
+    check("it counts, but not under a weapon", one["recent"][0]["event"] == "moon" and sum(one["totals"]["all"].values()) == 1 and one["totals"]["weapons"] == {}, one)
+    put("lucky")
+    r = ui("ea", "see:EVENT: LUCKY DIP", "press:All events and practice", "see:LUCKY DIP   on now", "press:Play LUCKY DIP online", "match", "result", "see:Play again")
+    check("nobody there: a bot that says so", all(x["ok"] for x in r) and "|[BOT] " in r[4]["out"], [x for x in r if not x["ok"] or x["step"] == "match"])
+    wait_for(lambda: len(stats("ea")[1]["recent"]) >= 2, 10)
+    two = stats("ea")[1]
+    m = two["recent"][0]
+    check("Lucky Dip gives both the same weapon; a bot match changes no totals", m["event"] == "lucky" and m["bot"] and m["weapon"] == m["opponent_weapon"] and two["totals"] == one["totals"], two)
+    for x, rule in ((one["recent"][0], '"gravity": 16'), (m, '"gravity": 38')):
+        rec = PHONES / "rec.json"
+        rec.write_text(sql(f"SELECT value FROM storage WHERE collection='recording' AND key='{x['match']}'"))
+        kept = json.loads(sql(f"SELECT value FROM storage WHERE collection='match' AND key='{x['match']}'"))
+        out = phone("ea", f"replay:{rec.as_posix()}")[0]["out"].split()
+        check(f"the {kept['event']} recording has its rules and replays to the same end", rule in rec.read_text() and (int(out[1]), int(out[2])) == (kept["ticks"], kept["hash"]), (out, kept))
+    check("no desyncs or errors", "DESYNC" not in match_log() and "ERROR" not in match_log(), match_log()[-600:])
+    put()
 
 
 def friendly_test():
@@ -1112,6 +1154,7 @@ def main():
             codes = delete_test()
         elif PART == "tourney":
             tourney_test()
+            event_test()
         elif PART == "guilds":
             spam_test()
             guilds_test()

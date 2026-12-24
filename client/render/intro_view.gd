@@ -138,13 +138,15 @@ static func bob(t: float, p: int) -> float:
 
 # ---------------------------------------------------------------- screen space (drawn by Hud)
 
-## Letterbox, name cards, VS and READY. `labels[p]` = [name, tag, weapon name, weapon art].
-static func draw_screen(ci: CanvasItem, font: Font, t: float, labels: Array) -> void:
+## Letterbox, name cards, VS and READY. `labels[p]` = [name, tag, weapon name, weapon art]. `event`: Events id or "".
+static func draw_screen(ci: CanvasItem, font: Font, t: float, labels: Array, event := "") -> void:
 	# Letterbox bars.
 	var lb := LETTERBOX * (_ease(t / 10.0) - _ease((t - VS_AT) / 20.0))
 	if lb > 0.0:
 		ci.draw_rect(Rect2(0, 0, 640, lb), Color.BLACK)
 		ci.draw_rect(Rect2(0, 360 - lb, 640, lb), Color.BLACK)
+	if event != "":
+		_draw_event(ci, font, t, Events.TEXT[event])
 	# Flash on each cut: into a rider's segment, and from the stage to the arena.
 	var sg := segment(t)
 	if sg[0] >= 0:
@@ -243,6 +245,17 @@ static func _draw_vs(ci: CanvasItem, font: Font, t: float) -> void:
 	ci.draw_set_transform(Vector2(320, 170), -0.08, Vector2(sc, sc))
 	_outlined(ci, font, Vector2.ZERO, "VS", 56, Color(1, 0.85, 0.3, k * fade), k * fade)
 	ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+## The event's name and rule: in the bottom bar while the riders are shown, then big under READY.
+static func _draw_event(ci: CanvasItem, font: Font, t: float, text: Array) -> void:
+	var a := _ease((t - 6.0) / 12.0) * (1.0 - _ease((t - VS_AT) / 6.0))
+	if a > 0.0:
+		ci.draw_string(font, Vector2(0, 348), "%s:  %s" % [text[0], text[1]], HORIZONTAL_ALIGNMENT_CENTER, 640, 14, Color(UiStyle.GOLD, a))
+	a = _ease((t - VS_AT - 4.0) / 8.0)
+	if a > 0.0:
+		_outlined(ci, font, Vector2(320, 270), text[0], 26, Color(UiStyle.GOLD, a), a)
+		_outlined(ci, font, Vector2(320, 296), text[1], 14, Color(1, 1, 1, a), a)
 
 
 ## Centered, outlined text at `at` (baseline-centred).

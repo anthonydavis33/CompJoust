@@ -466,7 +466,7 @@ Effects are PixelLab VFX spritesheets with per-frame durations and a pivot. Each
 A draw shatters both riders with no zoom. Tunables are constants at the top of `client/render/victory_view.gd`.
 
 **Home screen** (`client/ui/home_screen.gd`, user direction 2026-12-12: model it on other competitive games). The common mobile competitive layout (Brawl Stars, Clash Royale, Marvel Snap): a bottom tab bar (HOME, PROFILE, REPLAYS, SETTINGS), a top bar with your name (opens Profile) and the title.
-- HOME: your rider at 3x in a spotlight over your arena's background (dimmed), hovering with slow wing beats; "Knight on a Winged Warhorse" and a Change look button under it. On the right a mode picker and one big PLAY button. Modes: QUICK MATCH (online 1v1, casual), RANKED (locked, "Coming soon": ranking is a Later item), VS BOTS (Easy / Medium / Hard chips appear under it). The last mode is remembered in `user://menu.cfg`.
+- HOME: your rider at 3x in a spotlight over your arena's background (dimmed), hovering with slow wing beats; "Knight on a Winged Warhorse" and a Change look button under it. On the right a mode picker and one big PLAY button. Modes: QUICK MATCH (online 1v1, casual), EVENT (see "The Event"), RANKED (locked, "Coming soon": ranking is a Later item), VS BOTS (Easy / Medium / Hard chips appear under it). The last mode is remembered in `user://menu.cfg`.
 - PROFILE: name and cosmetics (the old Profile screen). REPLAYS: the replay list. SETTINGS: online options (server, input delay, network simulator; moved off the Quick Match screen), controls, and DEVELOPER tools (Local 2P, Bot vs Bot, Aggressive bot, Determinism tests, Player 2 look).
 - Look: `client/ui/ui_style.gd` builds one theme (dark navy panels, blue-grey edges, gold for selected, outlined text, an orange PLAY button). Dev flag `-- --home=<tab>` opens a tab directly.
 
@@ -908,6 +908,26 @@ User 2026-12-24: "something that's played like clash royal, where you play multi
 - **Records:** `tourney` (a guild's entry, a week's groups), `tourney_run` (a player's runs), 60 days.
 - **Known limits:** two friends in different guilds could arrange wins; watch for it before Crowns are a prize. A result that reaches the account server after Sunday midnight is lost. Bots are always Medium.
 - **Not built:** the weekly chest in Crowns (Crowns don't exist yet), a frame for the winners, sound.
+
+## The Event (built 2026-12-24)
+
+One queue whose rules change every 2 days (UTC), so a small number of players isn't split over many queues. In order:
+
+| Event | Rules changed (`RULES` in `shared/events.gd`) | Bots, Medium: average length, decided by |
+|---|---|---|
+| One Hit | 1 life | 5 s (Hard: 11 s), hits |
+| Lava Rush | Ground goes after 5 s instead of 30, sudden death at 25 s; the hand is a bit easier to escape | 14 s, more than half by falling |
+| Moon Joust | Gravity 16 instead of 38, weaker flaps, slower rise and fall | 22 s, hits |
+| Lucky Dip | Both riders get the same random weapon and ability | like the normal game (24 s) |
+
+- **No sim change:** an event only changes tunables, which are already part of each match's config, recording and replay. Both sides get their config from the server.
+- **Calendar:** the same in `shared/events.gd` and `backend/fwso.js`; a test compares them. The account server decides: the ticket carries the event, and the regular Mail check tells the phone which is on. Without accounts the match server uses its own clock.
+- **Queue:** in order of joining, with someone in the same event. After 30 s a [BOT] on the server, as in the Tourney. No rematch against a bot.
+- **Counting:** matches against people count in the totals, the guild's weekly goal and guild experience, but not under a weapon, because their rules differ. Bot matches count nowhere.
+- **Home:** EVENT in the mode picker names the one that's on. "All events and practice" shows what comes next, and plays any of the four against a bot, also offline. The event's name and rule show in the match intro, and its name beside the clock.
+- **Bots** look further ahead when gravity is low; at normal gravity they play exactly as before.
+- **Trying it:** `python tools/backend.py event moon` (or `onehit`, `lava`, `lucky`; `real` goes back to the calendar), `--event=ID` on a match server without accounts, `tools/net_test.ps1 -Event moon`. Balance: `tools/event_league.gd`.
+- **Known limits:** One Hit can be over in 2 seconds, after a 5-second intro. In Moon Joust, Hard bots still hit the ceiling about twice a match.
 
 ## Dev shortcuts
 

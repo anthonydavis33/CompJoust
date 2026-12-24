@@ -47,7 +47,7 @@ func setup(path: String, logger: Callable) -> bool:
 # ---------------------------------------------------------------- tickets
 
 ## The player behind a ticket as {account, name, loadout, arena, kit, tag, room, mutes,
-## tourney ({guild, group} or {}), banner, cheer}, or {} if it isn't valid.
+## tourney ({guild, group} or {}), event (Events id or ""), banner, cheer}, or {} if it isn't valid.
 func check(ticket: String) -> Dictionary:
 	var now := int(Time.get_unix_time_from_system())
 	for id in _used.keys():
@@ -75,7 +75,7 @@ func check(ticket: String) -> Dictionary:
 	return {"account": str(t["account"]), "name": str(t["name"]), "loadout": Cosmetics.with_defaults(t["look"]),
 		"arena": t["arena"], "kit": SimStep.kit(int(t["weapon"]), int(t["ability"])),
 		"tag": str(t["tag"]), "room": str(t["room"]), "mutes": t["mutes"],
-		"tourney": t["tourney"] if t.get("tourney") is Dictionary else {}, "banner": t.get("banner"), "cheer": bool(t.get("cheer", false))}
+		"tourney": t["tourney"] if t.get("tourney") is Dictionary else {}, "event": t["event"] if Events.valid(t.get("event")) else "", "banner": t.get("banner"), "cheer": bool(t.get("cheer", false))}
 
 
 func stopped(account: String) -> bool:
@@ -95,7 +95,7 @@ func report(m: ServerMatch, accounts: Array) -> void:
 		"weapons": kits.map(func(k: int) -> int: return SimStep.kit_weapon(k)),
 		"abilities": kits.map(func(k: int) -> int: return SimStep.kit_ability(k)),
 		"ticks": m.state.tick, "left": m.left_at.duplicate(), "ended": int(Time.get_unix_time_from_system()),
-		"sim": SimConst.SIM_VERSION, "hash": m.state.checksum(), "desyncs": m.desyncs.size(), "friendly": m.friendly, "tourney": m.tourney, "bot": m.bot != null,
+		"sim": SimConst.SIM_VERSION, "hash": m.state.checksum(), "desyncs": m.desyncs.size(), "friendly": m.friendly, "tourney": m.tourney, "event": m.event, "bot": m.bot != null,
 	}
 	var rec := {"seed": m.match_seed, "tunables": m.tunables.to_sim_dict(), "inputs": [_pack(m, 0), _pack(m, 1)]}
 	if JSON.stringify(rec).length() <= MAX_RECORDING:

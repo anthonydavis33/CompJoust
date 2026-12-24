@@ -138,6 +138,12 @@ Try a whole Grand Tourney in minutes: move its clock to sign-up (`sign`), the fi
 python tools/backend.py tourney sign
 ```
 
+Play a certain Event now (`onehit`, `lava`, `moon` or `lucky`); `real` goes back to the calendar:
+
+```powershell
+python tools/backend.py event moon
+```
+
 Take a bad name away for good, or send a player a ready-made warning (`name`, `cheating`, `trading`, `chat` or `guild`). Both arrive as Mail in the game:
 
 ```

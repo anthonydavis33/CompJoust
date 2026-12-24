@@ -14,6 +14,8 @@ extends Node
 ## Players with a ticket for the same room (a friendly match) are paired with each other and nobody else.
 ## Grand Tourney players are paired with each other, never within one guild: first with a rival from their
 ## own group, after RIVAL_MS with anyone, and after _bot_ms (--botwait=SEC) with a bot, tagged [BOT], that runs here.
+## Event players are paired in join order with someone in the same event, and after _bot_ms with a bot too.
+## The event comes with the ticket; without accounts it is the calendar's (shared/events.gd), or --event=ID.
 ##
 ## Logs one line per event to stdout (and so to journald when run as a service). Players are
 ## logged as connection numbers (#12) or account ids: never addresses or names.
@@ -30,6 +32,8 @@ var _waiting: ENetPacketPeer = null
 var _rooms := {}  ## room -> the peer waiting there
 var _tourney: Array[ENetPacketPeer] = []  ## waiting for a Tourney match, longest first
 var _tourney_ms := 0
+var _events: Array[ENetPacketPeer] = []  ## waiting for an Event match, longest first
+var _event := ""  ## --event=ID
 var _bot_ms := 30000
 var _info := {}  ## peer -> {hello, match, player, last_ms}
 var _next_id := 1
@@ -45,6 +49,8 @@ func start(p_port: int, t: SimTunables) -> bool:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--botwait="):
 			_bot_ms = int(a.get_slice("=", 1)) * 1000
+		if a.begins_with("--event=") and Events.valid(a.get_slice("=", 1)):
+			_event = a.get_slice("=", 1)
 		if a.begins_with("--accounts="):
 			_gate = AccountGate.new()
 			add_child(_gate)
@@ -92,6 +98,8 @@ func _process(_delta: float) -> void:
 	if not _tourney.is_empty() and now - _tourney_ms >= 250:
 		_tourney_ms = now
 		_pair_tourney(now)
+	if not _events.is_empty() and now - int(_info[_events[0]]["since"]) >= _bot_ms:
+		_start_match(_events.pop_front(), null)
 	if _beacon != null and now - _beacon_ms >= NetProtocol.BEACON_MS:
 		_beacon_ms = now
 		_beacon.put_packet(NetProtocol.beacon(port))  # best effort: no LAN, no harm
@@ -134,6 +142,8 @@ func _on_hello(peer: ENetPacketPeer, hello: Dictionary) -> void:
 		_info[peer]["addr"] += " " + hello["account"]
 		if not _only_connection(peer, hello["account"]):
 			return
+	elif hello.has("event"):
+		hello["event"] = "" if not hello["event"] is bool or not hello["event"] else _event if _event != "" else Events.at(int(Time.get_unix_time_from_system()))
 	_info[peer]["hello"] = hello
 	if not hello.get("tourney", {}).is_empty() and _gate != null:
 		_info[peer]["since"] = Time.get_ticks_msec()
@@ -151,6 +161,17 @@ func _on_hello(peer: ENetPacketPeer, hello: Dictionary) -> void:
 			return
 		_rooms.erase(room)
 		_start_match(first, peer)
+		return
+	if str(hello.get("event", "")) != "":
+		for other: ENetPacketPeer in _events:
+			if _info[other]["hello"]["event"] == hello["event"]:
+				_events.erase(other)
+				_start_match(other, peer)
+				return
+		_info[peer]["since"] = Time.get_ticks_msec()
+		_events.append(peer)
+		_send(peer, NetProtocol.control(NetProtocol.WAITING))
+		_log("%s waiting for the event (%s)" % [_addr(peer), hello["event"]])
 		return
 	if _waiting == null or not _info.has(_waiting):
 		_waiting = peer
@@ -212,7 +233,10 @@ func _start_match(a: ENetPacketPeer, b: ENetPacketPeer) -> void:
 	var mt := tunables.copy()
 	mt.kit_p1 = SimStep.offered_kit(int(hellos[0].get("kit", 0)))
 	mt.kit_p2 = SimStep.offered_kit(int(hellos[1].get("kit", 0)))
+	var event := str(hellos[0].get("event", ""))
+	Events.apply(mt, event, seed)
 	var m := ServerMatch.new(mt, seed, _next_id)
+	m.event = event
 	m.accounts = [str(hellos[0].get("account", "")), str(hellos[1].get("account", ""))]
 	if _gate != null:
 		m.friendly = str(hellos[0].get("room", "")) != ""
@@ -223,7 +247,7 @@ func _start_match(a: ENetPacketPeer, b: ENetPacketPeer) -> void:
 	_next_id += 1
 	var most := Profile.MAX_LEN if _gate == null else Profile.MAX_SHOWN
 	var names: Array = [Profile.sanitize(str(hellos[0].get("name", "")), most), Profile.sanitize(str(hellos[1].get("name", "")), most)]
-	var tags: Array = hellos.map(func(h: Dictionary) -> String: return Profile.sanitize(str(h.get("tag", "")), 4) if _gate != null else "")
+	var tags: Array = hellos.map(func(h: Dictionary) -> String: return Profile.sanitize(str(h.get("tag", "")), 4) if _gate != null or h == bot else "")
 	var now := Time.get_ticks_msec()
 	for p in (2 if b != null else 1):
 		_info[peers[p]]["match"] = m
@@ -234,10 +258,10 @@ func _start_match(a: ENetPacketPeer, b: ENetPacketPeer) -> void:
 			"player": p, "seed": seed, "tunables": mt.to_sim_dict(), "match_id": m.match_id,
 			"opponent_loadout": hellos[1 - p].get("loadout", {}), "arena": hellos[0].get("arena", {}),
 			"opponent_name": names[1 - p], "opponent_tag": tags[1 - p], "tag": tags[p],
-			"tourney": m.tourney, "bot": b == null, "cheer": hellos[p].get("cheer", false), "banner": hellos[p].get("banner"),
+			"tourney": m.tourney, "event": event, "bot": b == null, "cheer": hellos[p].get("cheer", false), "banner": hellos[p].get("banner"),
 			"opponent_banner": hellos[1 - p].get("banner"),
 		}))
-	_log("match %d start: %s (P1) vs %s (P2), seed %d" % [m.match_id, _addr(a), _addr(b) if b != null else "a bot", seed])
+	_log("match %d start: %s (P1) vs %s (P2), seed %d" % [m.match_id, _addr(a), _addr(b) if b != null else "a bot", seed] + (", event " + event if event != "" else ""))
 
 
 func _on_input(peer: ENetPacketPeer, pkt: PackedByteArray) -> void:
@@ -353,6 +377,7 @@ func _on_disconnect(peer: ENetPacketPeer) -> void:
 	if _waiting == peer:
 		_waiting = null
 	_tourney.erase(peer)
+	_events.erase(peer)
 	var room := str(inf["hello"].get("room", ""))
 	if _rooms.get(room) == peer:
 		_rooms.erase(room)
@@ -398,7 +423,8 @@ func _peer_of(m: ServerMatch, p: int) -> ENetPacketPeer:
 
 func _send(peer: ENetPacketPeer, pkt: PackedByteArray, ch := NetProtocol.CH_CONTROL,
 		flags := ENetPacketPeer.FLAG_RELIABLE) -> void:
-	peer.send(ch, pkt, flags)
+	if peer.get_state() == ENetPacketPeer.STATE_CONNECTED:  # it may have left this very moment
+		peer.send(ch, pkt, flags)
 
 
 func _addr(peer: ENetPacketPeer) -> String:

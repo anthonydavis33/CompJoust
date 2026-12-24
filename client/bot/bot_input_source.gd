@@ -155,7 +155,7 @@ func poll(s: MatchState, t: SimTunables, idx: int) -> int:
 	# Motor: tap toward the plan's height at a human rate. Falling fast or below the target:
 	# tap. Rising toward the ceiling: let it coast.
 	var resting := _rest_until > s.tick and me.grounded != 0
-	var predicted_top := me.y - hh + mini(0, me.vy) * 10
+	var predicted_top := me.y - hh + mini(0, me.vy) * (380 / maxi(1, t.gravity))  # 10 ticks ahead; further when gravity is low
 	var want_tap := (me.y > target + 4 * SUB or me.vy > 3 * SUB) and not resting
 	if predicted_top < CEILING_MARGIN[level] * SUB / 2:
 		want_tap = false
@@ -377,7 +377,7 @@ func _poll_aggressive(s: MatchState, t: SimTunables, me: RiderState, op: RiderSt
 	var input := SimInput.NONE
 	var need_lift := me.y > target_y or me.vy > 1 * SUB
 	# Where its top will be in ~8 ticks: stop flapping in time to coast up under the ceiling.
-	var near_ceiling := me.y - t.rider_h / 2 + mini(0, me.vy) * 8 < 10 * SUB
+	var near_ceiling := me.y - t.rider_h / 2 + mini(0, me.vy) * (304 / maxi(1, t.gravity)) < 10 * SUB
 	if near_ceiling:
 		need_lift = false  # touching the ceiling dazes you: stay just under it
 	if need_lift or (me.vx * hdir < 384 and not near_ceiling):

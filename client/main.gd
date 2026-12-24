@@ -16,6 +16,7 @@ var account: AccountClient  ## automatic account; only exists when an account se
 var pages: AccountPages  ## its screens; null without an account
 var guilds: GuildPages  ## the Guild tab; null without an account
 var _tourney := -1  ## the weapon, while looking for a Grand Tourney match
+var _event := false  ## while looking for an Event match
 var _friendly := {}  ## the friendly match we're joining: {room, name, asked: we challenged them}; {} = Quick Match
 var _refused_name := ""  ## see AccountClient.name_refused
 var _join_no := 0  ## counts attempts to join, so a cancelled one stops
@@ -229,8 +230,11 @@ func show_home(t := "home") -> void:
 	home.play_pressed.connect(func(m: String) -> void:
 		if m == "online":
 			show_online()
+		elif m == "event":
+			show_online("", true, {}, -1, true)
 		elif m == "bot":
 			_pick_bot("bot", home.bot_level))
+	home.events_pressed.connect(show_events)
 	_ui.add_child(home)
 	_screen = home
 	if account != null:
@@ -415,9 +419,10 @@ func _pick_bot(mode: String, lv: int) -> void:
 	start_game(mode)
 
 
-func start_game(mode: String, playback: Replay = null) -> void:
+func start_game(mode: String, playback: Replay = null, event := "") -> void:
 	_clear()
 	var g := Game.new()
+	g.event = event
 	g.setup(mode, tunables, playback, bot_level)
 	g.exit_requested.connect(show_main_menu)
 	add_child(g)
@@ -425,17 +430,75 @@ func start_game(mode: String, playback: Replay = null) -> void:
 	Sfx.music("battle")
 
 
+## What the Event is, what comes next, and a bot to try each one against.
+func show_events() -> void:
+	if _screen is HomeScreen:
+		bot_level = (_screen as HomeScreen).bot_level
+	var box := _make_screen("The Event")
+	box.custom_minimum_size = Vector2(560, 0)
+	box.add_theme_constant_override("separation", 6)
+	_note(box, "One match type whose rules change every %d days." % Events.DAYS, 11)
+	var now := Events.now()
+	var id: String = now[0]
+	for i in Events.ORDER.size():
+		var e := id
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 10)
+		box.add_child(row)
+		var name_col := VBoxContainer.new()
+		name_col.add_theme_constant_override("separation", 0)
+		name_col.custom_minimum_size = Vector2(440, 0)
+		row.add_child(name_col)
+		var wait: int = now[1] + (i - 1) * Events.DAYS * 86400
+		var l := Label.new()
+		l.text = "%s   %s" % [Events.title(e), "on now, for %s" % _span(now[1]) if i == 0 else "in %s" % _span(wait)]
+		l.add_theme_font_size_override("font_size", 14)
+		l.add_theme_color_override("font_color", UiStyle.GOLD if i == 0 else UiStyle.TEXT)
+		name_col.add_child(l)
+		var d := Label.new()
+		d.text = Events.TEXT[e][2]
+		d.add_theme_font_size_override("font_size", 11)
+		d.add_theme_color_override("font_color", UiStyle.MUTED)
+		name_col.add_child(d)
+		var b := _button(row, "Practice", func() -> void: start_game("bot", null, e))
+		b.custom_minimum_size = Vector2(100, 34)
+		id = Events.next(id)
+	_note(box, "Practice is against a bot (%s). Change its level under VS BOTS." % BotInputSource.NAMES[bot_level], 10)
+	var foot := HBoxContainer.new()
+	foot.alignment = BoxContainer.ALIGNMENT_CENTER
+	box.add_child(foot)
+	var play := _button(foot, "Play %s online" % Events.title(now[0]), func() -> void: show_online("", true, {}, -1, true))
+	play.custom_minimum_size = Vector2(220, 34)
+	_button(foot, "Back", show_main_menu).custom_minimum_size = Vector2(100, 34)
+
+
+func _note(box: Control, text: String, font_size: int) -> void:
+	var l := Label.new()
+	l.text = text
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.add_theme_font_size_override("font_size", font_size)
+	l.add_theme_color_override("font_color", UiStyle.MUTED)
+	box.add_child(l)
+
+
+static func _span(sec: int) -> String:
+	if sec >= 86400:
+		return "%d d %d h" % [sec / 86400, sec % 86400 / 3600]
+	return "%d h %d min" % [sec / 3600, sec % 3600 / 60]
+
+
 # ---------------------------------------------------------------- online
 
 ## `friendly`: see _friendly. Answered with Play, or asked from the guild's member list.
-## `tourney`: the weapon for a Grand Tourney match, or -1.
-func show_online(status := "", auto_search := true, friendly := {}, tourney := -1) -> void:
+## `tourney`: the weapon for a Grand Tourney match, or -1. `event`: join the Event's queue.
+func show_online(status := "", auto_search := true, friendly := {}, tourney := -1, event := false) -> void:
+	_event = event
 	_friendly = friendly
 	_tourney = tourney
 	if net != null:
 		net.leave()
 	finder.stop()
-	var box := _make_screen("Grand Tourney" if tourney >= 0 else "Quick Match" if friendly.is_empty() else "Friendly match")
+	var box := _make_screen("Grand Tourney" if tourney >= 0 else "Event: " + Events.title(Events.now()[0]) if event else "Quick Match" if friendly.is_empty() else "Friendly match")
 	box.custom_minimum_size = Vector2(420, 0)
 	var status_lbl := Label.new()
 	status_lbl.text = status
@@ -461,9 +524,10 @@ func show_online(status := "", auto_search := true, friendly := {}, tourney := -
 	back.custom_minimum_size = Vector2(90, 30)
 	if not friendly.is_empty():
 		again.visible = false
-	if tourney >= 0:
+	if tourney >= 0 or event:
 		var hint := Label.new()
-		hint.text = "Rivals from your group come first. If nobody is free within 30 seconds, you play a bot for half the points."
+		hint.text = "Rivals from your group come first. If nobody is free within 30 seconds, you play a bot for half the points." if tourney >= 0 \
+			else Events.TEXT[Events.now()[0]][2] + " If nobody is free within 30 seconds, you play a bot, which doesn't count as a win."
 		hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		hint.custom_minimum_size = Vector2(400, 0)
@@ -585,7 +649,7 @@ func _join(host: String, port: int) -> void:
 		net.status_changed.emit("Signing in ...")
 		_join_no += 1
 		var n := _join_no
-		var ticket := await account.match_ticket(str(_friendly.get("room", "")), _tourney)
+		var ticket := await account.match_ticket(str(_friendly.get("room", "")), _tourney, _event)
 		if n != _join_no:
 			return  # cancelled, or started again, while we were asking
 		if ticket == "" and account.stopped != "":
@@ -602,7 +666,7 @@ func _join(host: String, port: int) -> void:
 	net.join(host, port, {
 		"protocol": NetProtocol.PROTOCOL, "sim_version": SimConst.SIM_VERSION,
 		"name": Profile.player_name, "loadout": Cosmetics.resolved_loadout(0),
-		"arena": Cosmetics.arena.duplicate(), "kit": Kit.mine(),
+		"arena": Cosmetics.arena.duplicate(), "kit": Kit.mine(), "event": _event,
 	})
 
 
@@ -621,7 +685,7 @@ func _on_match_started(info: Dictionary) -> void:
 			pages.show_code(true)
 		else:
 			show_main_menu())
-	g.search_requested.connect(func() -> void: show_online())
+	g.search_requested.connect(func() -> void: show_online("", true, {}, -1, g.event_id() != ""))
 	add_child(g)
 	_screen = g
 	Sfx.music("battle")
@@ -638,6 +702,8 @@ func _auto_online(target: String) -> void:
 			net_cfg["delay"] = int(arg.get_slice("=", 1))
 		elif arg.begins_with("--rematches="):  # dev: ask for N rematches before quitting
 			_net_rematches = int(arg.get_slice("=", 1))
+		elif arg == "--joinevent":  # dev: the Event's queue
+			_event = true
 		elif arg.begins_with("--name="):  # this run only; not saved
 			Profile.ensure_loaded()
 			Profile.player_name = Profile.sanitize(arg.get_slice("=", 1))
@@ -657,7 +723,7 @@ func _auto_online(target: String) -> void:
 			print("NETRESULT error=", why)
 			get_tree().quit(2))
 		return
-	show_online("Auto-joining %s ..." % target, false)
+	show_online("Auto-joining %s ..." % target, false, {}, -1, _event)
 	_join(hp[0], hp[1])
 
 

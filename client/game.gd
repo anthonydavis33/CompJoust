@@ -58,6 +58,7 @@ var net: NetClient = null
 var _menu_btn: Button
 var net_info := {}  ## the server's START message
 var session: RollbackSession = null
+var event := ""  ## offline: practise this event's rules (Events id)
 var input_delay := 2
 var local_bot := false  ## dev: a bot plays our side (automated network tests)
 var auto_quit := false  ## dev: print a summary and quit when the match is settled
@@ -211,6 +212,7 @@ func start_match() -> void:
 	else:
 		match_seed = randi() & 0x7FFFFFFF
 		_pick_kits()
+		Events.apply(tunables, event, match_seed)
 	if mode == "online":
 		session = RollbackSession.new(tunables, match_seed, int(net_info.get("player", 0)), input_delay)
 		net.session = session
@@ -221,6 +223,7 @@ func start_match() -> void:
 		prev_state = state.copy()
 	replay = Replay.new()
 	replay.begin(tunables, match_seed, mode)
+	replay.meta["event"] = event_id()
 	sources = _make_sources()
 	_dress_bots()
 	tainted = false
@@ -457,6 +460,8 @@ func _refresh_end_label() -> void:
 			_new_btn.visible = false
 			_menu_btn.text = "Back to the Tourney"
 		elif _again_btn != null:
+			_again_btn.visible = not net_info.get("bot", false)
+			_new_btn.text = "Play again" if net_info.get("bot", false) else "New opponent"
 			_again_btn.disabled = not can or rematch == "asked"
 			_again_btn.text = "Accept rematch" if rematch == "offered" and can else "Rematch"
 	_end_label.text = "\n".join(lines)
@@ -556,6 +561,12 @@ func intro_labels() -> Array:
 		out.append([tagged_name(p).to_upper(), tag, skin.get("name", Kit.WEAPONS[state.riders[p].weapon][0]),
 			Cosmetics.tex(skin, slot + ".png")])
 	return out
+
+
+## The event whose rules this match is played under: Events id, or "".
+func event_id() -> String:
+	var e: Variant = net_info.get("event") if mode == "online" else playback.meta.get("event") if playback != null else event
+	return e if Events.valid(e) else ""
 
 
 ## Smooth epilogue time (ticks, fractional) for camera and animation easing.

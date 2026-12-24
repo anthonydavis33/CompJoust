@@ -14,6 +14,7 @@ var tunables: SimTunables
 var match_seed := 0
 var match_id := 0
 var accounts: Array = ["", ""]  ## account ids, when the server uses accounts
+var event := ""  ## Events id: played under that event's rules
 var tourney := false  ## for the guilds' Grand Tourney
 var bot: BotInputSource = null  ## plays player 2, when no opponent turned up: its inputs are made here, as the sim gets there
 var friendly := false  ## a challenge between guild members: not counted in anyone's totals

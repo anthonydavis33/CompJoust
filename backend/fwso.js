@@ -699,6 +699,31 @@ function mail(nk, user, kind, more) {
     return priv(MAIL, ("0000000000" + (9999999999 - now)).slice(-10) + "-" + hex(nk.secureRandomBytes(4)), user, more);
 }
 
+// ---------------------------------------------------------------- the Event
+
+// One queue whose rules change every few days (UTC). The rules themselves are in the game (shared/events.gd), with the same calendar.
+var EVENTS = ["onehit", "lava", "moon", "lucky"], EVENT_DAYS = 2, EVENT = "event";
+
+// {id, left: seconds until it changes}. A set one (event_set, for trying things out) stays until it's taken back.
+function eventNow(nk) {
+    var now = seconds(), span = EVENT_DAYS * 86400, set = readOne(nk, EVENT, "main", NOBODY);
+    return { id: set !== null ? set.id : EVENTS[Math.floor(now / span) % EVENTS.length], left: span - now % span };
+}
+
+// {id}, or {} to go back to the calendar. Not for phones.
+function rpcEventSet(ctx, logger, nk, payload) {
+    needServer(ctx);
+    var id = parse(payload).id;
+    if (id === undefined) {
+        nk.storageDelete([{ collection: EVENT, key: "main", userId: NOBODY }]);
+    } else if (EVENTS.indexOf(id) < 0) {
+        fail("bad request", INVALID);
+    } else {
+        nk.storageWrite([priv(EVENT, "main", NOBODY, { id: id })]);
+    }
+    return JSON.stringify(eventNow(nk));
+}
+
 function rpcMailGet(ctx, logger, nk, payload) {
     var user = needUser(ctx), out = [];
     (nk.storageList(user, MAIL, MAIL_MOST).objects || []).forEach(function (o) {
@@ -707,7 +732,7 @@ function rpcMailGet(ctx, logger, nk, payload) {
             out.push({ id: o.key, title: t.title, text: t.text, sent: o.value.sent, read: o.value.read > 0 });
         }
     });
-    return JSON.stringify({ mail: out, guild: guildNews(nk, user) });
+    return JSON.stringify({ mail: out, guild: guildNews(nk, user), event: eventNow(nk) });
 }
 
 function mailId(payload) {
@@ -1785,11 +1810,12 @@ function rpcMatchTicket(ctx, logger, nk, payload) {
     } else if (d.tourney !== undefined) {
         seat = tourneySeat(nk, user, d.tourney);
     }
+    var event = room === undefined && d.tourney === undefined && d.event === true ? eventNow(nk).id : "";
     var guild = guildOf(nk, user), g = guild === "" ? null : readOne(nk, GUILD, guild, NOBODY);
     var now = Math.floor(Date.now() / 1000);
     var body = nk.base64UrlEncode(JSON.stringify({
         account: user, name: publicNames(nk, [user])[user] || "", look: setup.look, arena: setup.arena, weapon: seat === null ? setup.weapon : d.tourney, ability: setup.ability,
-        tag: g === null ? "" : titles(g).tag, room: room || "", tourney: seat, banner: g === null ? null : titles(g).banner, cheer: g !== null && levelOf(g) >= CHEER_LEVEL,
+        tag: g === null ? "" : titles(g).tag, room: room || "", tourney: seat, event: event, banner: g === null ? null : titles(g).banner, cheer: g !== null && levelOf(g) >= CHEER_LEVEL,
         mutes: Object.keys(blocksOf(nk, user)).map(function (id) { return id.replace(/-/g, "").slice(0, 12); }),  // whose phrases not to pass on
         made: now, until: now + TICKET_SEC, id: hex(nk.secureRandomBytes(16))
     }), false);
@@ -1839,8 +1865,8 @@ function guildPlayed(nk, logger, user, beaten) {
 }
 
 // {id, players: [account, account], weapons, abilities, outcome: p1|p2|draw|abandoned, ticks,
-//  left: [tick or -1, ...], ended, sim, hash, desyncs, recording?, friendly?, tourney?, bot?}
-// `bot`: the second player is a Tourney bot, with no account.
+//  left: [tick or -1, ...], ended, sim, hash, desyncs, recording?, friendly?, tourney?, event?, bot?}
+// `bot`: the second player is a bot, with no account.
 // Everything about one match is written together or not at all, and only the first time.
 function rpcMatchResult(ctx, logger, nk, payload) {
     needServer(ctx);
@@ -1869,6 +1895,9 @@ function rpcMatchResult(ctx, logger, nk, payload) {
     if (d.tourney === true) {
         match.tourney = true;
     }
+    if (EVENTS.indexOf(d.event) >= 0) {
+        match.event = d.event;  // counts like any match, but not under a weapon: its rules are different
+    }
     for (var attempt = 0; attempt < 5; attempt++) {
         if (readOne(nk, MATCH, d.id, NOBODY) !== null) {
             return JSON.stringify({ repeated: true });
@@ -1889,7 +1918,7 @@ function rpcMatchResult(ctx, logger, nk, payload) {
             // Counting down makes the newest match sort first.
             writes.push(priv(HISTORY, ("0000000000" + (9999999999 - ended)).slice(-10) + "-" + d.id, match.players[p], {
                 match: d.id, opponent: match.players[1 - p] === NOBODY ? "" : match.players[1 - p], result: score, weapon: match.weapons[p], opponent_weapon: match.weapons[1 - p],
-                ticks: match.ticks, left: match.left[p] >= 0, ended: ended, friendly: match.friendly, bot: match.bot, tourney: match.tourney  // undefined isn't stored
+                ticks: match.ticks, left: match.left[p] >= 0, ended: ended, friendly: match.friendly, bot: match.bot, tourney: match.tourney, event: match.event  // undefined isn't stored
             }));
             if (match.tourney) {
                 var game = tourneyGame(nk, match.players[p], match.weapons[p], match.left[p] >= 0 ? "abandoned" : score, match.bot === true, ended);
@@ -1903,9 +1932,11 @@ function rpcMatchResult(ctx, logger, nk, payload) {
             var now = nk.storageRead([{ collection: TOTALS, key: "main", userId: match.players[p] }]);
             var totals = now.length > 0 ? plain(now[0].value) : { all: emptyScore(), weapons: {}, left: 0 };
             var w = String(match.weapons[p]);
-            totals.weapons[w] = totals.weapons[w] || emptyScore();
             totals.all[score]++;
-            totals.weapons[w][score]++;
+            if (!match.event) {
+                totals.weapons[w] = totals.weapons[w] || emptyScore();
+                totals.weapons[w][score]++;
+            }
             totals.left += match.left[p] >= 0 ? 1 : 0;
             var t = priv(TOTALS, "main", match.players[p], totals);
             t.version = now.length > 0 ? now[0].version : "*";  // refused if another match changed it meanwhile
@@ -1970,7 +2001,7 @@ function rpcStatsGet(ctx, logger, nk, payload) {
         recent: recent.map(function (m) {
             return {
                 match: m.match, opponent: names[m.opponent] || "", deleted: names[m.opponent] === undefined && m.bot !== true, result: m.result, weapon: m.weapon,
-                opponent_weapon: m.opponent_weapon, ticks: m.ticks, left: m.left, ended: m.ended, friendly: m.friendly === true, bot: m.bot === true, tourney: m.tourney === true
+                opponent_weapon: m.opponent_weapon, ticks: m.ticks, left: m.left, ended: m.ended, friendly: m.friendly === true, bot: m.bot === true, tourney: m.tourney === true, event: m.event || ""
             };
         })
     });
@@ -2021,6 +2052,7 @@ function InitModule(ctx, logger, nk, initializer) {
     initializer.registerRpc("match_result", rpcMatchResult);
     initializer.registerRpc("cleanup", rpcCleanup);
     initializer.registerRpc("tourney_clock", rpcTourneyClock);
+    initializer.registerRpc("event_set", rpcEventSet);
 
     // Everything Nakama offers that the game doesn't use. Open one only when a feature needs it.
     initializer.registerBeforeGetAccount(refuse);

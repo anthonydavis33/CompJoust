@@ -16,11 +16,13 @@ func _draw() -> void:
 		var sg := IntroView.segment(it)
 		if sg[0] >= 0 and IntroView.on_stage(it, sg[0]):
 			IntroStage.draw(self, sg[0], sg[1])
-		IntroView.draw_screen(self, font, it, game.intro_labels())
+		IntroView.draw_screen(self, font, it, game.intro_labels(), game.event_id())
 		return
 	var secs := s.tick / 60
 	var label := "%d:%02d" % [secs / 60, secs % 60]
 	draw_string(font, Vector2(0, 16), label, HORIZONTAL_ALIGNMENT_CENTER, 640, 14)
+	if game.event_id() != "":
+		draw_string(font, Vector2(180, 15), Events.title(game.event_id()), HORIZONTAL_ALIGNMENT_RIGHT, 115, 10, UiStyle.GOLD)
 
 	for p in 2:
 		_draw_lives(font, p, s.riders[p].lives, t.lives)
@@ -46,7 +48,7 @@ func _draw() -> void:
 		bcol = Color(1, 0.25, 0.2)
 	if game.in_intro():
 		banner = ""
-		IntroView.draw_screen(self, font, game.intro_time(), game.intro_labels())
+		IntroView.draw_screen(self, font, game.intro_time(), game.intro_labels(), game.event_id())
 	elif s.tick < IntroView.JOUST_TICKS and not game.skip_intro and game.mode != "replay":
 		IntroView.draw_go(self, font, s.tick + game.alpha)
 	if game.is_over():

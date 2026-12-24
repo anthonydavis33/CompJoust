@@ -6,7 +6,8 @@ extends Control
 ## competitive games: Brawl Stars, Clash Royale, Marvel Snap). Other tabs are built into
 ## `content` by main.gd. Visual and navigation only.
 
-signal play_pressed(mode: String)  ## "online" or "bot" (bot level: `bot_level`)
+signal events_pressed  ## what the Event is, and practice
+signal play_pressed(mode: String)  ## "online", "event" or "bot" (bot level: `bot_level`)
 signal tab_selected(tab: String)
 signal mail_pressed
 signal call_answered(call: Dictionary, yes: bool)  ## to a challenge from a guild member
@@ -18,6 +19,7 @@ const MENU_CFG := "user://menu.cfg"
 ## Modes on the picker: [id, title, subtitle, enabled].
 const MODES := [
 	["online", "QUICK MATCH", "Online 1v1, casual", true],
+	["event", "EVENT", "", true],
 	["ranked", "RANKED", "Coming soon", false],
 	["bot", "VS BOTS", "Practice offline", true],
 ]
@@ -44,6 +46,7 @@ var _tick := 0
 var _acc := 0.0
 var _mode_buttons := {}
 var _level_row: HBoxContainer
+var _event_btn: Button  ## in the levels' place, while the Event is picked
 var _level_buttons := {}
 var _weapon_buttons: Array[Button] = []
 var _ability_buttons: Array[Button] = []
@@ -273,8 +276,8 @@ func _build_home() -> void:
 		var b := Button.new()
 		b.text = "%s\n%s" % [m[1], m[2]]
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		b.custom_minimum_size = Vector2(0, 40)
-		b.add_theme_font_size_override("font_size", 12)
+		b.custom_minimum_size = Vector2(0, 36)
+		b.add_theme_font_size_override("font_size", 11)
 		b.disabled = not m[3]
 		if not m[3]:
 			b.text = "%s   LOCKED\n%s" % [m[1], m[2]]
@@ -296,6 +299,12 @@ func _build_home() -> void:
 			_refresh_modes())
 		_level_row.add_child(b)
 		_level_buttons[lv] = b
+	_event_btn = Button.new()
+	_event_btn.text = "All events and practice"
+	_event_btn.custom_minimum_size = Vector2(0, 24)
+	_event_btn.add_theme_font_size_override("font_size", 11)
+	_event_btn.pressed.connect(func() -> void: events_pressed.emit())
+	col.add_child(_event_btn)
 	var spacer := Control.new()
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	col.add_child(spacer)
@@ -368,6 +377,7 @@ func _refresh_kit() -> void:
 func _set_mode(id: String) -> void:
 	mode = id
 	var cf := ConfigFile.new()
+	cf.load(MENU_CFG)  # keep what others saved there: the finished tutorial, hidden chat
 	cf.set_value("menu", "mode", mode)
 	cf.save(MENU_CFG)
 	_refresh_modes()
@@ -377,8 +387,15 @@ func _refresh_modes() -> void:
 	for id in _mode_buttons:
 		UiStyle.chip(_mode_buttons[id], id == mode)
 	_level_row.visible = mode == "bot"
+	_event_btn.visible = mode == "event"
+	_show_event()
 	for lv in _level_buttons:
 		UiStyle.chip(_level_buttons[lv], lv == bot_level)
+
+
+func _show_event() -> void:
+	var e: Array = Events.TEXT[Events.now()[0]]
+	(_mode_buttons["event"] as Button).text = "EVENT: %s\n%s" % [e[0], e[1]]
 
 
 func _process(delta: float) -> void:
@@ -388,6 +405,8 @@ func _process(delta: float) -> void:
 	while _acc >= 1.0 / 60.0:
 		_acc -= 1.0 / 60.0
 		_tick += 1
+		if _tick % 60 == 0:
+			_show_event()  # the account server may just have told us, or it changed
 		if _tick % 40 == 0:  # an easy wing beat, rising a little after each
 			_r.ev_flap = _tick + 1
 	var since := float(_tick - maxi(_r.ev_flap, 0))
