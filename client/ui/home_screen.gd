@@ -31,6 +31,7 @@ var unread := -1  ## unread Mail, on the envelope beside your name; -1 = no acco
 
 var _who: Button  ## your name, top left
 var _mail: Button
+var _mail_glow: Tween
 var _tab_buttons := {}
 var _bg: TextureRect
 var _hero: Node2D
@@ -112,20 +113,33 @@ func show_name() -> void:
 func show_unread(n: int) -> void:
 	unread = n
 	_mail.visible = n >= 0
+	if _mail_glow != null:
+		_mail_glow.kill()
+		_mail_glow = null
+	_mail.modulate = Color.WHITE
+	for s in ["normal", "hover", "pressed"]:
+		_mail.remove_theme_stylebox_override(s)
+	if n > 0:  # gold, and gently glowing until it's opened
+		for s in ["normal", "hover", "pressed"]:
+			_mail.add_theme_stylebox_override(s, UiStyle.box(UiStyle.GOLD, Color(1, 0.95, 0.7)))
+		_mail_glow = _mail.create_tween().set_loops()
+		_mail_glow.tween_property(_mail, "modulate", Color(0.72, 0.72, 0.72), 0.6)
+		_mail_glow.tween_property(_mail, "modulate", Color.WHITE, 0.6)
 	_mail.queue_redraw()
 
 
-## An envelope, with a red count while something is unread.
+## An envelope, with a red number while something is unread.
 func _draw_mail() -> void:
 	var r := Rect2((_mail.size / 2 - Vector2(10, 7)).round(), Vector2(20, 14))
-	var col := UiStyle.GOLD if unread > 0 else UiStyle.TEXT
+	var col := Color.WHITE if unread > 0 else UiStyle.TEXT
 	_mail.draw_rect(r, col)
 	var mid := r.position + Vector2(10, 8)
 	_mail.draw_polyline(PackedVector2Array([r.position + Vector2(1, 1), mid, Vector2(r.end.x - 1, r.position.y + 1)]), UiStyle.NAVY, 2.0)
 	if unread > 0:
-		var c := Vector2(_mail.size.x - 4, 5)
-		_mail.draw_circle(c, 7.5, Color(0.9, 0.15, 0.15))
-		_mail.draw_string(ThemeDB.fallback_font, c + Vector2(-8, 4), str(mini(unread, 9)), HORIZONTAL_ALIGNMENT_CENTER, 16, 10, Color.WHITE)
+		var c := Vector2(_mail.size.x - 2, 6)
+		_mail.draw_circle(c, 9.5, Color.WHITE)
+		_mail.draw_circle(c, 8.5, Color(0.88, 0.1, 0.1))
+		_mail.draw_string(ThemeDB.fallback_font, c + Vector2(-10, 5), str(unread) if unread < 10 else "9+", HORIZONTAL_ALIGNMENT_CENTER, 20, 12 if unread < 10 else 9, Color.WHITE)
 
 
 func _build_tab_bar() -> void:

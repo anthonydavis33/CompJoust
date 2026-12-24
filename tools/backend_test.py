@@ -180,7 +180,7 @@ def names_test():
     check("nobody can take it again", ask(name, me) == 400 and ask("LavaLouse", who()) == 400)
     check("but its owner can type another", ask("Lava Lamp", me) == 200)
     box = call("/v2/rpc/mail_get?unwrap", "{}", me)[1]["mail"]
-    check("its owner gets a Mail that doesn't repeat it", len(box) == 1 and now in box[0]["text"] and "lava louse" not in json.dumps(box).lower() and box[0]["popup"] and not box[0]["read"], box)
+    check("its owner gets a Mail that doesn't repeat it", len(box) == 1 and now in box[0]["text"] and "lava louse" not in json.dumps(box).lower() and not box[0]["read"], box)
     check("removing an unknown name says so", server("name_remove", {"name": "Nobody Here"})[0] == 404)
 
 
@@ -191,7 +191,7 @@ def mail_test():
     get = lambda: json.loads(phone("mail", "mail")[0]["out"])
     check("warnings are sent by name", [server("player_warn", {"name": "MAIL-LLAMA", "about": a})[0] for a in ("name", "cheating", "trading")] == [200] * 3)
     m = get()
-    check("they arrive, unread", len(m) == 3 and not any(x["read"] for x in m) and all(x["title"] and len(x["text"]) > 40 and x["popup"] for x in m), m)
+    check("they arrive, unread", len(m) == 3 and not any(x["read"] for x in m) and all(x["title"] and len(x["text"]) > 40 for x in m), m)
     check("and nobody else gets them", json.loads(phone("mail2", "mail")[0]["out"]) == [])
     phone("mail", "mail", "read:1")
     n = get()
@@ -202,14 +202,20 @@ def mail_test():
     check("a phone can't warn anyone", call("/v2/rpc/player_warn?unwrap", json.dumps({"name": "Mail Llama", "about": "name"}), me)[0] == 403)
     codes = [call("/v2/rpc/mail_read?unwrap", json.dumps({"id": i}), me)[0] for i in (m[0]["id"], "x", None, 5)]
     check("or mark someone else's Mail, or rubbish", codes == [200, 400, 400, 400] and not get()[0]["read"], codes)
+    check("nor delete it", call("/v2/rpc/mail_delete?unwrap", json.dumps({"id": m[0]["id"]}), me)[0] == 200 and len(get()) == 3)
+    phone("mail", "mail", "read:1")
+    off = phone("mail", "mail", "erase:0")
+    check("a player can delete a message", off[1]["out"] == "true" and [x["id"] for x in get()] == [x["id"] for x in m[1:]], off)
+    server("player_warn", {"name": "Mail Llama", "about": "name"})
     sql("UPDATE storage SET create_time = now() - interval '91 days' WHERE collection='mail'")
     check("old Mail goes once it's been read", server("cleanup", {})[1]["mail"] == 1 and [x["read"] for x in get()] == [False, False])
 
     given = server("name_remove", {"name": "Mail Moose"})[1]["name"]
     check("someone with a name from us can be warned too", server("player_warn", {"name": given, "about": "name"})[0] == 200)
-    ui = phone("mail2", "tutorial", "restart", "see:We changed your name", "press:OK", "see:A warning", "press:OK", "name:" + given, "mail:0", "see:We changed your name", "press:A warning about your name",
-               "see:Please don't do it again", "press:OK", "press:Back", "see:QUICK MATCH", "restart", "mail:0", "see:Back", script="account_screens")
-    check("screens: Mail opens by itself once, then waits in the inbox", all(x["ok"] for x in ui), [x for x in ui if not x["ok"]])
+    ui = phone("mail2", "tutorial", "restart", "mail:2", "name:" + given, "press:We changed your name", "see:You can type a new one", "press:Delete",
+               "see:A warning about your name", "press:Back", "mail:1", "press:A warning about your name", "see:Please don't do it again", "press:OK", "press:Back",
+               "restart", "mail:0", "press:A warning about your name", "press:Delete", "see:No messages", script="account_screens")
+    check("screens: the envelope counts unread Mail, which can be read and deleted", all(x["ok"] for x in ui), [x for x in ui if not x["ok"]])
 
 
 def delete_test():

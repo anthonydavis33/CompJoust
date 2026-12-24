@@ -258,14 +258,14 @@ var WARNINGS = {
 };
 
 // Written here and not in the app, so a text can be changed or added without a new build.
-// Never repeat a removed name. `popup`: the game opens it by itself, once.
+// Never repeat a removed name.
 function mailText(m) {
     if (m.kind === "name_removed") {
-        return { title: "We changed your name", popup: true, text: "Your name broke our rules, so we took it away. We gave you the name "
+        return { title: "We changed your name", text: "Your name broke our rules, so we took it away. We gave you the name "
             + m.name + " instead.\n\nYou can type a new one in Profile. Please pick one that's OK for everyone." };
     }
     if (m.kind === "warning" && WARNINGS[m.about]) {
-        return { title: WARNINGS[m.about].title, popup: true, text: "This is a warning for " + WARNINGS[m.about].what + ".\n\nPlease don't do it again. If you do, "
+        return { title: WARNINGS[m.about].title, text: "This is a warning for " + WARNINGS[m.about].what + ".\n\nPlease don't do it again. If you do, "
             + WARNINGS[m.about].next + "." };
     }
     return null;
@@ -285,18 +285,30 @@ function rpcMailGet(ctx, logger, nk, payload) {
     (nk.storageList(user, MAIL, MAIL_MOST).objects || []).forEach(function (o) {
         var t = mailText(o.value);
         if (t !== null) {
-            out.push({ id: o.key, title: t.title, text: t.text, popup: t.popup, sent: o.value.sent, read: o.value.read > 0 });
+            out.push({ id: o.key, title: t.title, text: t.text, sent: o.value.sent, read: o.value.read > 0 });
         }
     });
     return JSON.stringify({ mail: out });
 }
 
-// {id}: the player opened it.
-function rpcMailRead(ctx, logger, nk, payload) {
-    var user = needUser(ctx), id = parse(payload).id;
+function mailId(payload) {
+    var id = parse(payload).id;
     if (typeof id !== "string" || !/^[0-9]{10}-[0-9a-f]{8}$/.test(id)) {
         fail("bad request", INVALID);
     }
+    return id;
+}
+
+// {id}: the player deleted it.
+function rpcMailDelete(ctx, logger, nk, payload) {
+    var user = needUser(ctx);
+    nk.storageDelete([{ collection: MAIL, key: mailId(payload), userId: user }]);
+    return "{}";
+}
+
+// {id}: the player opened it.
+function rpcMailRead(ctx, logger, nk, payload) {
+    var user = needUser(ctx), id = mailId(payload);
     var m = readOne(nk, MAIL, id, user);
     if (m !== null && m.read === 0) {
         m.read = Math.floor(Date.now() / 1000);
@@ -566,6 +578,7 @@ function InitModule(ctx, logger, nk, initializer) {
     initializer.registerRpc("stats_get", rpcStatsGet);
     initializer.registerRpc("mail_get", rpcMailGet);
     initializer.registerRpc("mail_read", rpcMailRead);
+    initializer.registerRpc("mail_delete", rpcMailDelete);
     // For the match server and tools/backend.py only:
     initializer.registerRpc("name_remove", rpcNameRemove);
     initializer.registerRpc("player_warn", rpcPlayerWarn);

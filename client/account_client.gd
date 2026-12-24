@@ -30,7 +30,7 @@ var can_apply := func() -> bool: return true
 var state := "off"  ## off, offline, ready
 var user_id := ""
 var paused := false  ## no syncing: the player is choosing a name, or has just deleted their account
-var mail: Array = []  ## newest first: {id, title, text, popup, sent, read}. The server writes the texts
+var mail: Array = []  ## newest first: {id, title, text, sent, read}. The server writes the texts
 var played := 0  ## finished online matches, as of launch
 
 var _name := ""
@@ -162,12 +162,6 @@ func unread() -> int:
 	return mail.filter(func(m: Dictionary) -> bool: return not m["read"]).size()
 
 
-## The oldest unread message that must not be missed (a warning, say), or {}.
-func urgent_mail() -> Dictionary:
-	var u := mail.filter(func(m: Dictionary) -> bool: return m["popup"] and not m["read"])
-	return {} if u.is_empty() else u[-1]
-
-
 ## Look for new Mail now. False = no connection.
 func refresh_mail() -> bool:
 	while _working:
@@ -206,6 +200,21 @@ func read_mail(m: Dictionary) -> void:
 	_read_here[m["id"]] = true
 	mail_changed.emit()
 	await _rpc("mail_read", {"id": m["id"]})
+
+
+## Gone for good, on every phone. False = the server didn't confirm, and the message is still here.
+func delete_mail(m: Dictionary) -> bool:
+	while _working:  # or a look for Mail that's under way would bring it back
+		await get_tree().process_frame
+	_working = true
+	var ok := _token != "" or await _sign_in()
+	if ok:
+		ok = (await _rpc("mail_delete", {"id": m["id"]}))["ok"]
+	_working = false
+	if ok:
+		mail = mail.filter(func(x: Dictionary) -> bool: return x["id"] != m["id"])
+		mail_changed.emit()
+	return ok
 
 
 func _forget_mail() -> void:

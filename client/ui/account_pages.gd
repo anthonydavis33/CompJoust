@@ -167,7 +167,7 @@ func show_mail() -> void:
 
 
 func _mail_row(rows: Control, m: Dictionary) -> void:
-	var b := _button(rows, "", func() -> void: show_message(m, show_mail), 446)
+	var b := _button(rows, "", func() -> void: show_message(m), 446)
 	b.text = str(m["title"])
 	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	b.add_theme_font_size_override("font_size", 13)
@@ -190,24 +190,28 @@ func _when(m: Dictionary) -> String:
 	return ago(int(Time.get_unix_time_from_system()) - int(m["sent"]))
 
 
-func show_message(m: Dictionary, back: Callable) -> void:
+func show_message(m: Dictionary) -> void:
 	var box := _page(str(m["title"]), 420)
 	_text(box, "From the game team, " + ("just now" if _when(m) == "now" else _when(m) + " ago"), 11, UiStyle.MUTED)
 	var t := _text(box, str(m["text"]), 14)
 	t.custom_minimum_size.y = 130
 	t.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_button(_row(box), "OK", back, 120)
+	var note := _text(box, "", 11, Color(1, 0.6, 0.5))
+	var row := _row(box)
+	_button(row, "OK", show_mail, 120)
+	var del := _button(row, "Delete", func() -> void: pass, 120)
+	_red(del)
+	del.pressed.connect(func() -> void:
+		del.disabled = true
+		var ok := await account.delete_mail(m)
+		if not is_instance_valid(del):
+			return
+		if ok:
+			show_mail()
+		else:
+			note.text = "Can't reach the server. Try again."
+			del.disabled = false)
 	account.read_mail(m)
-
-
-## A message that must not be missed opens by itself on the Home tab, once.
-func pop_mail() -> void:
-	var home := main._screen as HomeScreen
-	if home == null or home.is_queued_for_deletion() or home.tab != "home":
-		return
-	var m := account.urgent_mail()
-	if not m.is_empty():
-		show_message(m, func() -> void: main.show_home("home"))
 
 
 # ---------------------------------------------------------------- stats

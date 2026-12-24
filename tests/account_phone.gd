@@ -81,6 +81,7 @@ func _run() -> void:
 			"mail":
 				await a.refresh_mail()
 				out = JSON.stringify(a.mail)
+			"erase": out = str(await a.delete_mail(a.mail[int(v)]))
 			"read": await a.read_mail(a.mail[int(v)])
 			"join": out = await _join(v)  # PORT,TICKET ("" = the old way, a typed name)
 			"twice":  # PORT: the same account from two connections

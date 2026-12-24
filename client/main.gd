@@ -109,6 +109,7 @@ func _ready() -> void:
 				"names": pages.show_names("Taken Name")
 				"stats": pages.show_stats()
 				"mail": pages.show_mail()
+				"message": pages.show_message({"id": "", "title": "A warning about your name", "text": "This is a warning.", "sent": 0, "read": true})
 				"code": pages.show_code()
 				"remind": pages.show_code(true)
 				"enter": pages.show_enter_code()
@@ -230,9 +231,6 @@ func show_home(t := "home") -> void:
 
 func _on_tab(t: String) -> void:
 	match t:
-		"home":
-			if pages != null:
-				pages.pop_mail.call_deferred()
 		"profile":
 			_profile_page(_page(""), false)
 		"replays":
@@ -613,8 +611,7 @@ func _start_account() -> void:
 	account.name_changed.connect(redraw.bind(["profile"]))
 	account.mail_changed.connect(func() -> void:
 		if _screen is HomeScreen:
-			(_screen as HomeScreen).show_unread(account.unread())
-			pages.pop_mail.call_deferred())
+			(_screen as HomeScreen).show_unread(account.unread()))
 	account.name_refused.connect(func(n: String) -> void:
 		_refused_name = n
 		if account.needs_name() and not (_screen is Game):

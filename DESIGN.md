@@ -643,7 +643,7 @@ Design approved by the user 2026-12-23, built in stages. **Stages A (automatic a
 
 | File | Job |
 |---|---|
-| `backend/fwso.js` | The rules, run inside Nakama 3.43.1. Phones can call `setup_get`, `setup_save`, `name_set`, `account_delete`, `recovery_create`, `recovery_redeem`, `match_ticket`, `stats_get`, `mail_get` and `mail_read`; the match server `match_result` and `cleanup`. |
+| `backend/fwso.js` | The rules, run inside Nakama 3.43.1. Phones can call `setup_get`, `setup_save`, `name_set`, `account_delete`, `recovery_create`, `recovery_redeem`, `match_ticket`, `stats_get`, `mail_get`, `mail_read` and `mail_delete`; the match server `match_result` and `cleanup`. |
 | `net/account_gate.gd` | `AccountGate`: the match server's side. Checks tickets, reports results. |
 | `client/account_client.gd` | `AccountClient`: sign-in, syncing the setup, recovery, tickets, stats. Plain HTTP requests, no Nakama addon. |
 | `client/ui/account_pages.gd` | `AccountPages`: name, Mail, stats, recovery code (show, enter), delete. |
@@ -697,9 +697,10 @@ Design approved by the user 2026-12-23, built in stages. **Stages A (automatic a
 **Reporting names (not built):** a report button and a review page, which guild chat will share (see Talking to each other). A name reported by several players falls back to one made from our words.
 
 **Mail (built 2026-12-23):** messages from us to one player. One way: players can't write to us or to each other in it.
-- **An envelope** beside the player's name, on every tab, with a red count while something is unread. It opens the inbox. Only with an account.
+- **An envelope** beside the player's name, on every tab. While something is unread it turns gold, glows and shows the number in red. It opens the inbox. Only with an account.
 - **What's sent today:** "We changed your name", by itself when we remove one, and a ready-made warning: `python tools/backend.py warn "Name" name|cheating|trading`.
-- **Can't be missed:** both open by themselves on the Home tab, once, oldest first. Never during a match, or while the player is on another tab.
+- **Nothing opens by itself** (user, 2026-12-23). The first version popped messages up on Home, which marked them read before the player ever saw a number.
+- **Delete** is on each message: gone at once, on every phone with that account. So Mail is not our record of who was warned; suspensions will need their own.
 - **The server writes the texts** (`mailText` in `fwso.js`), so they can be changed or added without a new build. Whoever sends a warning picks a reason; nothing is written by hand. A removed name is never repeated.
 - The game looks for Mail at launch, then every minute outside matches, and when the inbox opens. A name removed while the game is open changes there too, within that minute.
 - Opening a message marks it read, on every phone with that account. Read messages are deleted 90 days after they were sent (`cleanup`); unread ones stay. All of it goes with the account.
