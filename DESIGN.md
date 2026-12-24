@@ -623,16 +623,16 @@ There is no vibration in replays or bot-vs-bot. In Local 2P both riders count as
 - **Rules.** At most 14 characters: letters (any language with upper/lower case), digits, space, `-`, `_`, `.`; repeated spaces collapse. The server runs the same `Profile.sanitize` on names it relays. **No profanity filter yet:** needed before anything public (the brief asks for reporting and filtering with guilds).
 - **Where it shows.** The VS intro cards (name in capitals, "P1  YOU", and under it a strip with the equipped weapon's art and skin name, e.g. "Void Axe"; it showed "Knight on a Winged Warhorse" until 2026-12-22, when the user asked for the weapon instead. Rank, title and a chosen card background go here later) and the win banner ("ANTHONY WINS!"). Online, HELLO carries the name and START gives each client `opponent_name`; a missing name shows as OPPONENT. Vs bot: BOT; local 2P: your name and PLAYER 2.
 - **Cosmetics.** The Profile screen shows your rider (loadout P1: what opponents see online), the arena and the name. "Player 2 / bot look" opens the full two-player cosmetics screen for local play.
-- The look, weapon and ability are also saved to the player's account (see Accounts). The typed name stays on the phone: it will be replaced by a name picked from word lists.
+- The look, weapon and ability are also saved to the player's account (see Accounts). The typed name stays on the phone: with accounts on, a name picked from word lists replaces it.
 
 ## Accounts
 
-Design approved by the user 2026-12-23, built in stages. **Stages A (automatic accounts), B (tickets and recorded results) and C (names, stats, recovery and delete screens) are built, on the PC only; C is not yet tried on a phone. No released build uses them:** the game needs the dev flags `--account=URL --accountkey=KEY`, and the match server needs `--accounts=FILE`. Without them both work as before, and old and new builds still play together (tested both ways, 2026-12-23).
+Design approved by the user 2026-12-23, built in stages. **Stages A (automatic accounts), B (tickets and recorded results) and C (names, stats, recovery and delete screens) are built, on the PC only; C is on a phone, with only its first screen checked so far. No released build uses them:** the game needs the dev flags `--account=URL --accountkey=KEY`, and the match server needs `--accounts=FILE`. Without them both work as before, and old and new builds still play together (tested both ways, 2026-12-23).
 
 **Principles** (the game is for about age 7+, so nothing personal is collected):
 - **Automatic.** The game makes a random 256-bit ID on first launch, keeps it in `user://account.cfg` and signs in with it. It isn't based on the phone. No email, Google link or password.
 - **Recovery code** to change phones, e.g. `K7QM-4TXR-9HWP-3DNC`: 16 characters from 30 that aren't easily confused, about 78 bits. The server keeps only a hash. A new code cancels the old one. Lose the phone without the code and the account is lost.
-- **Names are picked from word lists**, never typed, so they need no filter and can't give away who a child is.
+- **Names are picked from word lists**, so they need no filter and can't give away who a child is. Typed names for players 13 and over are planned on top of this (below).
 - **Everything works offline.** Changes made offline are sent at the next connection.
 
 **Pieces:**
@@ -685,13 +685,25 @@ Design approved by the user 2026-12-23, built in stages. **Stages A (automatic a
 - **Reminder**, once, when leaving an online match, if the player had 10 or more finished matches at launch and has no code. The one before a first purchase comes with the shop.
 - **Delete** (Settings): two steps, with the buttons swapped on the second so a double tap can't confirm. Removes the account, name, setup, totals, history and code at once and signs out every phone. Opponents keep the match, with "Deleted player". The phone goes back to the first screen and sends nothing until a new name is picked. A second phone that was signed in starts a new account with the same two words.
 
-**Trying it on a phone:** `python tools/backend.py phone`, with a debug build installed. The account server is reached through the USB cable, so nothing new is opened on the Wi-Fi; matches go over Wi-Fi. The game reads its flags from `user://dev_args.txt` (debug builds only). Not run yet.
+**Trying it on a phone:** `python tools/backend.py phone`, with a debug build installed. The account server is reached through the USB cable, so nothing new is opened on the Wi-Fi; matches go over Wi-Fi. The game reads its flags from `user://dev_args.txt` (debug builds only). First run 2026-12-23: the phone made its account and showed the name picker; a match from the phone is not yet checked.
+
+**Typed names, 13 and over (decided 2026-12-23, not built):**
+- Everyone always has a word name. A player who answers that they're 13 or over can add a typed name on top.
+- Typed names are shown only to other players who are 13 or over. Younger players see word names for everyone, themselves included.
+- The server decides which name a phone gets, so a younger player's phone never receives a typed one.
+- A typed name that is blocked or removed falls back to the word name. Nobody is forced to pick again.
+- Needs: a birth-year question (only "13 or over: yes/no" is stored), a filter on the server, a report button and a review page.
+
+**Mail (decided 2026-12-23, not built):**
+- An inbox in the game, from us to a player: a removed name, a warning, a suspension, and later rewards and news.
+- One way. Players can't write to us or to each other in it. Messages are ready-made texts with blanks filled in, in words a seven-year-old can read.
+- A suspended player can still sign in and read their Mail, or they'd never learn why. The suspension stops online play only.
 
 **Not done yet:** removing accounts unused for 24 months (before launch).
 
 **Unexplained (2026-12-23):** in one headless test run, the player who had been waiting went silent the moment the match started and hung. The server handled it as a player leaving. It didn't happen again in 112 more starts (with and without accounts). If a tester reports a freeze at the start of an online match, begin here.
 
-**Next stages:** D the real server; E privacy policy.
+**Next stages:** D the real server; then Mail and typed names; E privacy policy, last, so it covers both.
 
 ## Online (Phase 2)
 
