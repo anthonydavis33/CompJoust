@@ -215,6 +215,17 @@ def mail_test():
     ui = phone("mail2", "tutorial", "restart", "mail:2", "name:" + given, "press:We changed your name", "see:You can type a new one", "press:Delete",
                "see:A warning about your name", "press:Back", "mail:1", "press:A warning about your name", "see:Please don't do it again", "press:OK", "press:Back",
                "restart", "mail:0", "press:A warning about your name", "press:Delete", "see:No messages", script="account_screens")
+    with ThreadPoolExecutor(1) as ex:
+        live = ex.submit(phone, "mail2", "unread:0", "unread:1", "unread:2", script="account_screens")
+        sent = []
+        for _ in range(2):
+            time.sleep(7)
+            sent.append(time.time())
+            server("player_warn", {"name": given, "about": "name"})
+        seen = live.result()
+    late = [float(seen[i + 1]["out"]) - sent[i] for i in range(2)]
+    check("the envelope lights up with the number within seconds, with nobody touching the game", all(x["ok"] for x in seen) and all(0 < s < 7 for s in late), (late, seen))
+    print("      seconds until it showed:", [round(s, 1) for s in late])
     check("screens: the envelope counts unread Mail, which can be read and deleted", all(x["ok"] for x in ui), [x for x in ui if not x["ok"]])
 
 

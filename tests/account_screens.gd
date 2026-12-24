@@ -87,6 +87,13 @@ func _run() -> void:
 			"code":
 				ok = await _until(func() -> bool: return _code() != "" and _find("Make a new code", "Button") != null)
 				out = _code()
+			"unread":  # the envelope shows this number by itself; reports when
+				var end := Time.get_ticks_msec() + 20000
+				ok = false
+				while not ok and Time.get_ticks_msec() < end:
+					ok = app._screen is Control and app._screen.get("unread") == int(v) and app._screen._mail.has_theme_stylebox_override("normal") == (int(v) > 0)
+					await process_frame
+				out = str(Time.get_unix_time_from_system())
 			"mail":  # the envelope on Home, with this many unread
 				ok = await _until(func() -> bool: return app._screen is Control and app._screen.get("unread") == int(v))
 				if ok:

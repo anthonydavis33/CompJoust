@@ -702,7 +702,7 @@ Design approved by the user 2026-12-23, built in stages. **Stages A (automatic a
 - **Nothing opens by itself** (user, 2026-12-23). The first version popped messages up on Home, which marked them read before the player ever saw a number.
 - **Delete** is on each message: gone at once, on every phone with that account. So Mail is not our record of who was warned; suspensions will need their own.
 - **The server writes the texts** (`mailText` in `fwso.js`), so they can be changed or added without a new build. Whoever sends a warning picks a reason; nothing is written by hand. A removed name is never repeated.
-- The game looks for Mail at launch, then every minute outside matches, and when the inbox opens. A name removed while the game is open changes there too, within that minute.
+- The game looks for Mail at launch, on coming back to the menu or the app, when the inbox opens, and every 4 s or so outside matches. (Once a minute at first: too slow, the envelope seemed broken.) Before a public release, make that longer or have the server tell the phone, because every idle player asks. A name removed while the game is open changes there too, within seconds.
 - Opening a message marks it read, on every phone with that account. Read messages are deleted 90 days after they were sent (`cleanup`); unread ones stay. All of it goes with the account.
 - **Not built:** suspending a player, chat bans, "we checked your name and it's fine", rewards, news to everyone, and an "Ask us to check again" button. Each adds a kind to `mailText`. The warnings say what may come next, but nothing enforces it yet.
 - A suspended player must still be able to sign in and read their Mail, or they'd never learn why. The suspension stops online play only.

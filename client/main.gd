@@ -217,6 +217,7 @@ func show_home(t := "home") -> void:
 	home.tab = t
 	if account != null:
 		home.unread = account.unread()
+		account.look_for_mail()
 		home.mail_pressed.connect(pages.show_mail)
 	home.tab_selected.connect(_on_tab)
 	home.play_pressed.connect(func(m: String) -> void:

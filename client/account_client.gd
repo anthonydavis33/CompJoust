@@ -21,7 +21,7 @@ const DEV_ARGS := "user://dev_args.txt"
 const REMIND_AFTER := 10  ## matches, before we remind the player to save a recovery code
 const TICK_SEC := 2.0
 const RETRY_SEC := 30.0  ## after a failed try
-const MAIL_SEC := 60.0  ## between two looks for new Mail (not in a match)
+const MAIL_SEC := 4.0  ## between two looks for new Mail (not in a match). With many players: longer, or let the server tell us
 
 var url := ""
 var server_key := ""
@@ -191,6 +191,17 @@ func _get_mail() -> bool:
 		mail = now
 		mail_changed.emit()
 	return true
+
+
+## Look for Mail at the next chance: the player just came back to the menu or to the app.
+func look_for_mail() -> void:
+	_mail_at = -1
+	_wait = 0.0
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_RESUMED:
+		look_for_mail()
 
 
 func read_mail(m: Dictionary) -> void:
