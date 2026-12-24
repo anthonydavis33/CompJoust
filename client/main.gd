@@ -290,6 +290,13 @@ func _settings_page(box: VBoxContainer) -> void:
 		Sfx.set_setting("haptics", on)
 		Sfx.buzz(40))
 	_grid_row(agrid, "Vibration (phones)", hap)
+	var phr := CheckButton.new()
+	phr.text = "On" if PhraseView.enabled() else "Off"
+	phr.button_pressed = PhraseView.enabled()
+	phr.toggled.connect(func(on: bool) -> void:
+		phr.text = "On" if on else "Off"
+		PhraseView.set_enabled(on))
+	_grid_row(agrid, "Phrases in matches", phr)
 	if account != null:
 		_section(box, "ACCOUNT")
 		var acc := HBoxContainer.new()

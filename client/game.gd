@@ -38,6 +38,7 @@ var speed := 1
 var arena: ArenaView
 var overlay: DebugOverlay
 var hud: Hud
+var phrases: PhraseView
 var debug_menu: DebugMenu
 
 var _acc := 0.0
@@ -162,6 +163,12 @@ func _ready() -> void:
 	hud = Hud.new()
 	hud.game = self
 	hud_layer.add_child(hud)
+	phrases = PhraseView.new()
+	phrases.game = self
+	hud_layer.add_child(phrases)
+	if net != null:
+		phrases.limit = net.phrases
+		net.said.connect(phrases.hear)
 
 	_ui = CanvasLayer.new()
 	_ui.layer = 2
@@ -219,6 +226,11 @@ func start_match() -> void:
 	_acc = 0.0
 	_last_warn_sec = -1
 	_end_panel.visible = false
+	phrases.new_match()
+	if mode == "bot":
+		phrases.bot_event("start")
+	elif local_bot:  # dev: net_test checks that it arrives
+		phrases.say(Phrases.LUCK)
 	if debug_menu.is_node_ready():
 		debug_menu.refresh_values()
 
@@ -303,6 +315,8 @@ func _process(delta: float) -> void:
 			steps += 1
 		if steps >= cap:
 			_acc = 0.0  # fell too far behind (debugger pause, hitch): drop time instead of spiralling
+	if mode == "bot" and not paused:
+		phrases.bot_tick()
 	if mode == "online" and net != null:
 		session.apply_rollback()  # late remote inputs: fix the present before drawing it
 		net.send_inputs()  # every frame, even when stalled or ended (redundant, unreliable)
@@ -388,6 +402,7 @@ func _time_sync_skip() -> bool:
 
 func _on_net_result(res: Dictionary) -> void:
 	net_result = res
+	phrases.limit.new_round()  # the server's count started over when it sent this
 	if _ended:
 		_refresh_end_label()
 
@@ -440,12 +455,12 @@ func _refresh_end_label() -> void:
 
 ## Dev: one machine-readable line for tools/net_test, then quit.
 func _auto_quit_report() -> void:
-	print("NETRESULT player=%d result=%s tick=%d hash=%s server_tick=%d server_hash=%s match=%s rollbacks=%d max_depth=%d resim=%d stalls=%d sync_skips=%d desync=%s note=%s vs=%s" % [
+	print("NETRESULT player=%d result=%s tick=%d hash=%s server_tick=%d server_hash=%s match=%s rollbacks=%d max_depth=%d resim=%d stalls=%d sync_skips=%d desync=%s note=%s heard=%d vs=%s" % [
 		local_player() + 1, Replay.result_text(state.result), state.tick, SimHash.to_hex(state.checksum()),
 		int(net_result.get("tick", -1)), SimHash.to_hex(int(net_result.get("hash", 0))),
 		"yes" if int(net_result.get("hash", -1)) == state.checksum() else "NO",
 		session.rollbacks, session.max_depth, session.resimulated, stalls, sync_skips,
-		"none" if net_desync.is_empty() else str(net_desync), net_note if net_note != "" else "-",
+		"none" if net_desync.is_empty() else str(net_desync), net_note if net_note != "" else "-", phrases.heard,
 		player_name(1 - local_player()).replace(" ", "_")])
 	auto_quit = false
 	if auto_rematch:
@@ -604,6 +619,11 @@ func _play_events() -> void:
 	if state.ev_bounce == last:
 		Sfx.play("bounce")
 	_buzz_events(last)
+	if mode == "bot":
+		if state.riders[0].ev_hit == last:
+			phrases.bot_event("hit_you")
+		elif state.riders[1].ev_hit == last:
+			phrases.bot_event("got_hit")
 	# Countdown beeps before the ground sinks.
 	var to_sink := tunables.normal_ticks - state.tick
 	if to_sink > 0 and to_sink <= 180:
@@ -648,6 +668,9 @@ func _on_end() -> void:
 		_replay_note = _save_replay()
 		_refresh_end_label()
 		return
+	if mode == "bot":
+		phrases.limit.new_round()
+		phrases.bot_event("end")
 	replay.finish(state)
 	var lines := PackedStringArray()
 	lines.append(Replay.result_text(state.result).to_upper())
@@ -763,6 +786,10 @@ func end_panel_shown() -> bool:
 	return _end_panel != null and _end_panel.visible
 
 
+func end_panel_rect() -> Rect2:
+	return _end_panel.get_rect()
+
+
 func _build_end_panel() -> void:
 	_end_panel = PanelContainer.new()
 	_end_panel.theme = UiStyle.theme()
@@ -867,6 +894,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 			return
 	if paused:
+		return
+	if event is InputEventScreenTouch and event.pressed and phrases.touch(event.position):
 		return
 	for s in sources:
 		s.handle_event(event)

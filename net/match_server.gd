@@ -65,7 +65,7 @@ func _process(_delta: float) -> void:
 		match type:
 			ENetConnection.EVENT_CONNECT:
 				_info[peer] = {"hello": {}, "match": null, "player": -1, "last_ms": Time.get_ticks_msec(),
-					"addr": "#%d" % _next_conn}
+					"addr": "#%d" % _next_conn, "phrases": Phrases.new(Phrases.SERVER_GAP_MS)}
 				_next_conn += 1
 				_log("connect %s" % _addr(peer))
 			ENetConnection.EVENT_DISCONNECT:
@@ -94,6 +94,8 @@ func _on_packet(peer: ENetPacketPeer, pkt: PackedByteArray, channel: int) -> voi
 			_on_hello(peer, c[1])
 		NetProtocol.REMATCH:
 			_on_rematch(peer)
+		NetProtocol.SAY:
+			_on_say(peer, c[1].get("id"))
 		NetProtocol.HASH:
 			var inf: Dictionary = _info[peer]
 			var m: ServerMatch = inf["match"]
@@ -164,6 +166,7 @@ func _start_match(a: ENetPacketPeer, b: ENetPacketPeer) -> void:
 	for p in 2:
 		_info[peers[p]]["match"] = m
 		_info[peers[p]]["player"] = p
+		_info[peers[p]]["phrases"].new_round()
 		_info[peers[p]]["last_ms"] = now  # a waiting player sends nothing; start the silence clock here
 		_send(peers[p], NetProtocol.control(NetProtocol.START, {
 			"player": p, "seed": seed, "tunables": mt.to_sim_dict(), "match_id": m.match_id,
@@ -219,6 +222,7 @@ func _finish(m: ServerMatch) -> void:
 			_info[qp]["match"] = null
 			_info[qp]["partner"] = peers[1 - q]  # for a rematch; null if they left
 			_info[qp]["rematch"] = false
+			_info[qp]["phrases"].new_round()
 	var left := ""
 	for q in 2:
 		if m.gone[q]:
@@ -227,6 +231,18 @@ func _finish(m: ServerMatch) -> void:
 		res["tick"], res["hash"], left, m.desyncs.size()])
 	if _gate != null:
 		_gate.report(m, m.accounts)
+
+
+## A ready-made phrase for the opponent, during a match or on the results screen after it.
+## Unknown phrases and spam are dropped without a word.
+func _on_say(peer: ENetPacketPeer, id: Variant) -> void:
+	var inf: Dictionary = _info[peer]
+	var m: ServerMatch = inf["match"]
+	var other: ENetPacketPeer = _peer_of(m, 1 - int(inf["player"])) if m != null else inf.get("partner")
+	if other == null or not _info.has(other) or not Phrases.valid(id):
+		return
+	if (inf["phrases"] as Phrases).take(Time.get_ticks_msec()):
+		_send(other, NetProtocol.control(NetProtocol.SAY, {"id": id}))
 
 
 ## After a match: play the same opponent again once both ask; the first ask is offered to the other.

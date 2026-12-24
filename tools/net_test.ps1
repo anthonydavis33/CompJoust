@@ -8,6 +8,7 @@
 #   .\tools\net_test.ps1 -KillAfterSec 12      # kill client 2 mid-match: client 1 must still
 #                                              # finish on the server's hash (the leaver plays on as no inputs)
 #   .\tools\net_test.ps1 -Rematches 1        # both clients ask for a rematch after each match
+# Each client says "Good luck!" as a match starts; the other must hear it (heard= in NETRESULT).
 # The two clients play different kits (weapon,ability): -Kit1 "1,2" -Kit2 "3,0" by default
 # (axe + shield vs chakram + blink), so the kits' trip through the server is tested too.
 param(
@@ -57,7 +58,7 @@ foreach ($i in 1, 2) {
     $line = $lines | Select-Object -Last 1
     Write-Host "--- client $i"
     if ($lines.Count -lt $Rematches + 1) { Write-Host "only $($lines.Count) of $($Rematches + 1) matches"; $line = $null }
-    foreach ($l in $lines) { if ($l.Line -notmatch "match=yes" -or $l.Line -notmatch "desync=none") { $line = $null } }
+    foreach ($l in $lines) { if ($l.Line -notmatch "match=yes" -or $l.Line -notmatch "desync=none" -or $l.Line -match "heard=0 ") { $line = $null } }
     if ($line) { Write-Host $line.Line; $results += $line.Line } else { Write-Host "(no result)"; Get-Content "$out\client$i.log" -Tail 15 }
 }
 $need = if ($KillAfterSec -gt 0) { 1 } else { 2 }

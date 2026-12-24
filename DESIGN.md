@@ -694,11 +694,11 @@ Design approved by the user 2026-12-23, built in stages. **Stages A (automatic a
 **Typed names (decided 2026-12-23, not built):**
 - Everyone starts with a word name. Any player can put a typed name on top, and everyone sees it.
 - A typed name that is blocked or removed falls back to the word name. Nobody is forced to pick again.
-- Needs: a filter on the server, a report button and a review page.
+- Needs: a filter on the server, a report button and a review page. Guild chat will use the same three (see Talking to each other).
 - Replaces an earlier plan the same day, where only players 13 and over saw typed names.
 
 **Mail (decided 2026-12-23, not built):**
-- An inbox in the game, from us to a player: a removed name, a warning, a suspension, and later rewards and news.
+- An inbox in the game, from us to a player: a removed name, a warning, a chat ban, a suspension, and later rewards and news.
 - One way. Players can't write to us or to each other in it. Messages are ready-made texts with blanks filled in, in plain words.
 - A suspended player can still sign in and read their Mail, or they'd never learn why. The suspension stops online play only.
 
@@ -778,20 +778,49 @@ Design approved by the user 2026-12-23, built in stages. **Stages A (automatic a
 | client killed mid-match (`-KillAfterSec 11`) | 2 | the leaver plays on as NONE inputs; the other client finishes on the server's exact hash and wins |
 | `-Rematches 1` | 2 | rematch with the sides swapped; both matches in sync |
 
-## Emotes and phrases (planned, not built)
+## Talking to each other
 
-User direction 2026-12-23: players talk with emotes and a few short phrases, like Clash Royale, and can't spam them. There is no typed chat.
+User direction 2026-12-23: opponents talk with ready-made phrases and emotes, like Clash Royale, without spam. Guild members get real, typed chat.
 
-The details below are proposals:
-- **Six phrases:** "Good luck!", "Good game!", "Wow!", "Nice hit!", "So close!", "Oops!".
-- **Emotes:** small animated pictures in our own art. Everyone starts with four; more are cosmetics to earn or buy. Players choose which ones to bring.
-- **Where:** a small button opens the choices, in the match intro, during the fight and on the results panel. The whole screen is the flap control, so touches on the button and the choices must not flap (as with the ability button).
-- **Shown** in a bubble by the sender's name at the top of the screen, never over the riders or the field.
-- **No spam:** one every 3 s and at most 5 during the fight. The server enforces it, not only the phone.
-- **Mute:** tap the opponent's bubble to silence them for that match, plus a setting that hides all emotes.
-- **Looks only.** They travel as their own message, outside the sim, so they can't affect a match, its hashes or its replay. Only a number is sent, and the server refuses one it doesn't know.
-- Bots use them now and then.
+| Who | How | State |
+|---|---|---|
+| Opponents in a match | Six ready-made phrases | Built 2026-12-23 |
+| Opponents in a match | Animated emotes | Planned |
+| Guild members | Typed chat, with report and block | Planned, with guilds |
 
+### Phrases in matches (built)
+
+"Good luck!", "Good game!", "Wow!", "Nice hit!", "So close!", "Oops!". Online and against a bot. Code: `net/phrases.gd` (`Phrases`: the list and the limit), `client/ui/phrase_view.gd` (`PhraseView`: everything on screen).
+
+- **Button:** a speech bubble beside the clock, away from both thumbs. It works in the intro, the fight and on the results screen, where it moves next to the panel. The choices close after a pick, after 4 s, or on a tap elsewhere (which still flaps).
+- **Touches** reach it before the player's controls and never flap. It doesn't use Godot buttons, because those only follow the first finger.
+- **Bubbles** show for 3 s in each player's top corner, clear of the riders, the banner and the results panel.
+- **No spam:** one every 3 s, at most 5 until the match ends and 5 after it. The phone greys the choices out; the server enforces it too (with 2.5 s, so uneven delay never drops an honest one).
+- **Mute** is in the choices, not on the bubble as first planned: a tap in that corner is easy to make by accident while flapping. It lasts through rematches. Settings > Phrases in matches turns everything off.
+- **Never touches the sim.** Only the phrase's number travels, as its own message (`SAY`), so hashes and replays are unaffected. The server drops numbers it doesn't know. Old builds and servers ignore the message, so `PROTOCOL` stays 3 (tested both ways).
+- **The bot** says something now and then, under the same limit.
+- Add new phrases at the end of the list; never reorder it.
+- **Tests:** `tests/phrases_test.gd` (limit, a real server, touches, layout), and `net_test` checks that each client hears the other.
+
+### Emotes (planned)
+
+Small animated pictures in our own art, in the same menu and under the same limit. Everyone starts with four; more are cosmetics to earn or buy. Players choose which to bring.
+
+### Guild chat (planned, with guilds)
+
+Decided by the user 2026-12-23: guild members can chat freely, report messages and block each other. The details are proposals:
+- **Members only.** Typed messages go to your own guild. There is no chat with strangers and no private messages.
+- **Report:** press and hold a message. The server saves it with the few messages around it, so nobody can alter or delete the evidence. It lands on the same review page as reported names.
+- **Block:** hides everything that player writes, from then on and for you only. They aren't told. It also mutes their phrases in matches. A list in Settings undoes it.
+- **Filter:** the same server-side filter as typed names. Links, email addresses and phone numbers are refused.
+- **No spam:** a length limit and a wait between messages, enforced by the server.
+- **Leaders and officers** can delete messages and silence or remove a member.
+- **Penalties** go through Mail: a warning, then no chat for a while, then no chat for good. They stop chat only, not playing.
+- **Setting** to hide guild chat altogether.
+- Chat is deleted after 30 days, and with the account. Reported messages are kept until reviewed.
+- Nakama's chat is blocked today; open only guild channels, and run the test that tries every route.
+
+## Dev shortcuts
 ## Dev shortcuts
 
 ```

@@ -47,6 +47,7 @@ const OPPONENT_LEFT := 9  ## S->C {in_match, tick} - mid-match: their inputs are
 const REJECT := 10  ## S->C {reason}
 const REMATCH := 11  ## C->S {} - after a match: play the same opponent again
 const REMATCH_OFFER := 12  ## S->C {} - the opponent asked for a rematch
+const SAY := 13  ## both ways {id}: a ready-made phrase (Phrases). Older builds ignore it.
 # Inputs (unreliable)
 const INPUT := 4
 const REMOTE := 5

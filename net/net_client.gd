@@ -10,6 +10,7 @@ signal result_received(res: Dictionary)
 signal desync_reported(d: Dictionary)
 signal opponent_left(info: Dictionary)  ## {in_match, tick}: see NetProtocol.OPPONENT_LEFT
 signal rematch_offered
+signal said(id: int)  ## the opponent sent a phrase (Phrases.LIST)
 signal waiting  ## queued on the server, looking for an opponent
 signal connection_lost(reason: String)
 
@@ -20,6 +21,8 @@ var sim_in := NetSim.new()  ## applied to packets we receive
 var session: RollbackSession = null
 var opp_tick := 0  ## opponent's latest reported tick (time sync)
 var connected := false
+var phrases := Phrases.new()  ## our own limit; like `muted`, it lasts through rematches
+var muted := false  ## the player muted this opponent; lasts through rematches
 var match_id := 0  ## from START; tags our input packets (see NetProtocol)
 
 var _conn: ENetConnection = null
@@ -32,6 +35,8 @@ var _hashes_sent := 0
 
 func join(address: String, port: int, hello: Dictionary) -> void:
 	leave()
+	muted = false
+	phrases = Phrases.new()
 	_hello = hello
 	_conn = ENetConnection.new()
 	var err := _conn.create_host(1, NetProtocol.CHANNELS)
@@ -126,6 +131,11 @@ func request_rematch() -> void:
 		_send(NetProtocol.control(NetProtocol.REMATCH), NetProtocol.CH_CONTROL, true)
 
 
+func say(id: int) -> void:
+	if connected:
+		_send(NetProtocol.control(NetProtocol.SAY, {"id": id}), NetProtocol.CH_CONTROL, true)
+
+
 ## Send our unacknowledged inputs (redundantly) plus any new hash checkpoints.
 func send_inputs() -> void:
 	if session == null or not connected:
@@ -171,6 +181,9 @@ func _handle(pkt: PackedByteArray, ch: int) -> void:
 			opponent_left.emit(data)
 		NetProtocol.REMATCH_OFFER:
 			rematch_offered.emit()
+		NetProtocol.SAY:
+			if Phrases.valid(data.get("id")):
+				said.emit(data["id"])
 		NetProtocol.REJECT:
 			var why: String = data.get("reason", "rejected")
 			leave()
