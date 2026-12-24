@@ -3,7 +3,7 @@ extends SceneTree
 ##   -s res://tests/account_screens.gd -- --account=URL --accountkey=KEY do=STEP[:arg] ...
 ## A step waits up to WAIT_SEC for what it needs, then prints "PHONE {...}". A step that fails doesn't stop the rest.
 
-const WAIT_SEC := 6.0
+const WAIT_SEC := 10.0
 
 var app: Node
 
@@ -104,6 +104,21 @@ func _run() -> void:
 					var s: Script = app._screen.get_script() if is_instance_valid(app._screen) else null
 					return s != null and s.resource_path == "res://client/game.gd")
 				load("res://client/ui/tutorial_view.gd").mark_done()
+			"match":  # in a real online match; reports both names as shown
+				ok = await _until(func() -> bool: return is_instance_valid(app._screen) and "net_info" in app._screen and not app._screen.net_info.is_empty())
+				if ok:
+					out = "%s|%s" % [app._screen.tagged_name(app._screen.local_player()), app._screen.tagged_name(1 - app._screen.local_player())]
+			"result":  # until the server has said who won
+				var end := Time.get_ticks_msec() + 60000
+				while "net_result" in app._screen and app._screen.net_result.is_empty() and Time.get_ticks_msec() < end:
+					await process_frame
+				ok = "net_result" in app._screen and not app._screen.net_result.is_empty()
+			"guildname":  # into the boxes on the Make a guild screen
+				var es := app.find_children("*", "LineEdit", true, false).filter(func(n: Node) -> bool: return n.is_visible_in_tree() and not n.is_queued_for_deletion())
+				ok = es.size() == 2
+				if ok:
+					es[0].text = v.get_slice(",", 0)
+					es[1].text = v.get_slice(",", 1)
 			"restart":
 				app.queue_free()
 				await process_frame

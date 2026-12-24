@@ -126,20 +126,20 @@ Stop them:
 python tools/backend.py stop
 ```
 
-Decide about names players have reported (opens a page in your browser):
+Decide about names, guilds and chat messages players have reported (opens a page in your browser):
 
 ```
 python tools/backend.py review
 ```
 
-Take a bad name away for good, or send a player a ready-made warning (`name`, `cheating` or `trading`). Both arrive as Mail in the game:
+Take a bad name away for good, or send a player a ready-made warning (`name`, `cheating`, `trading`, `chat` or `guild`). Both arrive as Mail in the game:
 
 ```
 python tools/backend.py remove-name "Bad Name"
 python tools/backend.py warn "Name" name
 ```
 
-Stop a player from playing online for some days (or `forever`), for `cheating` or `trading` (fixed matches), or end it early. The review page lists everyone suspended:
+Stop a player from playing online for some days (or `forever`), for `cheating` or `trading` (fixed matches), or from writing in guild chat (`chat`), or end it early. The review page lists everyone suspended:
 
 ```
 python tools/backend.py suspend "Name" 7 cheating

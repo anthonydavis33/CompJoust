@@ -46,7 +46,7 @@ func setup(path: String, logger: Callable) -> bool:
 
 # ---------------------------------------------------------------- tickets
 
-## The player behind a ticket as {account, name, loadout, arena, kit}, or {} if it isn't valid.
+## The player behind a ticket as {account, name, loadout, arena, kit, tag, room, mutes}, or {} if it isn't valid.
 func check(ticket: String) -> Dictionary:
 	var now := int(Time.get_unix_time_from_system())
 	for id in _used.keys():
@@ -72,7 +72,8 @@ func check(ticket: String) -> Dictionary:
 	_used[t["id"]] = int(t["until"])
 	_stopped.erase(str(t["account"]))  # suspended players get no ticket
 	return {"account": str(t["account"]), "name": str(t["name"]), "loadout": Cosmetics.with_defaults(t["look"]),
-		"arena": t["arena"], "kit": SimStep.kit(int(t["weapon"]), int(t["ability"]))}
+		"arena": t["arena"], "kit": SimStep.kit(int(t["weapon"]), int(t["ability"])),
+		"tag": str(t["tag"]), "room": str(t["room"]), "mutes": t["mutes"]}
 
 
 func stopped(account: String) -> bool:
@@ -92,7 +93,7 @@ func report(m: ServerMatch, accounts: Array) -> void:
 		"weapons": kits.map(func(k: int) -> int: return SimStep.kit_weapon(k)),
 		"abilities": kits.map(func(k: int) -> int: return SimStep.kit_ability(k)),
 		"ticks": m.state.tick, "left": m.left_at.duplicate(), "ended": int(Time.get_unix_time_from_system()),
-		"sim": SimConst.SIM_VERSION, "hash": m.state.checksum(), "desyncs": m.desyncs.size(),
+		"sim": SimConst.SIM_VERSION, "hash": m.state.checksum(), "desyncs": m.desyncs.size(), "friendly": m.friendly,
 	}
 	var rec := {"seed": m.match_seed, "tunables": m.tunables.to_sim_dict(), "inputs": [_pack(m, 0), _pack(m, 1)]}
 	if JSON.stringify(rec).length() <= MAX_RECORDING:

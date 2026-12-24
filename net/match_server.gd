@@ -11,6 +11,8 @@ extends Node
 ## With --accounts, players need a ticket from the account server and results are recorded
 ## there (AccountGate). Without it anyone can join under a typed name, and nothing is kept.
 ##
+## Players with a ticket for the same room (a friendly match) are paired with each other and nobody else.
+##
 ## Logs one line per event to stdout (and so to journald when run as a service). Players are
 ## logged as connection numbers (#12) or account ids: never addresses or names.
 
@@ -21,6 +23,7 @@ var port := NetProtocol.DEFAULT_PORT
 var tunables: SimTunables
 var _host: ENetConnection
 var _waiting: ENetPacketPeer = null
+var _rooms := {}  ## room -> the peer waiting there
 var _info := {}  ## peer -> {hello, match, player, last_ms}
 var _next_id := 1
 var _next_conn := 1
@@ -120,6 +123,17 @@ func _on_hello(peer: ENetPacketPeer, hello: Dictionary) -> void:
 		if not _only_connection(peer, hello["account"]):
 			return
 	_info[peer]["hello"] = hello
+	var room := str(hello.get("room", "")) if _gate != null else ""
+	if room != "":
+		var first: ENetPacketPeer = _rooms.get(room)
+		if first == null or not _info.has(first):
+			_rooms[room] = peer
+			_send(peer, NetProtocol.control(NetProtocol.WAITING))
+			_log("%s waiting for a friendly match" % _addr(peer))
+			return
+		_rooms.erase(room)
+		_start_match(first, peer)
+		return
 	if _waiting == null or not _info.has(_waiting):
 		_waiting = peer
 		_send(peer, NetProtocol.control(NetProtocol.WAITING))
@@ -160,10 +174,12 @@ func _start_match(a: ENetPacketPeer, b: ENetPacketPeer) -> void:
 	var m := ServerMatch.new(mt, seed, _next_id)
 	m.accounts = [str(hellos[0].get("account", "")), str(hellos[1].get("account", ""))]
 	if _gate != null:
+		m.friendly = str(hellos[0].get("room", "")) != ""
 		m.record = Crypto.new().generate_random_bytes(16).hex_encode()
 	_next_id += 1
 	var most := Profile.MAX_LEN if _gate == null else Profile.MAX_SHOWN
 	var names: Array = [Profile.sanitize(str(hellos[0].get("name", "")), most), Profile.sanitize(str(hellos[1].get("name", "")), most)]
+	var tags: Array = hellos.map(func(h: Dictionary) -> String: return Profile.sanitize(str(h.get("tag", "")), 4) if _gate != null else "")
 	var now := Time.get_ticks_msec()
 	for p in 2:
 		_info[peers[p]]["match"] = m
@@ -173,7 +189,7 @@ func _start_match(a: ENetPacketPeer, b: ENetPacketPeer) -> void:
 		_send(peers[p], NetProtocol.control(NetProtocol.START, {
 			"player": p, "seed": seed, "tunables": mt.to_sim_dict(), "match_id": m.match_id,
 			"opponent_loadout": hellos[1 - p].get("loadout", {}), "arena": hellos[0].get("arena", {}),
-			"opponent_name": names[1 - p],
+			"opponent_name": names[1 - p], "opponent_tag": tags[1 - p], "tag": tags[p],
 		}))
 	_log("match %d start: %s (P1) vs %s (P2), seed %d" % [m.match_id, _addr(a), _addr(b), seed])
 
@@ -243,6 +259,8 @@ func _on_say(peer: ENetPacketPeer, id: Variant) -> void:
 	var other: ENetPacketPeer = _peer_of(m, 1 - int(inf["player"])) if m != null else inf.get("partner")
 	if other == null or not _info.has(other) or not Phrases.valid(id):
 		return
+	if str(inf["hello"].get("account", "")).replace("-", "").left(12) in _info[other]["hello"].get("mutes", []) and _gate != null:
+		return  # blocked by the other player; neither is told
 	if (inf["phrases"] as Phrases).take(Time.get_ticks_msec()):
 		_send(other, NetProtocol.control(NetProtocol.SAY, {"id": id}))
 
@@ -283,6 +301,9 @@ func _on_disconnect(peer: ENetPacketPeer) -> void:
 	_log("disconnect %s" % inf["addr"])
 	if _waiting == peer:
 		_waiting = null
+	var room := str(inf["hello"].get("room", ""))
+	if _rooms.get(room) == peer:
+		_rooms.erase(room)
 	var m: ServerMatch = inf["match"]
 	_info.erase(peer)
 	if m != null and not m.is_over():

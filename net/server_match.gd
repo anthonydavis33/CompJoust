@@ -14,6 +14,7 @@ var tunables: SimTunables
 var match_seed := 0
 var match_id := 0
 var accounts: Array = ["", ""]  ## account ids, when the server uses accounts
+var friendly := false  ## a challenge between guild members: not counted in anyone's totals
 var record := ""  ## the account server's id for this match; the players get it to report each other's names
 var state: MatchState
 var logs: Array[PackedByteArray] = [PackedByteArray(), PackedByteArray()]

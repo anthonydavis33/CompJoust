@@ -7,7 +7,7 @@ One part: python tools/backend_test.py accounts|names|matches
 """
 import base64, hashlib, hmac, json, os, re, secrets, shutil, subprocess, sys, threading, time, urllib.error, urllib.parse, urllib.request
 from concurrent.futures import ThreadPoolExecutor
-PARTS = {"accounts": "--test", "matches": "--test2", "names": "--test3"}
+PARTS = {"accounts": "--test", "matches": "--test2", "names": "--test3", "guilds": "--test4"}
 PART = next((a for a in sys.argv[1:] if a in PARTS), "")
 sys.argv.append(PARTS.get(PART, "--test"))
 import backend as B
@@ -23,14 +23,14 @@ def check(name, ok, extra=""):
     print(("PASS  " if ok else "FAIL  ") + name + ("" if ok else f"   {extra}"), flush=True)
 
 
-def phone(name, *steps, url=None, script="account_phone"):
+def phone(name, *steps, url=None, script="account_phone", more=(), sec=60):
     """Run the game as phone `name`; returns what it reported after each step."""
     env = dict(os.environ, APPDATA=str(PHONES / name))
     (PHONES / name).mkdir(parents=True, exist_ok=True)
     k = B.keys()["server_key"]
     r = subprocess.run([B.GODOT, "--headless", "--path", str(B.ROOT), "-s", f"res://tests/{script}.gd", "--",
-                        f"--account={url or B.URL}", f"--accountkey={k}"] + [f"do={s}" for s in steps],
-                       capture_output=True, text=True, encoding="utf-8", env=env, timeout=60)
+                        f"--account={url or B.URL}", f"--accountkey={k}", *more] + [f"do={s}" for s in steps],
+                       capture_output=True, text=True, encoding="utf-8", env=env, timeout=sec)
     out = [json.loads(l[6:]) for l in r.stdout.splitlines() if l.startswith("PHONE ")]
     if len(out) != len(steps) or "SCRIPT ERROR" in r.stderr:
         sys.exit(f"phone {name} broke\n{r.stdout[-2000:]}\n{r.stderr[-2000:]}")
@@ -369,7 +369,7 @@ def suspensions_test():
     check("it ends by itself", "ticket" in ticket(a) and not listed() and res(a, b)[1]["stop"] == [])
     suspend(a, -1, "trading")
     t = ticket(a)
-    check("for good", "any more" in t["text"] and "win" in t["text"].lower() and "any more" in a.mail()[0], (t, a.mail()))
+    check("for good", "any more" in t["text"] and "win" in t["text"].lower() and "You can't play online any more" in a.mail(), (t, a.mail()))
     check("ended early: playing again, with a Mail", suspend(a, 0, None) == 200 and "ticket" in ticket(a) and "Your suspension is over" in a.mail())
 
     # Names: a warning, then 30 days without one of their own, then for good.
@@ -418,6 +418,235 @@ def suspensions_test():
     suspend(d, 5)
     d.rpc("account_delete")
     check("deleting the account takes its suspension along", sql(f"SELECT count(*) FROM storage WHERE collection IN ('ban', 'record') AND user_id='{d.id}'") == "0" and not any(r["account"] == d.id for r in listed().values()))
+
+
+BANNER = {"symbol": 1, "pattern": 2, "a": 3, "b": 4}
+
+
+def why(answer):  # the code in an error, which says more than the HTTP status
+    return (json.loads(answer[1]) if isinstance(answer[1], str) else answer[1])["code"]
+
+
+def make(p, name, tag, open_=True):
+    return p.rpc("guild_make", {"name": name, "tag": tag, "open": open_, "banner": BANNER})
+
+
+def gid(p, name):
+    return next((g["id"] for g in p.rpc("guild_list", {"search": name})[1]["guilds"] if g["name"] == name), None)
+
+
+def act(p, who, what):
+    m = next((x["m"] for x in guild(p)["members"] + guild(p)["asks"] if x["name"] == who.name), "gone")
+    return p.rpc("guild_act", {"m": m, "what": what})[0]
+
+
+def guild(p):
+    return p.rpc("guild_get")[1]
+
+
+def won(a, b, **more):
+    return server("match_result", {"id": secrets.token_hex(16), "players": [a.id, b.id], "weapons": [0, 0], "abilities": [0, 0], "outcome": "p1", "ticks": 1000,
+                                   "left": [-1, -1], "ended": int(time.time()), "sim": 13, "hash": 5, "desyncs": 0, **more})
+
+
+def guilds_test():
+    lee, ola, max_, zed = P("Leader Lee"), P("Officer Ola"), P("Member Max"), P("Outsider Zed")
+    code = [make(lee, n, t) for n, t in (("ab", "OWL"), ("Porn Owls", "OWL"), ("Night Owls", "KKK"), ("Night Owls", "owl"), ("Night Owls", "TOOLONG"), ("Night Owls", "12"), (5, "OWL"), ("Night Owls", None))]
+    check("rude or malformed guild names and tags are refused", [c[0] for c in code] == [400] * 8 and why(code[2]) == 11 and guild(lee)["state"] == "none", code)
+    check("a guild can be made", make(lee, "Night Owls", "OWL")[0] == 200 and guild(lee)["guild"] == {"name": "Night Owls", "tag": "OWL", "open": True, "banner": BANNER, "size": 1}, guild(lee))
+    n, tg = make(zed, "night-owls", "ABC"), make(zed, "Day Owls", "0WL")
+    check("names and tags have one owner, look-alikes too", (n[0], why(n), tg[0], why(tg)) == (409, 6, 409, 10), (n, tg))
+    check("one guild each", make(lee, "Second Guild", "TWO")[0] == 403)
+    owls = gid(zed, "Night Owls")
+    check("search finds it, by tag too", owls and zed.rpc("guild_list", {"search": "ow"})[1]["guilds"][0]["id"] == owls and not zed.rpc("guild_list", {"search": "xyz%'"})[1]["guilds"])
+    check("no account ID reaches a phone", lee.id not in json.dumps([zed.rpc("guild_list", {}), guild(lee)]))
+
+    check("open: joining is immediate", ola.rpc("guild_join", {"guild": owls})[1] == {"state": "in"} and guild(ola)["guild"]["size"] == 2)
+    check("only the leader changes the guild", ola.rpc("guild_edit", {"name": "Ola Owls", "tag": "OLA", "open": True, "banner": BANNER})[0] == 403)
+    check("the leader can rename it and close it", lee.rpc("guild_edit", {"name": "Snow Owls", "tag": "SNO", "open": False, "banner": BANNER})[0] == 200 and gid(zed, "Snow Owls") == owls)
+    check("the old name is free again", make(zed, "Night Owls", "OWL")[0] == 200 and zed.rpc("guild_leave")[0] == 200 and gid(zed, "Night Owls") is None)
+    check("closed: joining asks", max_.rpc("guild_join", {"guild": owls})[1] == {"state": "asked"} and guild(max_)["state"] == "asked" and guild(ola)["asks"] == [])
+    check("a member can't let people in, an officer can", act(ola, max_, "accept") == 403 and act(lee, ola, "promote") == 200 and act(ola, max_, "accept") == 200 and guild(max_)["state"] == "in" and "You're in!" in max_.mail())
+    zed.rpc("guild_join", {"guild": owls})
+    check("refused: told kindly, free to ask elsewhere", act(ola, zed, "refuse") == 200 and guild(zed)["state"] == "none" and "Your request to join a guild" in zed.mail())
+    zed.rpc("guild_join", {"guild": owls})
+    zed.rpc("guild_leave")
+    check("a request can be taken back", guild(lee)["asks"] == [] and guild(zed)["state"] == "none")
+    check("officers can't touch the leader or make officers", [act(ola, lee, w) for w in ("kick", "quiet", "demote")] + [act(ola, max_, w) for w in ("promote", "lead")] == [403] * 5)
+    check("outsiders can't do anything", [zed.rpc(r, d)[0] for r, d in (("guild_act", {"m": "x", "what": "kick"}), ("chat_get", {}), ("chat_send", {"text": "hi"}), ("friendly_ask", {"m": "x"}))] == [404] * 4)
+
+    zed.rpc("setup_save", {"look": {}, "arena": {}, "weapon": 0, "ability": 0})
+    lee.rpc("setup_save", {"look": {}, "arena": {}, "weapon": 0, "ability": 0})
+    tick = lambda p, d={}: json.loads(base64.urlsafe_b64decode((lambda b: b + "=" * (-len(b) % 4))(p.rpc("match_ticket", d)[1]["ticket"].split(".")[0])))
+    check("the tag goes along to matches", tick(lee)["tag"] == "SNO" and tick(zed)["tag"] == "")
+
+    for _ in range(3):
+        won(max_, zed)
+    won(ola, zed)
+    won(ola, zed, friendly=True)
+    old = won(ola, zed, ended=int(time.time()) - 8 * 86400)
+    g = guild(max_)
+    check("this week's online wins add up; old and friendly ones don't", (g["week"]["wins"], g["week"]["goal"]) == (4, 10) and [m["wins"] for m in g["members"] if m["name"] == "Member Max"] == [3], g)
+    s = ola.rpc("stats_get")[1]
+    check("friendly matches don't change anyone's totals", s["totals"]["all"]["wins"] == 2 and [m["friendly"] for m in s["recent"]].count(True) == 1, s)
+    check("kicked: out, told, and the wins stay", act(ola, max_, "kick") == 200 and guild(max_)["state"] == "none" and "You're no longer in your guild" in max_.mail() and guild(lee)["week"]["wins"] == 4)
+
+    lee.rpc("guild_edit", {"name": "Snow Owls", "tag": "SNO", "open": True, "banner": BANNER})
+    sql(f"UPDATE storage SET value = jsonb_set(value, '{{members}}', (SELECT jsonb_agg(jsonb_build_object('id', gen_random_uuid(), 'm', lpad(i::text, 8, '0'), 'role', 0, 'joined', 1, 'quiet', 0)) FROM generate_series(1, 24) i) || (value->'members')) WHERE collection='guild' AND key='{owls}'")
+    crowd = [P(f"Crowd {c}") for c in "abcdefgh"]
+    with ThreadPoolExecutor(8) as ex:
+        got = list(ex.map(lambda p: p.rpc("guild_join", {"guild": owls})[0], crowd))
+    check("8 at once for the last 4 places: exactly 4 get in", sorted(got) == [200] * 4 + [429] * 4 and guild(lee)["guild"]["size"] == 30
+          and sum(guild(p)["state"] == "in" for p in crowd) == 4, got)
+    late = P("Late Lou")
+    two = [P("Two A"), P("Two B")]
+    make(two[0], "Guild A", "GA"), make(two[1], "Guild B", "GB")
+    ids_ = [gid(late, "Guild A"), gid(late, "Guild B")]
+    with ThreadPoolExecutor(2) as ex:
+        got = list(ex.map(lambda i: late.rpc("guild_join", {"guild": i})[0], ids_))
+    check("joining two at once: only one works", sorted(got) == [200, 403] and guild(two[0])["guild"]["size"] + guild(two[1])["guild"]["size"] == 3, got)
+    sql(f"UPDATE storage SET value = jsonb_set(value, '{{members}}', (SELECT jsonb_agg(x) FROM jsonb_array_elements(value->'members') x WHERE x->>'joined' <> '1')) WHERE collection='guild' AND key='{owls}'")
+    lee.rpc("guild_leave")
+    check("the leader leaves: the officer takes over", next(m["name"] for m in guild(ola)["members"] if m["role"] == 2) == "Officer Ola" and "You now lead your guild" in ola.mail())
+
+    # A reported guild name.
+    for p in crowd[:3]:
+        p.rpc("report_guild", {"guild": owls})
+    rep = lambda: [x for x in server("reports_get", {})[1]["reports"] if x["kind"] == "guild"]
+    check("three reports hide a guild's name, except from its leader", rep()[0]["hidden"] and gid(zed, "Snow Owls") is None and guild(ola)["guild"]["name"] == "Snow Owls"
+          and next(guild(p) for p in crowd if guild(p)["state"] == "in")["guild"]["name"] == "" and "We're checking your guild's name" in ola.mail(), rep())
+    server("report_decide", {"account": rep()[0]["account"], "key": rep()[0]["key"], "what": "fine"})
+    crowd[4].rpc("report_guild", {"guild": owls})
+    check("fine: it's back and can't be reported again", gid(zed, "Snow Owls") == owls and not rep() and "Your guild's name is fine" in ola.mail())
+    ga = ids_[0]
+    zed.rpc("report_guild", {"guild": ga})
+    d = server("report_decide", {"account": rep()[0]["account"], "key": rep()[0]["key"], "what": "warn"})
+    g = guild(two[0])["guild"]
+    check("taken away: a name from us, no tag, leader told and warned", g["name"] == d[1]["name"] != "Guild A" and g["tag"] == "" and {"We changed your guild's name", "A warning about your guild's name"} <= set(two[0].mail()), (d, g))
+    check("nobody can use it again", make(zed, "Guild A", "ZZ")[0] == 400 and make(zed, "Guild Z", "GA")[0] == 400)
+    check("the leader picks a new one", two[0].rpc("guild_edit", {"name": "Better Name", "tag": "BN", "open": True, "banner": BANNER})[0] == 200 and guild(two[0])["guild"]["tag"] == "BN")
+    for p in (two[0], late, two[1]):
+        p.rpc("guild_leave")
+    check("the last one out closes it, and its name is free", gid(zed, "Better Name") is None and make(zed, "Better Name", "BN")[0] == 200
+          and sql(f"SELECT count(*) FROM storage WHERE collection='guild' AND key IN ('{ids_[0]}', '{ids_[1]}')") == "0")
+
+
+def chat_test():
+    ann, bob, cat, dan = (P(f"Chatty {n}") for n in ("Ann", "Bob", "Cat", "Dan"))
+    make(ann, "Chat Guild", "CHT")
+    for p in (bob, cat, dan):
+        p.rpc("guild_join", {"guild": gid(p, "Chat Guild")})
+    out = P("Nosy Ned")
+    make(out, "Other Guild", "OTH")
+    now = lambda p, t: p.rpc("chat_send", {"text": t})
+
+    def say(p, t):  # at the pace the server allows
+        r = now(p, t)
+        if r[0] == 429:
+            time.sleep(2.1)
+            r = now(p, t)
+        return r
+    chat = lambda p: p.rpc("chat_get")[1]["chat"]
+    texts = lambda p: [m["text"] for m in chat(p)]
+    check("a message reaches the guild, and nobody else", say(ann, "  Hello   everyone! ") == (200, {}) and texts(bob) == ["Hello everyone!"] and texts(out) == [])
+    check("quickly again: slow down", now(ann, "again")[0] == 429)
+    bad = [say(ann, t)[0] for t in ("", "   ", "x" * 201, "you are a bitch", "f u c k", "look at www.example.org", "mail me@home", "call 555-123-4567", "\u202eabc", 5, None)]
+    check("rude words, links, numbers to call and rubbish are refused", bad == [400] * 11, bad)
+    news = bob.rpc("mail_get")[1]["guild"]
+    check("the menu hears about it; your own don't count", news["last"] == chat(bob)[0]["id"] and ann.rpc("mail_get")[1]["guild"]["last"] == "", news)
+    st = bob.rpc("chat_get")[1]["stamp"]
+    check("nothing new: a short answer", bob.rpc("chat_get", {"stamp": st})[1] == {"same": True})
+    say(bob, "I am the bad message"), say(cat, "that isn't nice")
+    mid = chat(ann)[1]["id"] if chat(ann)[1]["text"].startswith("I am") else chat(ann)[0]["id"]
+    check("no account IDs in chat", not any(p.id in json.dumps(chat(ann)) for p in (ann, bob, cat)))
+    check("only the writer, or an officer, deletes", cat.rpc("chat_delete", {"id": mid})[0] == 403 and out.rpc("chat_delete", {"id": mid})[0] == 404)
+    check("someone outside the guild can't report or read it", out.rpc("chat_report", {"id": mid})[0] == 404)
+    cat.rpc("chat_report", {"id": mid}), cat.rpc("chat_report", {"id": mid}), bob.rpc("chat_report", {"id": mid})
+    rep = lambda: [x for x in server("reports_get", {})[1]["reports"] if x["kind"] == "chat"]
+    r = rep()[0]
+    check("a report keeps the message and what was around it", len(rep()) == 1 and r["reports"] == 1 and r["text"] == "I am the bad message" and "Hello everyone!" in [a["text"] for a in r["around"]]
+          and [a["it"] for a in r["around"]].count(True) == 1, r)
+    ann.rpc("chat_report", {"id": mid}), dan.rpc("chat_report", {"id": mid})
+    check("three reports hide it, except from its writer", "I am the bad message" not in texts(cat) and "I am the bad message" in texts(bob))
+    check("deleting it doesn't delete the report", bob.rpc("chat_delete", {"id": mid})[0] == 200 and rep()[0]["text"] == "I am the bad message" and "I am the bad message" not in texts(bob))
+    import review
+    html = review.page([r], [], "t", "")
+    check("the review page shows it with a next step", "A message by Chatty Bob" in html and "that isn&#x27;t nice" in html and "class='bad next' name=what value=warn" in html, html)
+    server("report_decide", {"account": r["account"], "key": r["key"], "what": "mute7"})
+    s = say(bob, "am I muted?")
+    check("muted for 7 days: told why, can still read and play", "You can't write in guild chat until" in s[1].get("stop", "") and "You can't write in guild chat for a while" in bob.mail() and len(texts(bob)) > 0
+          and bob.rpc("setup_save", {"look": {}, "arena": {}, "weapon": 0, "ability": 0})[0] == 200 and "ticket" in bob.rpc("match_ticket")[1], s)
+    check("listed as suspended, and can be ended", [x["muted"][:5] for x in server("suspensions_get", {})[1]["players"]] == ["until"] and server("player_suspend", {"name": bob.name, "days": 0})[0] == 200 and say(bob, "thanks") == (200, {}))
+    check("a warning about chat exists", server("player_suspend", {"name": bob.name, "days": 1, "about": "chat"})[0] == 200 and server("player_suspend", {"name": bob.name, "days": 0})[0] == 200 and server("player_warn", {"name": bob.name, "about": "chat"})[0] == 200)
+
+    check("an officer mutes for a day", act(ann, cat, "quiet") == 200 and "stop" in say(cat, "hey")[1] and act(ann, cat, "unquiet") == 200 and say(cat, "back")[0] == 200)
+    mid = chat(dan)[0]["id"]
+    check("a block hides a player's messages from you only", dan.rpc("block_add", {"id": mid})[0] == 200 and "back" not in texts(dan) and "back" in texts(bob) and dan.rpc("block_add", {"m": "none"})[0] == 404)
+    b = dan.rpc("blocks_get")[1]["blocks"]
+    check("the list of blocked players undoes it", [x["name"] for x in b] == ["Chatty Cat"] and cat.id not in json.dumps(b) and dan.rpc("block_end", {"who": b[0]["who"]})[0] == 200 and "back" in texts(dan))
+
+    # Deleting an account with all of this around it.
+    dan.rpc("block_add", {"id": mid})
+    m = next(x["m"] for x in guild(dan)["members"] if x["name"] == cat.name)
+    dan.rpc("friendly_ask", {"m": m})
+    cat.rpc("block_add", {"m": next(x["m"] for x in guild(cat)["members"] if x["name"] == dan.name)})
+    cat.rpc("account_delete")
+    left = sql(f"SELECT collection FROM storage x WHERE x::text LIKE '%{cat.id}%'")
+    check("a deleted player leaves no messages, blocks, challenges or seat", not left and "back" not in texts(bob) and guild(ann)["guild"]["size"] == 3, left)
+    sql("UPDATE storage SET create_time = now() - interval '31 days' WHERE collection IN ('chat', 'friendly')")
+    n = server("cleanup", {})[1]
+    check("chat goes after 30 days", n["chat"] >= 2 and n["friendly"] >= 0 and texts(bob) == [], n)
+
+
+def friendly_test():
+    """Two real games: make a guild, join, chat, challenge, play. Then the refusals."""
+    B.start_match("--short")
+    more = (f"--matchserver=127.0.0.1:{B.MATCH_PORT}",)
+    phone("fa", "name:Friendly Fay", "sync")
+    phone("fb", "name:Friendly Flo", "sync")
+    ui = lambda n, *s, **k: phone(n, *s, script="account_screens", more=more, **k)
+    a = ui("fa", "tutorial", "restart", "press:GUILD", "press:Make a guild", "guildname:x,Y", "press:Make it!", "see:Name: 3 to 20", "guildname:Test Pilots,tp", "press:Make it!",
+           "see:Test Pilots", "write:hello from Fay", "press:Send", "see:hello from Fay", "write:what the fuck", "press:Send", "see:That can't be sent", "press:Members  1 / 30", "see:Friendly Fay (you)", "press:Back", "see:THIS WEEK'S GOAL")
+    check("screens: make a guild, write, members", all(x["ok"] for x in a), [x for x in a if not x["ok"]])
+    b = ui("fb", "tutorial", "restart", "press:GUILD", "see:Make a guild", "write:Test Pilots", "press:Search", "see:[TP] Test Pilots", "press:Join", "see:hello from Fay", "press:...", "press:Report message", "press:Sure?", "see:Reported", "press:Back",
+           "press:SETTINGS", "press:Blocked players", "see:You haven't blocked anyone")
+    check("screens: find a guild, join, read, report", all(x["ok"] for x in b), [x for x in b if not x["ok"]])
+    with ThreadPoolExecutor(2) as ex:
+        fb = ex.submit(ui, "fb", "see:QUICK MATCH", "see:Friendly Fay wants a friendly match!", "press:Play", "match", "result", sec=100)
+        time.sleep(1)
+        fa = ex.submit(ui, "fa", "press:GUILD", "press:Members  2 / 30", "press:Challenge", "match", "result", sec=100)
+        a, b = fa.result(), fb.result()
+    check("a challenge puts the two in a match, tags showing", all(x["ok"] for x in a + b) and a[3]["out"] == "[TP] Friendly Fay|[TP] Friendly Flo" and b[3]["out"] == "[TP] Friendly Flo|[TP] Friendly Fay",
+          [x for x in a + b if not x["ok"] or x["step"] == "match"])
+    s = lambda: stats("fa")[1]
+    check("it's saved as friendly and changes no totals", wait_for(lambda: s()["recent"], 10) and s()["recent"][0]["friendly"] and sum(s()["totals"]["all"].values()) == 0, s())
+    with ThreadPoolExecutor(2) as ex:
+        fb = ex.submit(ui, "fb", "see:Friendly Fay wants a friendly match!", "press:Not now", "press:GUILD", "see:Test Pilots", "press:SETTINGS", "press:Blocked players", "see:You haven't blocked anyone", sec=60)
+        fa = ex.submit(ui, "fa", "press:GUILD", "press:Members  2 / 30", "press:Challenge", "see:Friendly Flo can't play right now", "press:Back", "see:QUICK MATCH")
+        a, b = fa.result(), fb.result()
+    check("saying no tells the other one", all(x["ok"] for x in a + b), [x for x in a + b if not x["ok"]])
+
+    x, y, z = P("Room X"), P("Room Y"), P("Room Z")
+    make(x, "Room Guild", "RM")
+    for p in (y, z):
+        p.rpc("guild_join", {"guild": gid(p, "Room Guild")})
+    for p in (x, y, z):
+        p.rpc("setup_save", {"look": {}, "arena": {}, "weapon": 0, "ability": 0})
+    ask = lambda: x.rpc("friendly_ask", {"m": next(m["m"] for m in guild(x)["members"] if m["name"] == "Room Y")})[1]["room"]
+    room = ask()
+    codes = [p.rpc("match_ticket", {"room": r_})[0] for p, r_ in ((z, room), (y, "0" * 32), (x, room), (y, room))]
+    check("only the two of them get a ticket for the room", codes == [404, 404, 200, 200], codes)
+    room = ask()
+    x.rpc("friendly_end", {"room": room})
+    check("cancelled: the other can't enter", y.rpc("match_ticket", {"room": room})[0] == 404 and y.rpc("mail_get")[1]["guild"]["call"] is None)
+    room = ask()
+    sql("UPDATE storage SET value = jsonb_set(value, '{at}', '1000') WHERE collection='friendly'")
+    check("no answer in two minutes counts as no", x.rpc("friendly_get", {"room": room})[1]["state"] == "no" and y.rpc("match_ticket", {"room": room})[0] == 404)
+    y.rpc("block_add", {"m": next(m["m"] for m in guild(y)["members"] if m["name"] == "Room X")})
+    ask()
+    check("someone you blocked can't bother you with challenges", y.rpc("mail_get")[1]["guild"]["call"] is None)
+    t = json.loads(base64.urlsafe_b64decode((lambda b: b + "=" * (-len(b) % 4))(y.rpc("match_ticket")[1]["ticket"].split(".")[0])))
+    check("and the match server knows whose phrases to drop", t["mutes"] == [x.id.replace("-", "")[:12]], t["mutes"])
 
 
 def delete_test():
@@ -621,7 +850,7 @@ def matches_test():
     old = lambda c, days: sql(f"UPDATE storage SET create_time = now() - interval '{days} days' WHERE collection='{c}' AND key LIKE '%{done['id']}'")
     old("recording", 31), old("match", 89), old("history", 91)
     n = server("cleanup", {})[1]
-    check("old data is dropped on time", n == {"match": 0, "history": 2, "recording": 1, "mail": 0}, n)
+    check("old data is dropped on time", n == {"match": 0, "history": 2, "recording": 1, "mail": 0, "chat": 0, "friendly": 0}, n)
 
 
 def tickets_test():
@@ -669,7 +898,7 @@ def stopped_test():
 def all_parts():
     ps = [subprocess.Popen([sys.executable, __file__, p], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8")
           for p in PARTS]
-    with ThreadPoolExecutor(3) as ex:
+    with ThreadPoolExecutor(len(PARTS)) as ex:
         outs = list(ex.map(lambda p: p.communicate()[0], ps))
     print("\n".join(outs))
     ok = all(p.returncode == 0 for p in ps)
@@ -696,6 +925,10 @@ def main():
             mail_test()
             reports_test()
             codes = delete_test()
+        elif PART == "guilds":
+            guilds_test()
+            chat_test()
+            friendly_test()
         else:
             matches_test()
             tickets_test()

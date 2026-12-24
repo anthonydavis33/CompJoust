@@ -293,8 +293,9 @@ func _cell(parent: Control, t: String, col: Color, size := 12, width := 0) -> La
 
 
 ## Turns `b` into a report button. It asks once before sending, because it's easy to hit by accident.
-func report_button(b: Button, record: String, player: String) -> void:
-	b.text = "Report name"
+## `send` does it and returns what AccountClient.report does.
+func report_button(b: Button, send: Callable, title := "Report name") -> void:
+	b.text = title
 	var sure := [false]
 	b.pressed.connect(func() -> void:
 		if not sure[0]:
@@ -303,11 +304,11 @@ func report_button(b: Button, record: String, player: String) -> void:
 			await get_tree().create_timer(4.0).timeout
 			if is_instance_valid(b) and b.text == "Sure?":
 				sure[0] = false
-				b.text = "Report name"
+				b.text = title
 			return
 		b.disabled = true
 		b.text = "Sending"
-		var res := await account.report_name(record, player)
+		var res: String = await send.call()
 		if not is_instance_valid(b):
 			return
 		b.text = {"ok": "Reported", "wait": "Too many"}.get(res, "Try again")
@@ -333,7 +334,7 @@ func _recent(list: Array) -> Control:
 		var row := HBoxContainer.new()
 		rows.add_child(row)
 		var res: Array = RESULTS.get(m["result"], RESULTS["abandoned"])
-		_cell(row, res[0], res[1], 11, 60)
+		_cell(row, "FRIENDLY" if m["friendly"] else res[0], UiStyle.MUTED if m["friendly"] else res[1], 11, 60)
 		var who := str(m["opponent"])
 		if who == "":
 			who = "Deleted player" if m["deleted"] else "Unnamed player"
@@ -345,7 +346,7 @@ func _recent(list: Array) -> Control:
 			b.add_theme_font_size_override("font_size", 9)
 			b.custom_minimum_size = Vector2(66, 0)
 			row.add_child(b)
-			report_button(b, str(m["match"]), who)
+			report_button(b, func() -> String: return await account.report_name(str(m["match"]), who))
 	return col
 
 

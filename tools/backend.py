@@ -8,13 +8,13 @@
   python tools/backend.py play two   the same with a second window: another player with its own save folder
   python tools/backend.py phone      start them for the phone on USB (an installed debug build); "phone off" undoes it
   python tools/backend.py remove-name "Bad Name"   take a typed name away for good; its owner gets a made-up one and a Mail
-  python tools/backend.py review     open the page with reported names and suspended players
-  python tools/backend.py warn "Name" name|cheating|trading   send that player a ready-made warning by Mail
-  python tools/backend.py suspend "Name" 7 cheating|trading   no online play for 7 days ("forever" works too)
+  python tools/backend.py review     open the page with reported names, guilds and messages, and suspended players
+  python tools/backend.py warn "Name" name|cheating|trading|chat|guild   send that player a ready-made warning by Mail
+  python tools/backend.py suspend "Name" 7 cheating|trading|chat   no online play (chat: no writing in guild chat) for 7 days, or "forever"
   python tools/backend.py unsuspend "Name"   end it early
   python tools/backend.py reset      delete the local accounts (asks first)
 
-Add --test (or --test2, --test3) for a throwaway copy on other ports (tools/backend_test.py uses it).
+Add --test (or --test2 to --test4) for a throwaway copy on other ports (tools/backend_test.py uses it).
 Programs live in build/backend (not in git); see README "Account server". Both listen on
 127.0.0.1 only, so nothing outside this PC can reach them. The match server is open to your Wi-Fi,
 but lets in only players signed in to this account server.
@@ -26,9 +26,9 @@ ROOT = Path(__file__).resolve().parent.parent
 HOME = ROOT / "build" / "backend"
 PG = HOME / "pg" / "pgsql" / "bin"
 NAKAMA = HOME / "nakama" / "nakama.exe"
-TEST = next((a for a in ("--test", "--test2", "--test3") if a in sys.argv), "")
-DATA = HOME / {"": "data", "--test": "data_test", "--test2": "data_test2", "--test3": "data_test3"}[TEST]
-OFFSET = {"": 0, "--test": 100, "--test2": 200, "--test3": 300}[TEST]
+TEST = next((a for a in ("--test", "--test2", "--test3", "--test4") if a in sys.argv), "")
+DATA = HOME / {"": "data", "--test": "data_test", "--test2": "data_test2", "--test3": "data_test3", "--test4": "data_test4"}[TEST]
+OFFSET = {"": 0, "--test": 100, "--test2": 200, "--test3": 300, "--test4": 400}[TEST]
 PG_PORT, API_PORT, CONSOLE_PORT, MATCH_PORT = 55432 + OFFSET, 7350 + OFFSET, 7360 + OFFSET, 7777 + OFFSET
 URL = f"http://127.0.0.1:{API_PORT}"
 GODOT = os.environ.get("GODOT", r"C:\Users\antho\Documents\Godot_v4.7.2-stable_win64.exe\Godot_v4.7.2-stable_win64_console.exe")
@@ -255,7 +255,7 @@ if __name__ == "__main__":
         print("database", "up" if pg_up() else "down", "| account server", "up" if healthy() else "down",
               "| match server", "up" if our_pid("match", Path(GODOT)) else "down")
         if healthy():
-            print("reported names to review:", len(ask_server("reports_get", {})["reports"]))
+            print("reports to review:", len(ask_server("reports_get", {})["reports"]))
     elif cmd == "reset":
         reset()
     elif cmd == "remove-name":  # its owner gets a made-up one and a Mail, and nobody can take the old one again
@@ -269,7 +269,7 @@ if __name__ == "__main__":
         if days != "forever" and not days.isdigit() or days == "0":
             sys.exit('say how many days, or "forever"')
         ask_server("player_suspend", {"name": name, "days": -1 if days == "forever" else int(days), "about": about})
-        print(name, "can't play online any more" if days == "forever" else f"can't play online for {days} day{'s' if days != '1' else ''}")
+        print(name, "can't write in guild chat" if about == "chat" else "can't play online", "any more" if days == "forever" else f"for {days} day{'s' if days != '1' else ''}")
     elif cmd == "unsuspend":
         name = words(1)[0]
         ask_server("player_suspend", {"name": name, "days": 0})

@@ -14,6 +14,8 @@ var finder: ServerFinder  ## LAN beacon / built-in server lookup for Play Online
 ## server "" = find one automatically; otherwise "host" or "host:port" typed in Settings.
 var account: AccountClient  ## automatic account; only exists when an account server is set
 var pages: AccountPages  ## its screens; null without an account
+var guilds: GuildPages  ## the Guild tab; null without an account
+var _friendly := {}  ## the friendly match we're joining: {room, name, asked: we challenged them}; {} = Quick Match
 var _refused_name := ""  ## see AccountClient.name_refused
 var _join_no := 0  ## counts attempts to join, so a cancelled one stops
 var _net_rematches := 0  ## dev: --rematches=N
@@ -218,6 +220,8 @@ func show_home(t := "home") -> void:
 	home.tab = t
 	if account != null:
 		home.unread = account.unread()
+		home.guild = int(account.guild_news())
+		home.call_answered.connect(_answer_call)
 		account.look_for_mail()
 		home.mail_pressed.connect(pages.show_mail)
 	home.tab_selected.connect(_on_tab)
@@ -228,11 +232,16 @@ func show_home(t := "home") -> void:
 			_pick_bot("bot", home.bot_level))
 	_ui.add_child(home)
 	_screen = home
+	if account != null:
+		home.show_call(account.guild.get("call"))
 	Sfx.music("menu")
 
 
 func _on_tab(t: String) -> void:
 	match t:
+		"guild":
+			var home := _screen as HomeScreen if _screen is HomeScreen else _ui.get_child(_ui.get_child_count() - 1) as HomeScreen
+			guilds.show_tab(home.content)
 		"profile":
 			_profile_page(_page(""), false)
 		"replays":
@@ -315,6 +324,17 @@ func _settings_page(box: VBoxContainer) -> void:
 		_button(acc, "Move to a new phone", pages.show_code)
 		_button(acc, "Use a recovery code", pages.show_enter_code)
 		_button(acc, "Delete account", pages.show_delete)
+		var chat := CheckButton.new()
+		chat.text = "Hidden" if AccountClient.chat_hidden() else "Shown"
+		chat.button_pressed = not AccountClient.chat_hidden()
+		chat.toggled.connect(func(on: bool) -> void:
+			chat.text = "Shown" if on else "Hidden"
+			AccountClient.set_chat_hidden(not on))
+		var ggrid := GridContainer.new()
+		ggrid.columns = 2
+		box.add_child(ggrid)
+		_grid_row(ggrid, "Guild chat", chat)
+		_button(acc, "Blocked players", guilds.show_blocks)
 	_section(box, "ONLINE")
 	var grid := GridContainer.new()
 	grid.columns = 2
@@ -406,11 +426,13 @@ func start_game(mode: String, playback: Replay = null) -> void:
 
 # ---------------------------------------------------------------- online
 
-func show_online(status := "", auto_search := true) -> void:
+## `friendly`: see _friendly. Answered with Play, or asked from the guild's member list.
+func show_online(status := "", auto_search := true, friendly := {}) -> void:
+	_friendly = friendly
 	if net != null:
 		net.leave()
 	finder.stop()
-	var box := _make_screen("Quick Match")
+	var box := _make_screen("Quick Match" if friendly.is_empty() else "Friendly match")
 	box.custom_minimum_size = Vector2(420, 0)
 	var status_lbl := Label.new()
 	status_lbl.text = status
@@ -425,10 +447,14 @@ func show_online(status := "", auto_search := true) -> void:
 	var again := _button(row, "Find a match", func() -> void: pass)
 	again.custom_minimum_size = Vector2(150, 30)
 	var back := _button(row, "Cancel", func() -> void:
+		if not friendly.is_empty():
+			account.ask("friendly_end", {"room": friendly["room"]})
 		finder.stop()
 		net.leave()
 		show_main_menu())
 	back.custom_minimum_size = Vector2(90, 30)
+	if not friendly.is_empty():
+		again.visible = false
 	# While queued: "Searching for an opponent ... 0:12", ticking.
 	var since := [0]
 	var tick := Timer.new()
@@ -439,7 +465,14 @@ func show_online(status := "", auto_search := true) -> void:
 		if since[0] > 0:
 			var s: int = (Time.get_ticks_msec() - int(since[0])) / 1000
 			var dots := ".".repeat(1 + (Time.get_ticks_msec() / 500) % 3)
-			status_lbl.text = "Searching for an opponent %s  %d:%02d" % [dots, s / 60, s % 60])
+			status_lbl.text = "%s %s  %d:%02d" % ["Searching for an opponent" if friendly.is_empty() else "Waiting for %s" % friendly["name"], dots, s / 60, s % 60])
+	if friendly.get("asked", false):
+		_wait_for_answer(box, friendly, func(t: String) -> void:
+			since[0] = 0
+			finder.stop()
+			net.leave()
+			status_lbl.text = t
+			back.text = "Back")
 	var on_waiting := func() -> void: since[0] = Time.get_ticks_msec()
 	var search := func() -> void:
 		net.leave()
@@ -485,6 +518,29 @@ func show_online(status := "", auto_search := true) -> void:
 		status_lbl.text = "Tap Find a match to play again."
 
 
+## Ask every 2 s whether the player we challenged said no.
+func _wait_for_answer(box: Control, friendly: Dictionary, no: Callable) -> void:
+	while true:
+		await get_tree().create_timer(2.0).timeout
+		if not is_instance_valid(box) or not box.is_inside_tree():
+			return
+		var r := await account.ask("friendly_get", {"room": friendly["room"]})
+		if not is_instance_valid(box) or not box.is_inside_tree():
+			return
+		if r["ok"] and r["data"]["state"] == "no":
+			no.call("%s can't play right now." % friendly["name"])
+			return
+
+
+func _answer_call(call: Dictionary, yes: bool) -> void:
+	account.guild["call"] = null
+	if yes:
+		show_online("", true, {"room": call["room"], "name": str(call["name"]) if str(call["name"]) != "" else "your opponent", "asked": false})
+		return
+	(_screen as HomeScreen).show_call(null)
+	account.ask("friendly_end", {"room": call["room"]})
+
+
 func _grid_row(grid: GridContainer, label: String, ctl: Control) -> void:
 	var l := Label.new()
 	l.text = label
@@ -514,11 +570,14 @@ func _join(host: String, port: int) -> void:
 		net.status_changed.emit("Signing in ...")
 		_join_no += 1
 		var n := _join_no
-		var ticket := await account.match_ticket()
+		var ticket := await account.match_ticket(str(_friendly.get("room", "")))
 		if n != _join_no:
 			return  # cancelled, or started again, while we were asking
 		if ticket == "" and account.stopped != "":
 			pages.show_stopped()
+			return
+		if ticket == "" and account.over:
+			net.connection_lost.emit("that challenge is over")
 			return
 		if ticket == "":
 			net.connection_lost.emit("can't reach the account server")
@@ -618,6 +677,10 @@ func _start_account() -> void:
 	account.mail_changed.connect(func() -> void:
 		if _screen is HomeScreen:
 			(_screen as HomeScreen).show_unread(account.unread()))
+	account.guild_changed.connect(func() -> void:
+		if _screen is HomeScreen:
+			(_screen as HomeScreen).show_guild(int(account.guild_news()))
+			(_screen as HomeScreen).show_call(account.guild.get("call")))
 	account.name_refused.connect(func(n: String) -> void:
 		_refused_name = n
 		if account.needs_name() and not (_screen is Game):
@@ -627,6 +690,11 @@ func _start_account() -> void:
 	pages.main = self
 	pages.account = account
 	add_child(pages)
+	guilds = GuildPages.new()
+	guilds.main = self
+	guilds.pages = pages
+	guilds.account = account
+	add_child(guilds)
 
 
 func _load_net_cfg() -> void:

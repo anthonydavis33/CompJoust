@@ -75,6 +75,7 @@ var rematch := ""  ## online, after the match: "", "asked" (we did), "offered" (
 var _stall_since_ms := 0  ## when we last started waiting on the opponent's inputs (0 = not waiting)
 var _again_btn: Button
 var _report_btn: Button
+var _report_tag_btn: Button
 var pages: AccountPages  ## online with an account: for reporting the opponent's name
 var _pause_panel: PanelContainer
 var tutorial: TutorialView  ## mode "tutorial" only
@@ -431,7 +432,7 @@ func _refresh_end_label() -> void:
 		if net_result.is_empty():
 			lines.append("Waiting for the server to confirm ...")
 		elif int(net_result.get("hash", -1)) == state.checksum() and int(net_result.get("tick", -1)) == state.tick:
-			lines.append("Confirmed by the server")
+			lines.append("against " + tagged_name(1 - local_player()))
 		else:
 			lines.append("SERVER RESULT DIFFERS: %s at tick %d" % [Replay.result_text(int(net_result.get("result", 0))), int(net_result.get("tick", 0))])
 		if opp_left_tick >= 0:
@@ -445,7 +446,7 @@ func _refresh_end_label() -> void:
 			"asked":
 				lines.append("Waiting for your opponent ...")
 			"offered":
-				lines.append("%s wants a rematch!" % player_name(1 - local_player()))
+				lines.append("%s wants a rematch!" % tagged_name(1 - local_player()))
 		if opp_gone and opp_left_tick < 0:
 			lines.append("Your opponent left")
 		if _again_btn != null:
@@ -529,6 +530,12 @@ func player_name(p: int) -> String:
 	return "PLAYER %d" % (p + 1)
 
 
+## The same with the guild's tag in front: "[OWL] Redderick".
+func tagged_name(p: int) -> String:
+	var t := str(net_info.get("tag" if p == local_player() else "opponent_tag", "")) if mode == "online" else ""
+	return ("[%s] " % t if t != "" else "") + player_name(p)
+
+
 ## Name cards for the intro: [name, "P1  YOU", weapon name, weapon art]. The weapon is the
 ## equipped skin of the kit's weapon ("Void Axe"): what you are about to fight.
 func intro_labels() -> Array:
@@ -539,7 +546,7 @@ func intro_labels() -> Array:
 			tag += "  YOU"
 		var slot: String = Hud.WEAPON_ICONS[state.riders[p].weapon]
 		var skin := Cosmetics.item(p, slot)
-		out.append([player_name(p).to_upper(), tag, skin.get("name", Kit.WEAPONS[state.riders[p].weapon][0]),
+		out.append([tagged_name(p).to_upper(), tag, skin.get("name", Kit.WEAPONS[state.riders[p].weapon][0]),
 			Cosmetics.tex(skin, slot + ".png")])
 	return out
 
@@ -797,7 +804,12 @@ func _add_report_button() -> void:
 	_report_btn.add_theme_font_size_override("font_size", 10)
 	_report_btn.custom_minimum_size = Vector2(76, 24)
 	_ui.add_child(_report_btn)
-	pages.report_button(_report_btn, record, who)
+	pages.report_button(_report_btn, func() -> String: return await pages.account.report_name(record, who))
+	var guild_tag := str(net_info.get("opponent_tag", ""))
+	if guild_tag != "":
+		_report_tag_btn = _report_btn.duplicate(0)
+		_ui.add_child(_report_tag_btn)
+		pages.report_button(_report_tag_btn, func() -> String: return await pages.account.report("report_guild", {"match": record, "tag": guild_tag}), "Report tag")
 	_place_report_button()
 
 
@@ -805,6 +817,9 @@ func _place_report_button() -> void:
 	if _report_btn != null:
 		_report_btn.visible = _end_panel.visible
 		_report_btn.position = _end_panel.position + Vector2(-82, 4)
+	if _report_tag_btn != null:
+		_report_tag_btn.visible = _end_panel.visible
+		_report_tag_btn.position = _end_panel.position + Vector2(-82, 34)
 
 
 func end_panel_shown() -> bool:

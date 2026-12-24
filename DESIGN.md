@@ -643,10 +643,12 @@ Design approved by the user 2026-12-23, built in stages. **Stages A (automatic a
 
 | File | Job |
 |---|---|
-| `backend/fwso.js` | The rules, run inside Nakama 3.43.1. Phones can call `setup_get`, `setup_save`, `name_set`, `account_delete`, `recovery_create`, `recovery_redeem`, `match_ticket`, `stats_get`, `report_name`, `mail_get`, `mail_read` and `mail_delete`; the match server `match_result` and `cleanup`. |
+| `backend/fwso.js` | The rules, run inside Nakama 3.43.1. Phones can call `setup_get`, `setup_save`, `name_set`, `account_delete`, `recovery_create`, `recovery_redeem`, `match_ticket`, `stats_get`, `report_name`, the guild calls (`guild_*`, `chat_*`, `block*`, `friendly_*`, `report_guild`), `mail_get`, `mail_read` and `mail_delete`; the match server `match_result` and `cleanup`. |
 | `net/account_gate.gd` | `AccountGate`: the match server's side. Checks tickets, reports results. |
 | `client/account_client.gd` | `AccountClient`: sign-in, syncing the setup, recovery, tickets, stats. Plain HTTP requests, no Nakama addon. |
 | `client/ui/account_pages.gd` | `AccountPages`: name, Mail, stats, recovery code (show, enter), delete. |
+| `client/ui/guild_pages.gd` | `GuildPages`: the Guild tab, chat, members, making a guild, blocked players. |
+| `client/ui/guild_banner.gd` | `GuildBanner`: draws a banner from its four numbers. |
 | `tools/review.py` | The page where we decide about reported names. |
 | `tools/backend.py` | Installs, starts and stops Nakama, PostgreSQL 17 and a match server on the PC. Makes random keys in `build/backend` (not in git). Nakama and PostgreSQL listen on 127.0.0.1 only. |
 | `tools/backend_test.py` | End-to-end test against throwaway copies, three parts at once (about a minute). `tests/account_screens.gd` presses the real menus' buttons. |
@@ -705,7 +707,7 @@ Design approved by the user 2026-12-23, built in stages. **Stages A (automatic a
 - Changing the name yourself doesn't drop a report; we can still stop others from using it.
 - Reporters are stored only as a hash, enough to count each once. All of it goes with the reported player's account. 20 reports, then a 15-minute wait.
 - **Known gap:** three friends can hide someone's name until we look. If it happens, approving the name ends it for good.
-- **Not built:** reporting cheating; a review page for the real server (this one works there through an SSH tunnel); a nudge when a report comes in. Guild chat needs its messages in the same reports.
+- **Not built:** reporting cheating; a review page for the real server (this one works there through an SSH tunnel); a nudge when a report comes in. Guilds and chat messages use the same reports (see Guilds, Guild chat).
 
 **Suspensions (built 2026-12-23):** two separate things, kept in one record per player (`BAN`).
 - **No online play**, for cheating or win trading: `python tools/backend.py suspend "Name" 7 cheating|trading`, or `forever` instead of the days. `unsuspend "Name"` ends it early, and so does the review page, which lists everyone suspended.
@@ -716,7 +718,7 @@ Design approved by the user 2026-12-23, built in stages. **Stages A (automatic a
 - Each sends one Mail, and one more if we end it early. They end by themselves at the date (UTC), without a Mail.
 - `RECORD` counts suspensions too, shown on the review page.
 - **Known gap:** accounts are free and hold nothing personal, so a suspended player can delete theirs, or reinstall, and start again with an empty record. They lose their progress, name and later their purchases. Stopping it needs something tied to the phone, such as Google's Play Integrity; decide with the Play release and the privacy policy.
-- **Not built:** finding cheaters or fixed matches (we decide by hand, from the saved recordings), chat bans, and an "Ask us to check again" button.
+- **Not built:** finding cheaters or fixed matches (we decide by hand, from the saved recordings), and an "Ask us to check again" button.
 
 **Mail (built 2026-12-23):** messages from us to one player. One way: players can't write to us or to each other in it.
 - **An envelope** beside the player's name, on every tab. While something is unread it turns gold, glows and shows the number in red. It opens the inbox. Only with an account.
@@ -726,7 +728,7 @@ Design approved by the user 2026-12-23, built in stages. **Stages A (automatic a
 - **The server writes the texts** (`mailText` in `fwso.js`), so they can be changed or added without a new build. Whoever sends a warning picks a reason; nothing is written by hand. A removed name is never repeated.
 - The game looks for Mail at launch, on coming back to the menu or the app, when the inbox opens, and every 4 s or so outside matches. (Once a minute at first: too slow, the envelope seemed broken.) Before a public release, make that longer or have the server tell the phone, because every idle player asks. A name removed while the game is open changes there too, within seconds.
 - Opening a message marks it read, on every phone with that account. Read messages are deleted 90 days after they were sent (`cleanup`); unread ones stay. All of it goes with the account.
-- **Not built:** chat bans, rewards, news to everyone, and an "Ask us to check again" button. Each adds a kind to `mailText`.
+- **Not built:** rewards, news to everyone, and an "Ask us to check again" button. Each adds a kind to `mailText`.
 
 **Not done yet:** removing accounts unused for 24 months (before launch).
 
@@ -812,7 +814,7 @@ User direction 2026-12-23: opponents talk with ready-made phrases and emotes, li
 |---|---|---|
 | Opponents in a match | Six ready-made phrases | Built 2026-12-23 |
 | Opponents in a match | Four animated emotes | Built 2026-12-23 |
-| Guild members | Typed chat, with report and block | Planned, with guilds |
+| Guild members | Typed chat, with report and block | Built |
 
 ### Phrases in matches (built)
 
@@ -845,19 +847,36 @@ User direction 2026-12-23: opponents talk with ready-made phrases and emotes, li
 - The bot uses shock when it hits you, and cry or rage when it's hit. It never laughs at you.
 - **Not built:** sounds, and emotes to earn or buy with a set to pick from.
 
-### Guild chat (planned, with guilds)
+### Guild chat (built 2026-12-23)
 
-Decided by the user 2026-12-23: guild members can chat freely, report messages and block each other. The details are proposals:
-- **Members only.** Typed messages go to your own guild. There is no chat with strangers and no private messages.
-- **Report:** press and hold a message. The server saves it with the few messages around it, so nobody can alter or delete the evidence. It lands on the same review page as reported names.
-- **Block:** hides everything that player writes, from then on and for you only. They aren't told. It also mutes their phrases in matches. A list in Settings undoes it.
-- **Filter:** the same server-side filter as typed names. Links, email addresses and phone numbers are refused.
-- **No spam:** a length limit and a wait between messages, enforced by the server.
-- **Leaders and officers** can delete messages and silence or remove a member.
-- **Penalties** go through Mail: a warning, then no chat for a while, then no chat for good. They stop chat only, not playing.
-- **Setting** to hide guild chat altogether.
-- Chat is deleted after 30 days, and with the account. Reported messages are kept until reviewed.
-- Nakama's chat is blocked today; open only guild channels, and run the test that tries every route.
+Decided by the user 2026-12-23: guild members can chat freely, report messages and block each other. In matches, opponents still only have phrases and emotes.
+- **Members only.** Typed messages go to your own guild. There is no chat with strangers and no private messages. The Guild tab shows the last 50, newest at the top under the box, because the phone's keyboard covers the lower half.
+- **Filter** (`chatAllowed`): the same word lists as names, looked for word by word, because sentences run into each other. No links, email addresses or phone numbers. Latin letters only: the filter can't read others. "Suicide" is allowed, so someone in trouble can tell their friends. A refused message isn't sent, and the player is told why.
+- **No spam:** 200 characters, 2 seconds between messages, 12 a minute, enforced by the server.
+- **Report** (the "..." beside a message): the report keeps its own copy with up to 5 messages before and 3 after, so deleting the message doesn't help. The others' lines are shown without names. 3 reporters hide the message from everyone but its writer.
+- **Penalties** on the review page: delete, warn, no chat for 7 days, no chat for good; the usual next step is outlined. Also `backend.py suspend "Name" 7 chat`. They stop writing only; reading and playing go on.
+- **Block:** hides everything that player writes, for you only, also in later guilds. It drops their phrases in matches (the ticket says whose) and their challenges. They aren't told. Settings > Blocked players undoes it.
+- **Leaders and officers** can delete messages and mute a member for a day.
+- **Hide it:** Settings > Guild chat, on that phone.
+- Kept 30 days, and gone with the account. A reported message is kept until we've decided.
+- **Not Nakama's chat**, which stays blocked: messages are our own records, so the filter, limits and reports can't be bypassed. The phone asks every 2.5 s while the tab is open.
+
+## Guilds (built 2026-12-23)
+
+User decisions 2026-12-23: the leader chooses open or ask-first; 30 members; weekly goal, friendly matches and banner in the first version; the tag shows in matches.
+
+- **One guild per player.** The Guild tab lists guilds with room first, searches by name or tag, and makes new ones. Only with an account.
+- **Name** 3 to 20 letters, **tag** 2 to 4 letters or digits. One owner each, the same filter as players' names, plus short codes a tag could spell. Players who may not choose their own name can't name a guild. The leader can change both.
+- **Roles:** leader (everything), officer (lets people in, mutes, removes, deletes messages; not other officers), member. If the leader leaves or deletes their account, the officer who joined first takes over, or else the member who did. The last one out closes the guild.
+- **Banner:** one of 12 symbols, 5 patterns and 12 colours twice, drawn in code (`GuildBanner`), saved as four numbers.
+- **Weekly goal:** everyone's online wins since Monday 00:00 UTC (or since they joined), counted from the match history, so there's no counter to go wrong. Steps: 10, 25, 50, 100, 200, 350, 500, then every 500. It depends on wins only, so a new member never moves it away. Someone who leaves leaves their wins behind. **No reward yet:** Crowns don't exist. Before there is one, wins between members of one guild need a rule, or two friends can farm it.
+- **Friendly matches:** Challenge beside a member; they get Play / Not now on the menu within a few seconds. Two minutes to answer. Both get a ticket for the same `room`, and the match server pairs only those two. Saved in the history as friendly, counted nowhere. Rematches stay friendly.
+- **Tag** in the match intro and results: "[OWL] Redderick".
+- **Reports:** the name in the list, or an opponent's tag after a match. 3 reporters hide both from everyone but the leader. On the review page: fine, take away, or take away and warn the leader. The guild then gets a name from our words and no tag until the leader picks new ones; the old ones are blocked for good.
+- **Mail** for: accepted, not accepted, removed, new leader, and everything about a reported name.
+- **"online"** in the member list means the game is open on the menu. It's kept in memory only.
+- **On the server** a guild is one record with all members, always saved with its version, so people joining or leaving at the same moment can't undo each other (tested: 8 at once for 4 places).
+- **Not built:** guild ladder (with ranked), guild against guild, invites by link or code, replacing a leader who stays away, rewards and bought banner parts.
 
 ## Dev shortcuts
 ## Dev shortcuts

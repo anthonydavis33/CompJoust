@@ -14,6 +14,7 @@ signal setup_applied  ## the saved setup came from the server and replaced the o
 
 signal name_changed  ## Profile.player_name is new
 signal mail_changed  ## `mail` is new
+signal guild_changed  ## `guild` is new
 signal name_refused(n: String)  ## a name typed with no connection turned out to be taken or not allowed
 
 const PATH := "user://account.cfg"
@@ -31,7 +32,9 @@ var state := "off"  ## off, offline, ready
 var user_id := ""
 var paused := false  ## no syncing: the player is choosing a name, or has just deleted their account
 var mail: Array = []  ## newest first: {id, title, text, sent, read}. The server writes the texts
+var guild := {}  ## {last: newest message by someone else, asks: how many want to join, call: a challenge or null}
 var stopped := ""  ## why we can't play online, in the server's words; "" = we can (as of the last ticket)
+var over := false  ## the last match_ticket was for a challenge that has ended
 var locked := ""  ## why we can't choose a name, after choose_name said "locked"
 var played := 0  ## finished online matches, as of launch
 
@@ -46,6 +49,7 @@ var _synced := ""  ## hash of the setup both sides last agreed on; "" = never (t
 var _pulled := false  ## asked the server for its setup since launch
 var _incoming := {}  ## a setup from the server waiting for can_apply
 var _mail_at := -1  ## when we last asked, in ms; -1 = ask now
+var _chat_seen := ""  ## the newest guild message shown on this phone
 var _read_here := {}  ## opened on this phone, in case the server hasn't heard yet
 var _working := false
 var _wait := 0.0
@@ -149,14 +153,15 @@ func _push(setup: Dictionary) -> bool:
 
 ## A ticket to show the match server (net/account_gate.gd): works once, for a minute. Saves
 ## a changed look or weapon first, because the ticket carries what the server has. "" = offline, or
-## suspended (`stopped` says why).
-func match_ticket() -> String:
+## suspended (`stopped` says why), or the friendly match behind `room` is off (`over`).
+func match_ticket(room := "") -> String:
 	stopped = ""
 	while _working:
 		await get_tree().process_frame
 	if not await sync():
 		return ""
-	var r := await _rpc("match_ticket", {})
+	var r := await _rpc("match_ticket", {"room": room} if room != "" else {})
+	over = room != "" and r["code"] == 404
 	if r["data"].get("suspended", false):
 		stopped = str(r["data"].get("text", ""))
 	return str(r["data"].get("ticket", "")) if r["ok"] else ""
@@ -196,6 +201,10 @@ func _get_mail() -> bool:
 	if now != mail:
 		mail = now
 		mail_changed.emit()
+	var g: Variant = r["data"].get("guild")
+	if g is Dictionary and g != guild:
+		guild = g
+		guild_changed.emit()
 	return true
 
 
@@ -238,7 +247,44 @@ func _forget_mail() -> void:
 	mail = []
 	_mail_at = -1
 	_read_here = {}
+	guild = {}
 	mail_changed.emit()
+	guild_changed.emit()
+
+
+# ---------------------------------------------------------------- guilds
+
+## Any call about guilds, chat or friendly matches (backend/fwso.js). {ok, code (0 = no answer), data}
+func ask(id: String, args: Dictionary) -> Dictionary:
+	if _token == "" and not await _sign_in():
+		return {"ok": false, "code": 0, "data": {}}
+	return await _rpc(id, args)
+
+
+## Something to see in the Guild tab: a new message, or someone who wants to join.
+func guild_news() -> bool:
+	return int(guild.get("asks", 0)) > 0 or (str(guild.get("last", "")) > _chat_seen and not chat_hidden())
+
+
+## A choice for this phone, in Settings.
+static func chat_hidden() -> bool:
+	var cf := ConfigFile.new()
+	cf.load("user://menu.cfg")
+	return bool(cf.get_value("guild", "hide_chat", false))
+
+
+static func set_chat_hidden(on: bool) -> void:
+	var cf := ConfigFile.new()
+	cf.load("user://menu.cfg")
+	cf.set_value("guild", "hide_chat", on)
+	cf.save("user://menu.cfg")
+
+
+func chat_seen(id: String) -> void:
+	if id > _chat_seen:
+		_chat_seen = id
+		_save()
+		guild_changed.emit()
 
 
 # ---------------------------------------------------------------- reports
@@ -246,14 +292,19 @@ func _forget_mail() -> void:
 ## Report the opponent's name, as shown on this phone, from the match the server calls `record`.
 ## Returns "ok", "wait" (too many) or "later" (no connection).
 func report_name(record: String, n: String) -> String:
+	return await report("report_name", {"match": record, "name": n})
+
+
+## The same for a guild or a chat message: `id` is the server's call.
+func report(id: String, args: Dictionary) -> String:
 	for i in 6:
 		if _token != "" or await _sign_in():
-			var r := await _rpc("report_name", {"match": record, "name": n})
+			var r := await _rpc(id, args)
 			if r["ok"]:
 				return "ok"
 			if r["code"] == 429:
 				return "wait"
-			if r["code"] != 404:
+			if r["code"] != 404 or not args.has("match"):
 				return "later"
 		await get_tree().create_timer(1.0).timeout  # just played: the server may not have the match yet
 	return "later"
@@ -585,6 +636,7 @@ func _load() -> void:
 			_name = str(cf.get_value("account", "name", ""))
 			_want_name = str(cf.get_value("account", "want_name", ""))
 			_code = str(cf.get_value("account", "code", ""))
+			_chat_seen = str(cf.get_value("account", "chat_seen", ""))
 			_reminded = bool(cf.get_value("account", "reminded", false))
 			return
 	_device_id = _new_id()
@@ -600,6 +652,7 @@ func _save() -> void:
 	cf.set_value("account", "want_name", _want_name)
 	cf.set_value("account", "code", _code)
 	cf.set_value("account", "reminded", _reminded)
+	cf.set_value("account", "chat_seen", _chat_seen)
 	if cf.save(PATH + ".new") == OK:
 		DirAccess.rename_absolute(PATH + ".new", PATH)
 

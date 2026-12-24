@@ -1,7 +1,8 @@
 // Account rules for Flying With Sharp Objects. Runs inside Nakama (its built-in JavaScript, ES5).
 // Rules this file enforces (DESIGN.md "Accounts"):
 //   - The only way in is a random ID the game made up. No email, Google, Facebook, ...
-//   - The player's name is the only text a phone can store, and it goes through the filter below. No chat, no open storage.
+//   - Phones can store three kinds of text: the player's name, a guild's name and tag, and guild chat. All go through
+//     the filter below. Nakama's own chat, groups and storage are closed.
 //   - Phones only reach the RPCs registered at the bottom. Every other call is refused.
 // Never log device IDs, recovery codes or addresses.
 
@@ -21,7 +22,7 @@ var TOTALS = "totals";        // one per player: wins, losses, draws, per weapon
 var MAIL = "mail";            // from us to one player, newest first: {kind, about?, name?, sent, read: 0 or when}
 var MAIL_DAYS = 90;           // read mail goes after this; unread mail stays
 var MAIL_MOST = 50;           // shown in the inbox
-var KEEP_DAYS = { match: 90, history: 90, recording: 30 };
+var KEEP_DAYS = { match: 90, history: 90, recording: 30, chat: 30, friendly: 1 };
 var TICKET_SEC = 60;
 
 // Players type their name. If we remove one, they get "First Second 1234" from these words until they type
@@ -33,9 +34,20 @@ var BAD_NUMBERS = /69|666|88|420|911|1312|8008/;
 var REMOVED = "removed_name"; // no owner, key = nameKey: names we took away, which nobody may take again
 var FINE = "fine_name";       // no owner, key = nameKey: names we looked at and allowed; reports about them are ignored
 var REPORT = "report";        // owned by the reported player, key = nameKey: {name, by: [reporters, hashed], first, hidden}
-var RECORD = "record";        // one per player who was in trouble: {removed, warned, suspended}. Mail can be deleted; this can't
-var BAN = "ban";              // {online, about, name}: until when they can't play online / choose their own name; 0 = they can
+var RECORD = "record";        // one per player who was in trouble: {removed, warned, suspended, chats}. Mail can be deleted; this can't
+var BAN = "ban";              // {online, about, name, chat}: until when they can't play online / choose their own name / write in chat; 0 = they can
 var FOREVER = 9999999999;
+
+var GUILD = "guild";           // no owner, key = guild id: see "guilds"
+var MEMBER = "guild_member";   // one per player who is in a guild or has asked to join one: {guild, asked}
+var CLAIM = "guild_claim";     // no owner, key = "guild." or "tag." + nameKey: {guild} that has it
+var CHAT = "chat";             // {text, hidden?: reported by several, fine?: we allowed it}
+var BLOCK = "block";           // owned by who blocks, key = the account they blocked
+var FRIENDLY = "friendly";     // challenges: see "friendly matches"
+var GUILD_MOST = 30, ASKS_MOST = 30, GUILD_NAME_MAX = 20;
+var GOALS = [10, 25, 50, 100, 200, 350, 500];
+var CALL_SEC = 120;            // how long a challenge waits for an answer
+var CHAT_MAX = 200;
 var HIDE_AT = 3;              // reports from this many players hide the name until we've looked at it
 var REPORTS_MOST = 20;        // per account before a wait
 var NAME_MIN = 3, NAME_MAX = 14;  // the same in client/profile.gd
@@ -48,6 +60,7 @@ var NAME_TRIES = 30;              // per account before a wait, so nobody can te
 var ANYWHERE = rot13("shpx avttre avttn snttbg phag uvgyre");
 var INSIDE = rot13("shx spx fuvg ovgpu jubre fyhg chffl cravf intvan anmv xvxr puvax tbbx ergneq genaal jrgonpx ornare xxx cbea obbo wvmm qvyqb uragnv crqbcuvyr zbyrfg nffubyr onfgneq jnaxre qvpxurnq fhvpvqr ubybpnhfg zvys");
 var WHOLE = rot13("snt qvpx pbpx encr encvfg fcvp pbba cnxv frk frkl nany nahf phz gvg crqb nff gjng jnax qlxr xlf urvy ubeal ahqr arteb avt phpx");
+var BAD_TAGS = rot13("xxx ff uuu shx sxx shp spx nfm qvx pxf avt atn shd dhz gjg cqb wnc wrj").concat(["1488", "h8", "dev"]);
 var LOOKALIKE = { a: "a4", b: "b8", e: "e3", g: "g9", i: "i1l", l: "l1", o: "o0", s: "s5z", t: "t7", u: "uv" };
 // Names that would pass for us or for a word the game itself shows in place of a name.
 var OURS = ["admin", "administrator", "mod", "moderator", "official", "staff", "support", "developer", "system", "bot", "you", "opponent",
@@ -55,6 +68,7 @@ var OURS = ["admin", "administrator", "mod", "moderator", "official", "staff", "
 
 var UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 var INVALID = 3, NOT_FOUND = 5, TAKEN = 6, DENIED = 7, TOO_MANY = 8, UNAVAILABLE = 14;
+var BAD_TAG = 11, TAG_TAKEN = 10;  // the same as INVALID and TAKEN, but about a guild's tag
 
 function fail(message, code) {
     throw { message: message, code: code };
@@ -159,8 +173,8 @@ function wordPattern(word) {
     return word.replace(/(.)\1*/g, function (run, c) { return "[" + (LOOKALIKE[c] || c) + "]{" + run.length + ",}"; });
 }
 
-function nameAllowed(name) {
-    if (typeof name !== "string" || name.length < NAME_MIN || name.length > NAME_MAX || !/^[A-Za-z0-9]+([ _.\-][A-Za-z0-9]+)*$/.test(name)) {
+function nameAllowed(name, most) {
+    if (typeof name !== "string" || name.length < NAME_MIN || name.length > (most || NAME_MAX) || !/^[A-Za-z0-9]+([ _.\-][A-Za-z0-9]+)*$/.test(name)) {
         return false;
     }
     if (!/[A-Za-z]/.test(name) || name.replace(/[^0-9]/g, "").length > 6) {  // a phone number, say
@@ -170,20 +184,41 @@ function nameAllowed(name) {
     if (/^(www|https?)\b|[.](com|net|org|gg|io|tv|me|co|uk)$|1488/.test(low) || OURS.map(nameKey).indexOf(nameKey(name)) >= 0) {
         return false;
     }
-    var has = function (text) { return function (w) { return new RegExp(wordPattern(w)).test(text); }; };
-    if (ANYWHERE.some(has(joined))) {
+    if (ANYWHERE.some(function (w) { return new RegExp(wordPattern(w)).test(joined); })) {
         return false;
     }
     // "BigFoot 99" is the words big, foot and 99. Single letters in a row are read together ("a s s").
     var words = name.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase().split(/[^a-z0-9]+/).concat(low.split(/[^a-z0-9]+/));
-    (low.match(/\b[a-z0-9]([ _.\-][a-z0-9])+\b/g) || []).forEach(function (run) { words.push(run.replace(/[^a-z0-9]/g, "")); });
+    return cleanWords(words.concat(spacedOut(low)));
+}
+
+function spacedOut(low) {
+    return (low.match(/\b[a-z0-9]([ _.\-][a-z0-9])+\b/g) || []).map(function (run) { return run.replace(/[^a-z0-9]/g, ""); });
+}
+
+function cleanWords(words) {
     return !words.some(function (word) {
         var bare = word.replace(/^[0-9]+|[0-9]+$/g, "");
-        return INSIDE.some(has(word)) || WHOLE.some(function (w) {
+        return INSIDE.concat(ANYWHERE).some(function (w) { return new RegExp(wordPattern(w)).test(word); }) || WHOLE.some(function (w) {
             var whole = new RegExp("^" + wordPattern(w) + "s?$");
             return whole.test(word) || whole.test(bare);
         });
     });
+}
+
+// Chat: the same words, but looked for word by word, because sentences run into each other. Latin letters
+// only, since the filter can't read others. No links, email addresses or phone numbers.
+function chatAllowed(text) {
+    if (text.length < 1 || text.length > CHAT_MAX || !/^[\x20-\x7e\u00a1-\u024f\u2013\u2014\u2018\u2019\u201c\u201d\u2026\u20ac]+$/.test(text)) {
+        return false;
+    }
+    var low = text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+    if (/https?:|www\.|\S@\S|\b[a-z0-9\-]+\s?(\.|\(dot\)|\sdot\s)\s?(com|net|org|gg|io|tv|me|co|uk|ly|app|xyz|link|info)\b/.test(low) || /[0-9]([\s().+\-]*[0-9]){6,}/.test(low)) {
+        return false;
+    }
+    // Someone in trouble must be able to say so to their friends.
+    var words = low.replace(/\bsuicid(e|al)\b/g, "").split(/[^a-z0-9]+/).concat(spacedOut(low));
+    return cleanWords(words.filter(function (w) { return /[a-z]/.test(w); }));
 }
 
 // {account id: name}. Accounts that no longer exist are missing.
@@ -299,15 +334,15 @@ function record(nk, user, add) {
 
 function recordOf(nk, user) {
     var r = readOne(nk, RECORD, "main", user) || {};
-    return { removed: r.removed || 0, warned: r.warned || 0, suspended: r.suspended || 0 };
+    return { removed: r.removed || 0, warned: r.warned || 0, suspended: r.suspended || 0, chats: r.chats || 0 };
 }
 
 // ---------------------------------------------------------------- suspensions
 
 // What's in force now. One that has run out counts as 0. They can always sign in, read Mail and play bots.
 function banOf(nk, user) {
-    var b = readOne(nk, BAN, "main", user) || { online: 0, about: "", name: 0 }, now = Date.now() / 1000;
-    return { online: b.online > now ? b.online : 0, about: b.about, name: b.name > now ? b.name : 0 };
+    var b = readOne(nk, BAN, "main", user) || { online: 0, about: "", name: 0, chat: 0 }, now = Date.now() / 1000;
+    return { online: b.online > now ? b.online : 0, about: b.about, name: b.name > now ? b.name : 0, chat: b.chat > now ? b.chat : 0 };
 }
 
 function until(when) {
@@ -334,7 +369,7 @@ function findPlayer(nk, d) {
     return user;
 }
 
-// {name or account, days, about: cheating | trading}. days: 1 or more, -1 = for good, 0 = end every
+// {name or account, days, about: cheating | trading (no online play) or chat (no writing)}. days: 1 or more, -1 = for good, 0 = end every
 // suspension now, including the one on their name. Not for phones.
 function rpcPlayerSuspend(ctx, logger, nk, payload) {
     needServer(ctx);
@@ -342,18 +377,24 @@ function rpcPlayerSuspend(ctx, logger, nk, payload) {
     if (typeof days !== "number" || days % 1 !== 0 || days < -1 || days > 3650) {
         fail("days must be 1 to 3650", INVALID);
     }
-    if (days !== 0 && ["cheating", "trading"].indexOf(d.about) < 0) {
-        fail("suspend for one of: cheating, trading", INVALID);
+    if (days !== 0 && ["cheating", "trading", "chat"].indexOf(d.about) < 0) {
+        fail("suspend for one of: cheating, trading, chat", INVALID);
     }
     var user = findPlayer(nk, d), ban = banOf(nk, user);
     if (days === 0) {
-        if (ban.online === 0 && ban.name === 0) {
+        if (ban.online === 0 && ban.name === 0 && ban.chat === 0) {
             fail("that player isn't suspended", NOT_FOUND);
         }
-        nk.storageWrite([priv(BAN, "main", user, { online: 0, about: "", name: 0 }), mail(nk, user, "ended", { online: ban.online > 0, name: ban.name > 0 })]);
+        nk.storageWrite([priv(BAN, "main", user, { online: 0, about: "", name: 0, chat: 0 }), mail(nk, user, "ended", { online: ban.online > 0, name: ban.name > 0, chat: ban.chat > 0 })]);
         return "{}";
     }
-    ban.online = days === -1 ? FOREVER : Math.floor(Date.now() / 1000) + days * 86400;
+    var end = days === -1 ? FOREVER : seconds() + days * 86400;
+    if (d.about === "chat") {
+        ban.chat = end;
+        nk.storageWrite([priv(BAN, "main", user, ban), mail(nk, user, "muted", { until: end }), record(nk, user, { suspended: 1 })]);
+        return "{}";
+    }
+    ban.online = end;
     ban.about = d.about;
     nk.storageWrite([priv(BAN, "main", user, ban), mail(nk, user, "suspended", { about: d.about, until: ban.online }), record(nk, user, { suspended: 1 })]);
     return "{}";
@@ -362,7 +403,7 @@ function rpcPlayerSuspend(ctx, logger, nk, payload) {
 // Everyone who is suspended now. Not for phones.
 function rpcSuspensionsGet(ctx, logger, nk, payload) {
     needServer(ctx);
-    var rows = nk.sqlQuery("SELECT user_id::text AS account FROM storage WHERE collection = $1 AND greatest((value->>'online')::bigint, (value->>'name')::bigint)"
+    var rows = nk.sqlQuery("SELECT user_id::text AS account FROM storage WHERE collection = $1 AND greatest((value->>'online')::bigint, (value->>'name')::bigint, (value->>'chat')::bigint)"
         + " > extract(epoch FROM now()) ORDER BY update_time DESC LIMIT 200", [BAN]);
     var names = namesOf(nk, rows.map(function (r) { return r.account; }));
     return JSON.stringify({
@@ -370,7 +411,7 @@ function rpcSuspensionsGet(ctx, logger, nk, payload) {
             var b = banOf(nk, r.account);
             return {
                 account: r.account, name: names[r.account] || "", online: b.online > 0 ? until(b.online).trim() : "",
-                about: b.online > 0 ? WARNINGS[b.about].what : "", named: b.name > 0 ? until(b.name).trim() : ""
+                about: b.online > 0 ? WARNINGS[b.about].what : "", named: b.name > 0 ? until(b.name).trim() : "", muted: b.chat > 0 ? until(b.chat).trim() : ""
             };
         })
     });
@@ -385,43 +426,82 @@ function rpcReportName(ctx, logger, nk, payload) {
     if (typeof d.match !== "string" || !/^[0-9a-f]{32}$/.test(d.match) || typeof d.name !== "string") {
         fail("bad request", INVALID);
     }
-    var sent = nk.localcacheGet("reports:" + user, 0);
-    if (sent >= REPORTS_MOST) {
-        fail("too many reports, wait a while", TOO_MANY);
-    }
     var match = readOne(nk, MATCH, d.match, NOBODY);
     if (match === null || match.players.indexOf(user) < 0) {  // not saved yet, too old, or not theirs
         fail("no such match", NOT_FOUND);
     }
-    nk.localcachePut("reports:" + user, sent + 1, WAIT_SEC);
+    limited(nk, "reports", user, REPORTS_MOST, WAIT_SEC);
     var other = match.players[1 - match.players.indexOf(user)], key = nameKey(d.name);
     var them = other === NOBODY ? [] : nk.usersGetId([other]);
     // Deleted, renamed since, or a name we gave or have allowed: nothing to look at.
     if (them.length === 0 || them[0].username !== "n." + key || readOne(nk, FINE, key, NOBODY) !== null) {
         return "{}";
     }
-    var who = nk.sha256Hash(other + ":" + user);
+    addReport(nk, user, other, other, key, function () { return { kind: "name", name: them[0].displayName }; }, function () { return [mail(nk, other, "name_checking", {})]; });
+    return "{}";
+}
+
+// Counts `user` once in the report `key` owned by `owner` (`about` is what the reporter is hashed with, so
+// one person's reports can't be linked). `first()` makes its contents; `hide()` gives the writes for the
+// report that reaches HIDE_AT. True = this was that one.
+function addReport(nk, user, about, owner, key, first, hide) {
+    var who = nk.sha256Hash(about + ":" + user);
     for (var attempt = 0; attempt < 5; attempt++) {
-        var old = nk.storageRead([{ collection: REPORT, key: key, userId: other }]);
-        var r = old.length > 0 ? old[0].value : { name: them[0].displayName, by: [], first: Math.floor(Date.now() / 1000), hidden: false };
+        var old = nk.storageRead([{ collection: REPORT, key: key, userId: owner }]), r = old.length > 0 ? old[0].value : first();
+        if (old.length === 0) {
+            r.by = [];
+            r.first = seconds();
+            r.hidden = false;
+        }
         if (r.by.indexOf(who) >= 0 || r.by.length >= 100) {
-            return "{}";
+            return false;
         }
         r.by.push(who);
-        var writes = [priv(REPORT, key, other, r)];
-        writes[0].version = old.length > 0 ? old[0].version : "*";  // refused if another report came in meanwhile
-        if (!r.hidden && r.by.length >= HIDE_AT) {
-            r.hidden = true;
-            writes.push(mail(nk, other, "name_checking", {}));
-        }
+        var w = priv(REPORT, key, owner, r), now = !r.hidden && r.by.length >= HIDE_AT;
+        w.version = old.length > 0 ? old[0].version : "*";  // refused if another report came in meanwhile
+        r.hidden = r.hidden || now;
         try {
-            nk.storageWrite(writes);
-            return "{}";
+            nk.storageWrite([w].concat(now ? hide() : []));
+            return now;
         } catch (e) {
             // try again
         }
     }
     fail("busy, try again", UNAVAILABLE);
+}
+
+function guildReportKey(id, g) {
+    return "guild." + id + "." + nameKey(g.name) + "." + nameKey(g.tag);
+}
+
+// A guild's name or tag: {guild} from the list, or {match, tag} for the tag an opponent showed.
+function rpcReportGuild(ctx, logger, nk, payload) {
+    var user = needUser(ctx), d = parse(payload), id = String(d.guild);
+    limited(nk, "reports", user, REPORTS_MOST, WAIT_SEC);
+    if (typeof d.match === "string") {
+        var match = /^[0-9a-f]{32}$/.test(d.match) ? readOne(nk, MATCH, d.match, NOBODY) : null;
+        if (match === null || match.players.indexOf(user) < 0) {
+            fail("no such match", NOT_FOUND);
+        }
+        id = guildOf(nk, match.players[1 - match.players.indexOf(user)]);
+    } else if (!/^[0-9a-f]{32}$/.test(id)) {
+        fail("bad request", INVALID);
+    }
+    var g = id === "" ? null : readOne(nk, GUILD, id, NOBODY);
+    if (g === null || (typeof d.match === "string" && g.tag !== d.tag) || readOne(nk, FINE, guildReportKey(id, g), NOBODY) !== null) {
+        return "{}";
+    }
+    var key = guildReportKey(id, g);
+    if (addReport(nk, user, id, NOBODY, key, function () { return { kind: "guild", guild: id, name: g.name, tag: g.tag }; }, function () { return []; })) {
+        changeGuild(nk, id, function (now) {
+            if (guildReportKey(id, now) !== key) {
+                return {};
+            }
+            now.hidden = true;
+            return { writes: [mail(nk, find(now.members, "role", LEADER).id, "guild_checking", {})] };
+        });
+    }
+    return "{}";
 }
 
 // What's waiting for us, most reported first. Not for phones.
@@ -431,21 +511,24 @@ function rpcReportsGet(ctx, logger, nk, payload) {
         + " ORDER BY jsonb_array_length(value->'by') DESC, create_time LIMIT 100", [REPORT]);
     return JSON.stringify({
         reports: rows.map(function (row) {
-            var r = JSON.parse(row.value), rec = recordOf(nk, row.account);
+            var r = JSON.parse(row.value), rec = recordOf(nk, row.account), kind = r.kind || "name";
+            var g = kind === "guild" ? readOne(nk, GUILD, r.guild, NOBODY) : null;
             return {
+                kind: kind, text: r.text || "", around: r.around || [], tag: r.tag || "", chats: rec.chats,
                 account: row.account, key: row.key, name: r.name, reports: r.by.length, hidden: r.hidden, first: r.first,
-                current: ownerOf(nk, "n." + row.key) === row.account, removed: rec.removed, warned: rec.warned, suspended: rec.suspended
+                current: kind === "guild" ? g !== null && guildReportKey(r.guild, g) === row.key : kind === "chat" || ownerOf(nk, "n." + row.key) === row.account, removed: rec.removed, warned: rec.warned, suspended: rec.suspended
             };
         })
     });
 }
 
 // {account, key, what: fine | remove | warn (remove and warn) | lock30 | lock (remove, and no name of
-// their own for 30 days or for good)}. Not for phones.
+// their own for 30 days or for good) | mute7 | mute (chat: delete it, and no writing for 7 days or for
+// good)}. Not for phones.
 function rpcReportDecide(ctx, logger, nk, payload) {
     needServer(ctx);
     var d = parse(payload), what = d.what, key = String(d.key), user = String(d.account);
-    if (["fine", "remove", "warn", "lock30", "lock"].indexOf(what) < 0 || !UUID.test(user)) {
+    if (["fine", "remove", "warn", "lock30", "lock", "mute7", "mute"].indexOf(what) < 0 || !UUID.test(user)) {
         fail("bad request", INVALID);
     }
     var r = readOne(nk, REPORT, key, user);
@@ -453,6 +536,12 @@ function rpcReportDecide(ctx, logger, nk, payload) {
         fail("already decided", NOT_FOUND);
     }
     var gone = [{ collection: REPORT, key: key, userId: user }];
+    if (r.kind === "chat") {
+        return decideChat(nk, user, key, what, gone);
+    }
+    if (r.kind === "guild") {
+        return decideGuild(nk, r, key, what, gone);
+    }
     if (what === "fine") {
         nk.multiUpdate([], [priv(FINE, key, NOBODY, {})].concat(r.hidden ? [mail(nk, user, "name_fine", { name: r.name })] : []), gone);
         return "{}";
@@ -467,18 +556,95 @@ function rpcReportDecide(ctx, logger, nk, payload) {
     return "{}";
 }
 
+function decideChat(nk, user, key, what, gone) {
+    var row = { collection: CHAT, key: key.slice(5), userId: user }, value = readOne(nk, CHAT, row.key, user);
+    if (what === "fine") {
+        nk.multiUpdate([], value === null ? [] : [priv(CHAT, row.key, user, { text: value.text, fine: true })], gone);
+        return "{}";
+    }
+    var writes = [record(nk, user, { chats: 1, warned: what === "warn" ? 1 : 0, suspended: what.slice(0, 4) === "mute" ? 1 : 0 })];
+    if (what.slice(0, 4) === "mute") {
+        var ban = banOf(nk, user);
+        ban.chat = what === "mute" ? FOREVER : Math.max(ban.chat, seconds() + 7 * 86400);
+        writes.push(priv(BAN, "main", user, ban), mail(nk, user, "muted", { until: ban.chat }));
+    } else {
+        writes.push(what === "warn" ? mail(nk, user, "warning", { about: "chat" }) : mail(nk, user, "chat_removed", {}));
+    }
+    nk.multiUpdate([], writes, gone.concat(value === null ? [] : [row]));
+    return "{}";
+}
+
+// Taking a guild's name away takes its tag too: we can't tell which one was meant. It gets a name from our
+// words and no tag until the leader picks new ones. With `warn` the leader is warned as well.
+function decideGuild(nk, r, key, what, gone) {
+    var blocked = [priv(REMOVED, "guild." + nameKey(r.name), NOBODY, {})].concat(r.tag === "" ? [] : [priv(REMOVED, "tag." + nameKey(r.tag), NOBODY, {})]);
+    if (what !== "fine" && what !== "remove" && what !== "warn") {
+        fail("bad request", INVALID);
+    }
+    var g = readOne(nk, GUILD, r.guild, NOBODY);
+    if (g === null || guildReportKey(r.guild, g) !== key) {  // gone, or renamed by themselves
+        nk.multiUpdate([], what === "fine" ? [priv(FINE, key, NOBODY, {})] : blocked, gone);
+        return "{}";
+    }
+    var given = "";
+    changeGuild(nk, r.guild, function (now) {
+        if (guildReportKey(r.guild, now) !== key) {
+            fail("busy, try again", UNAVAILABLE);
+        }
+        var leader = find(now.members, "role", LEADER).id, old = { name: now.name, tag: now.tag };
+        now.hidden = false;
+        if (what === "fine") {
+            return { writes: [priv(FINE, key, NOBODY, {})].concat(r.hidden ? [mail(nk, leader, "guild_fine", {})] : []), deletes: gone };
+        }
+        var b = new Uint8Array(nk.secureRandomBytes(4));
+        given = FIRST[b[0] % FIRST.length] + " " + SECOND[b[1] % SECOND.length] + " " + (100 + (b[2] * 256 + b[3]) % 900);
+        now.name = given;
+        now.tag = "";
+        var writes = blocked.concat(claimWrites(now, r.guild, old), [mail(nk, leader, "guild_removed", { name: given })]);
+        if (what === "warn") {
+            writes.push(mail(nk, leader, "warning", { about: "guild" }), record(nk, leader, { warned: 1 }));
+        }
+        return { writes: writes, deletes: gone.concat(claims(old)) };
+    });
+    return JSON.stringify(given === "" ? {} : { name: given });
+}
+
 // ---------------------------------------------------------------- mail
 
 // What we warn players about. The person sending one picks from these, so no message is written by hand.
 var WARNINGS = {
     name: { title: "A warning about your name", what: "using a name that breaks our rules", next: "we may stop you from choosing your own name" },
     cheating: { title: "A warning about cheating", what: "cheating in online matches", next: "we may stop you from playing online" },
-    trading: { title: "A warning about fixed matches", what: "agreeing with someone else who wins a match", next: "we may stop you from playing online" }
+    trading: { title: "A warning about fixed matches", what: "agreeing with someone else who wins a match", next: "we may stop you from playing online" },
+    chat: { title: "A warning about your messages", what: "writing something in guild chat that breaks our rules", next: "we may stop you from writing in chat" },
+    guild: { title: "A warning about your guild's name", what: "a guild name or tag that breaks our rules", next: "we may stop you from choosing names" }
+};
+
+// Messages that never change.
+var NOTES = {
+    guild_in: ["You're in!", "The guild you asked to join has accepted you. Open the Guild tab to say hello."],
+    guild_no: ["Your request to join a guild", "The guild you asked to join didn't accept you this time. There are more guilds in the Guild tab, or you can make your own."],
+    guild_out: ["You're no longer in your guild", "The guild's leader or an officer removed you. You can join another guild or make your own in the Guild tab."],
+    guild_lead: ["You now lead your guild", "You're the new leader. You can change the guild's name and banner, choose officers and decide who joins."],
+    guild_checking: ["We're checking your guild's name", "Some players told us your guild's name or tag isn't OK. Other players can't see them until we've looked.\n\nYou don't have to do anything. We'll write to you when we've decided."],
+    guild_fine: ["Your guild's name is fine", "We checked your guild's name and tag, and they're OK. Everyone can see them again.\n\nSorry for the trouble."],
+    chat_removed: ["We removed a message", "One of your messages in guild chat broke our rules, so we took it away.\n\nPlease keep the chat friendly for everyone."]
 };
 
 // Written here and not in the app, so a text can be changed or added without a new build.
 // Never repeat a removed name.
 function mailText(m) {
+    if (NOTES.hasOwnProperty(m.kind)) {
+        return { title: NOTES[m.kind][0], text: NOTES[m.kind][1] };
+    }
+    if (m.kind === "guild_removed") {
+        return { title: "We changed your guild's name", text: "Your guild's name or tag broke our rules, so we took both away. The guild is now called "
+            + m.name + ".\n\nYou can choose a new name and tag in the Guild tab." };
+    }
+    if (m.kind === "muted") {
+        return { title: "You can't write in guild chat" + (m.until === FOREVER ? " any more" : " for a while"), text: "You can't write in guild chat" + until(m.until)
+            + ". The reason is " + WARNINGS.chat.what + ".\n\nYou can still read the chat and play." };
+    }
     if (m.kind === "name_removed") {
         return { title: "We changed your name", text: "Your name broke our rules, so we took it away. We gave you the name "
             + m.name + " instead.\n\n" + (m.locked > 0 ? "You can't choose your own name" + until(m.locked) + "."
@@ -495,8 +661,8 @@ function mailText(m) {
         return { title: "You can't play online" + (m.until === FOREVER ? " any more" : " for a while"), text: suspendedText(m.about, m.until) };
     }
     if (m.kind === "ended") {
-        return { title: "Your suspension is over", text: "We ended it early. " + (m.online ? "You can play online again." : "")
-            + (m.online && m.name ? " " : "") + (m.name ? "You can choose your own name again, in Profile." : "") };
+        return { title: "Your suspension is over", text: "We ended it early. " + [m.online ? "You can play online again." : "",
+            m.name ? "You can choose your own name again, in Profile." : "", m.chat ? "You can write in guild chat again." : ""].filter(function (s) { return s !== ""; }).join(" ") };
     }
     if (m.kind === "warning" && WARNINGS[m.about]) {
         return { title: WARNINGS[m.about].title, text: "This is a warning for " + WARNINGS[m.about].what + ".\n\nPlease don't do it again. If you do, "
@@ -522,7 +688,7 @@ function rpcMailGet(ctx, logger, nk, payload) {
             out.push({ id: o.key, title: t.title, text: t.text, sent: o.value.sent, read: o.value.read > 0 });
         }
     });
-    return JSON.stringify({ mail: out });
+    return JSON.stringify({ mail: out, guild: guildNews(nk, user) });
 }
 
 function mailId(payload) {
@@ -561,6 +727,601 @@ function rpcPlayerWarn(ctx, logger, nk, payload) {
     var user = findPlayer(nk, d);
     nk.storageWrite([mail(nk, user, "warning", { about: d.about }), record(nk, user, { warned: 1 })]);
     return "{}";
+}
+
+// ---------------------------------------------------------------- guilds
+
+// A guild is one record with everyone in it, always changed with its version, so two people joining or
+// leaving at once can't undo each other. Each player has one MEMBER record: that's why nobody can be in
+// two guilds. Phones never see account IDs; they get `m`, a random code per member.
+//   {name, tag, open, banner, members: [{id, m, role, joined, quiet}], asks: [{id, m}], hidden, extra: {week, wins}}
+var LEADER = 2, OFFICER = 1;
+
+function seconds() {
+    return Math.floor(Date.now() / 1000);
+}
+
+function guildOf(nk, user) {  // the id of the guild they're in, or ""
+    var m = readOne(nk, MEMBER, "main", user);
+    return m !== null && !m.asked ? m.guild : "";
+}
+
+function needGuild(nk, user) {
+    var id = guildOf(nk, user);
+    if (id === "") {
+        fail("not in a guild", NOT_FOUND);
+    }
+    return id;
+}
+
+function find(list, field, value) {
+    for (var i = 0; i < list.length; i++) {
+        if (list[i][field] === value) {
+            return list[i];
+        }
+    }
+    return null;
+}
+
+// Reads the guild, lets `change(g)` alter it, and saves it together with the {writes, deletes} that returns.
+// Starts over if someone else changed it meanwhile. An empty guild is removed.
+function changeGuild(nk, id, change) {
+    for (var attempt = 0; attempt < 10; attempt++) {
+        var o = nk.storageRead([{ collection: GUILD, key: id, userId: NOBODY }]);
+        if (o.length === 0) {
+            fail("no such guild", NOT_FOUND);
+        }
+        var g = o[0].value, more = change(g) || {}, writes = more.writes || [], deletes = more.deletes || [];
+        if (g.members.length === 0) {
+            deletes.push({ collection: GUILD, key: id, userId: NOBODY, version: o[0].version });
+            g.asks.forEach(function (a) { deletes.push({ collection: MEMBER, key: "main", userId: a.id }); });
+            deletes = deletes.concat(claims(g));
+        } else {
+            var w = priv(GUILD, id, NOBODY, g);
+            w.version = o[0].version;
+            writes.push(w);
+        }
+        try {
+            nk.multiUpdate([], writes, deletes);
+        } catch (e) {
+            continue;
+        }
+        if (g.members.length === 0) {
+            nk.sqlExec("DELETE FROM storage WHERE collection IN ($1, $2) AND key LIKE $3", [CHAT, REPORT, "%" + id + "%"]);
+        }
+        return g;
+    }
+    fail("busy, try again", UNAVAILABLE);
+}
+
+// Names and tags have one owner each, like players' names.
+function claims(g) {
+    var out = [{ collection: CLAIM, key: "guild." + nameKey(g.name), userId: NOBODY }];
+    if (g.tag !== "") {
+        out.push({ collection: CLAIM, key: "tag." + nameKey(g.tag), userId: NOBODY });
+    }
+    return out;
+}
+
+function claimWrites(g, id, old) {
+    var had = old === null ? [] : claims(old).map(function (c) { return c.key; });
+    return claims(g).filter(function (c) { return had.indexOf(c.key) < 0; }).map(function (c) {
+        var w = priv(CLAIM, c.key, NOBODY, { guild: id });
+        w.version = "*";  // refused if another guild has it
+        return w;
+    });
+}
+
+function checkTitles(nk, name, tag) {
+    if (!nameAllowed(name, GUILD_NAME_MAX)) {
+        fail("name not allowed", INVALID);
+    }
+    var low = String(tag).toLowerCase();
+    if (typeof tag !== "string" || !/^[A-Z0-9]{2,4}$/.test(tag) || !/[A-Z]/.test(tag) || !cleanWords([low])
+        || BAD_TAGS.indexOf(low) >= 0 || OURS.indexOf(low) >= 0) {
+        fail("tag not allowed", BAD_TAG);
+    }
+    if (readOne(nk, REMOVED, "guild." + nameKey(name), NOBODY) !== null) {
+        fail("name not allowed", INVALID);
+    }
+    if (readOne(nk, REMOVED, "tag." + nameKey(tag), NOBODY) !== null) {
+        fail("tag not allowed", BAD_TAG);
+    }
+}
+
+function checkFree(nk, id, name, tag) {
+    var n = readOne(nk, CLAIM, "guild." + nameKey(name), NOBODY), t = readOne(nk, CLAIM, "tag." + nameKey(tag), NOBODY);
+    if (n !== null && n.guild !== id) {
+        fail("name taken", TAKEN);
+    }
+    if (t !== null && t.guild !== id) {
+        fail("tag taken", TAG_TAKEN);
+    }
+}
+
+function bannerOf(d) {
+    var b = d && typeof d === "object" ? d : {};
+    return { symbol: smallInt(b.symbol), pattern: smallInt(b.pattern), a: smallInt(b.a), b: smallInt(b.b) };
+}
+
+function newMember(nk, user, role) {
+    return { id: user, m: hex(nk.secureRandomBytes(4)), role: role, joined: seconds(), quiet: 0 };
+}
+
+// Counts against one limit, so nobody can flood us. Fails when it's used up.
+function limited(nk, what, user, most, sec) {
+    var used = nk.localcacheGet(what + ":" + user, 0);
+    if (used >= most) {
+        fail("too many, wait a while", TOO_MANY);
+    }
+    nk.localcachePut(what + ":" + user, used + 1, sec);
+}
+
+function mayName(nk, user) {
+    var locked = banOf(nk, user).name;
+    return locked > 0 ? JSON.stringify({ stop: "You can't name a guild" + until(locked) + "." }) : "";
+}
+
+// {name, tag, open, banner}. Codes as for a player's name; 12 / 6 with "tag" in the message are about the tag.
+function rpcGuildMake(ctx, logger, nk, payload) {
+    var user = needUser(ctx), d = parse(payload), stop = mayName(nk, user);
+    if (stop !== "") {
+        return stop;
+    }
+    limited(nk, "names", user, NAME_TRIES, WAIT_SEC);
+    var g = { name: d.name, tag: d.tag, open: d.open === true, banner: bannerOf(d.banner), members: [newMember(nk, user, LEADER)], asks: [],
+        hidden: false, extra: { week: 0, wins: 0 } };
+    checkTitles(nk, g.name, g.tag);
+    if (guildOf(nk, user) !== "") {
+        fail("already in a guild", DENIED);
+    }
+    cancelAsk(nk, user);
+    var id = hex(nk.secureRandomBytes(16));
+    checkFree(nk, id, g.name, g.tag);
+    var member = priv(MEMBER, "main", user, { guild: id, asked: false });
+    member.version = "*";
+    try {
+        nk.storageWrite([priv(GUILD, id, NOBODY, g), member].concat(claimWrites(g, id, null)));
+    } catch (e) {
+        checkFree(nk, id, g.name, g.tag);  // someone took it this very moment?
+        fail("busy, try again", UNAVAILABLE);
+    }
+    return "{}";
+}
+
+// {name, tag, open, banner}: the leader changes any of it.
+function rpcGuildEdit(ctx, logger, nk, payload) {
+    var user = needUser(ctx), d = parse(payload), id = needGuild(nk, user), banner = bannerOf(d.banner);
+    changeGuild(nk, id, function (g) {
+        needRole(g, user, LEADER);
+        var old = { name: g.name, tag: g.tag }, out = {};
+        if (d.name !== g.name || d.tag !== g.tag) {
+            var stop = mayName(nk, user);
+            if (stop !== "") {
+                fail("not allowed to name a guild", DENIED);
+            }
+            limited(nk, "names", user, NAME_TRIES, WAIT_SEC);
+            checkTitles(nk, d.name, d.tag);
+            checkFree(nk, id, d.name, d.tag);
+            g.name = d.name;
+            g.tag = d.tag;
+            g.hidden = false;
+            var now = claims(g).map(function (c) { return c.key; });
+            out = { writes: claimWrites(g, id, old), deletes: claims(old).filter(function (c) { return now.indexOf(c.key) < 0; }) };
+        }
+        g.open = d.open === true;
+        g.banner = banner;
+        return out;
+    });
+    return "{}";
+}
+
+function needRole(g, user, least) {
+    var me = find(g.members, "id", user);
+    if (me === null || me.role < least) {
+        fail("not allowed", DENIED);
+    }
+    return me;
+}
+
+function titles(g) {  // as everyone sees them: hidden while we check a reported name
+    return { name: g.hidden ? "" : g.name, tag: g.hidden ? "" : g.tag, banner: g.banner, open: g.open, size: g.members.length };
+}
+
+// {search}: up to 30 guilds with room first, then the biggest.
+function rpcGuildList(ctx, logger, nk, payload) {
+    needUser(ctx);
+    var q = String(parse(payload).search || "").replace(/[^A-Za-z0-9 .\-]/g, "").slice(0, GUILD_NAME_MAX);
+    var rows = nk.sqlQuery("SELECT key, value::text AS value FROM storage WHERE collection = $1 AND value->>'hidden' = 'false'"
+        + " AND (value->>'name' ILIKE $2 OR value->>'tag' ILIKE $3) ORDER BY jsonb_array_length(value->'members') >= $4::int,"
+        + " jsonb_array_length(value->'members') DESC, create_time LIMIT 30", [GUILD, "%" + q + "%", q + "%", GUILD_MOST]);
+    return JSON.stringify({ guilds: rows.map(function (r) { var t = titles(JSON.parse(r.value)); t.id = r.key; return t; }), most: GUILD_MOST });
+}
+
+function cancelAsk(nk, user) {
+    var m = readOne(nk, MEMBER, "main", user);
+    if (m === null || !m.asked) {
+        return;
+    }
+    var gone = [{ collection: MEMBER, key: "main", userId: user }];
+    try {
+        changeGuild(nk, m.guild, function (g) {
+            g.asks = g.asks.filter(function (a) { return a.id !== user; });
+            return { deletes: gone };
+        });
+    } catch (e) {
+        if (e.code !== NOT_FOUND) {
+            throw e;
+        }
+        nk.storageDelete(gone);
+    }
+}
+
+// {guild} -> {state: "in" or "asked"}
+function rpcGuildJoin(ctx, logger, nk, payload) {
+    var user = needUser(ctx), id = String(parse(payload).guild), state = "in";
+    if (!/^[0-9a-f]{32}$/.test(id)) {
+        fail("bad request", INVALID);
+    }
+    limited(nk, "joins", user, 30, WAIT_SEC);
+    if (guildOf(nk, user) !== "") {
+        fail("already in a guild", DENIED);
+    }
+    cancelAsk(nk, user);
+    changeGuild(nk, id, function (g) {
+        if (readOne(nk, MEMBER, "main", user) !== null) {
+            fail("already in a guild", DENIED);
+        }
+        state = g.open ? "in" : "asked";
+        if (g.open ? g.members.length >= GUILD_MOST : g.asks.length >= ASKS_MOST) {
+            fail("full", TOO_MANY);
+        }
+        (g.open ? g.members : g.asks).push(g.open ? newMember(nk, user, 0) : { id: user, m: hex(nk.secureRandomBytes(4)) });
+        var w = priv(MEMBER, "main", user, { guild: id, asked: !g.open });
+        w.version = "*";
+        return { writes: [w] };
+    });
+    return JSON.stringify({ state: state });
+}
+
+// Takes one member out of `g`. Their wins this week stay with the guild. A leader is followed by the
+// highest role, then whoever has been there longest.
+function takeOut(nk, g, member) {
+    var week = weekStart(), left = winsOf(nk, [member], week)[member.id] || 0;
+    g.extra = { week: week, wins: (g.extra.week === week ? g.extra.wins : 0) + left };
+    g.members = g.members.filter(function (x) { return x.m !== member.m; });
+    var out = { deletes: [{ collection: MEMBER, key: "main", userId: member.id }], writes: [] };
+    if (member.role === LEADER && g.members.length > 0) {
+        var next = g.members.slice().sort(function (a, b) { return b.role - a.role || a.joined - b.joined; })[0];
+        next.role = LEADER;
+        out.writes.push(mail(nk, next.id, "guild_lead", {}));
+    }
+    return out;
+}
+
+function leaveGuild(nk, user) {
+    cancelAsk(nk, user);
+    var id = guildOf(nk, user);
+    if (id !== "") {
+        changeGuild(nk, id, function (g) {
+            var me = find(g.members, "id", user);
+            return me === null ? { deletes: [{ collection: MEMBER, key: "main", userId: user }] } : takeOut(nk, g, me);
+        });
+    }
+}
+
+// Also takes back a request to join.
+function rpcGuildLeave(ctx, logger, nk, payload) {
+    leaveGuild(nk, needUser(ctx));
+    return "{}";
+}
+
+// {m, what}: accept and refuse are for people asking to join; the rest for members. Officers can't touch
+// each other or the leader.
+function rpcGuildAct(ctx, logger, nk, payload) {
+    var user = needUser(ctx), d = parse(payload), what = d.what;
+    changeGuild(nk, needGuild(nk, user), function (g) {
+        var me = needRole(g, user, OFFICER);
+        if (what === "accept" || what === "refuse") {
+            var ask = find(g.asks, "m", d.m);
+            if (ask === null) {
+                fail("no longer asking", NOT_FOUND);
+            }
+            g.asks = g.asks.filter(function (a) { return a.m !== d.m; });
+            if (what === "refuse") {
+                return { deletes: [{ collection: MEMBER, key: "main", userId: ask.id }], writes: [mail(nk, ask.id, "guild_no", {})] };
+            }
+            if (g.members.length >= GUILD_MOST) {
+                fail("full", TOO_MANY);
+            }
+            g.members.push(newMember(nk, ask.id, 0));
+            return { writes: [priv(MEMBER, "main", ask.id, { guild: guildOf(nk, user), asked: false }), mail(nk, ask.id, "guild_in", {})] };
+        }
+        var them = find(g.members, "m", d.m);
+        if (them === null) {
+            fail("no longer a member", NOT_FOUND);
+        }
+        if (them.role >= me.role || (["promote", "demote", "lead"].indexOf(what) >= 0 && me.role !== LEADER)) {
+            fail("not allowed", DENIED);
+        }
+        if (what === "kick") {
+            var out = takeOut(nk, g, them);
+            out.writes.push(mail(nk, them.id, "guild_out", {}));
+            return out;
+        } else if (what === "promote" || what === "demote") {
+            them.role = what === "promote" ? OFFICER : 0;
+        } else if (what === "lead") {
+            them.role = LEADER;
+            me.role = OFFICER;
+            return { writes: [mail(nk, them.id, "guild_lead", {})] };
+        } else if (what === "quiet" || what === "unquiet") {
+            them.quiet = what === "quiet" ? seconds() + 86400 : 0;
+        } else {
+            fail("bad request", INVALID);
+        }
+    });
+    return "{}";
+}
+
+// Weeks start on Monday, 00:00 UTC. (1970 began on a Thursday.)
+function weekStart() {
+    var day = Math.floor(seconds() / 86400);
+    return (day - (day + 3) % 7) * 86400;
+}
+
+// {account: online wins this week, since they joined}. Friendly matches don't count.
+function winsOf(nk, members, week) {
+    var out = {}, list = members.map(function (m) { return { id: m.id, since: Math.max(week, m.joined) }; });
+    nk.sqlQuery("SELECT h.user_id::text AS account, count(*)::int AS wins FROM jsonb_to_recordset($1::jsonb) AS m(id uuid, since bigint)"
+        + " JOIN storage h ON h.collection = 'history' AND h.user_id = m.id WHERE h.value->>'result' = 'wins' AND h.value->>'friendly' IS NULL"
+        + " AND (h.value->>'ended')::bigint >= m.since GROUP BY h.user_id", [JSON.stringify(list)]).forEach(function (r) { out[r.account] = Number(r.wins); });
+    return out;
+}
+
+// Everything the guild screen shows. {state: none | asked | in, ...}
+function rpcGuildGet(ctx, logger, nk, payload) {
+    var user = needUser(ctx), mine = readOne(nk, MEMBER, "main", user);
+    var g = mine === null ? null : readOne(nk, GUILD, mine.guild, NOBODY);
+    if (g === null) {
+        return JSON.stringify({ state: "none" });
+    }
+    if (mine.asked) {
+        return JSON.stringify({ state: "asked", guild: titles(g) });
+    }
+    var me = find(g.members, "id", user), week = weekStart(), wins = winsOf(nk, g.members, week);
+    var names = publicNames(nk, g.members.concat(me.role > 0 ? g.asks : []).map(function (x) { return x.id; }));
+    var total = (g.extra.week === week ? g.extra.wins : 0) + g.members.reduce(function (n, x) { return n + (wins[x.id] || 0); }, 0);
+    var guild = titles(g);
+    if (me.role === LEADER) {  // the leader still sees a hidden name
+        guild.name = g.name;
+        guild.tag = g.tag;
+    }
+    return JSON.stringify({
+        state: "in", guild: guild, role: me.role, most: GUILD_MOST, week: { wins: total, goal: goalFor(total), ends: week + 7 * 86400 },
+        members: g.members.map(function (x) {
+            return { m: x.m, name: names[x.id] || "", role: x.role, wins: wins[x.id] || 0, me: x.id === user, quiet: x.quiet > seconds(),
+                online: nk.localcacheGet("seen:" + x.id, false) };
+        }).sort(function (a, b) { return b.role - a.role || b.wins - a.wins; }),
+        asks: me.role > 0 ? g.asks.map(function (x) { return { m: x.m, name: names[x.id] || "" }; }) : []
+    });
+}
+
+// The next step to reach. It only depends on wins, so a new member never moves the goal away.
+function goalFor(wins) {
+    for (var i = 0; i < GOALS.length; i++) {
+        if (wins < GOALS[i]) {
+            return GOALS[i];
+        }
+    }
+    return (Math.floor(wins / 500) + 1) * 500;
+}
+
+// What the menu needs to know every few seconds: sent along with the Mail.
+function guildNews(nk, user) {
+    nk.localcachePut("seen:" + user, true, 45);
+    var id = guildOf(nk, user), out = { last: "", asks: 0, call: null };
+    if (id === "") {
+        return out;
+    }
+    var blocked = blocksOf(nk, user);
+    out.last = (chatRows(nk, id, 10).filter(function (r) { return r.account !== user && !blocked[r.account] && !r.value.hidden; })[0] || { id: "" }).id;
+    var g = readOne(nk, GUILD, id, NOBODY), me = g === null ? null : find(g.members, "id", user);
+    out.asks = me !== null && me.role > 0 ? g.asks.length : 0;
+    var call = readOne(nk, FRIENDLY, "in", user);
+    if (call !== null && !call.taken && call.at > seconds() - CALL_SEC && !blocked[call.from]) {
+        out.call = { room: call.room, name: publicNames(nk, [call.from])[call.from] || "" };
+    }
+    return out;
+}
+
+// ---------------------------------------------------------------- guild chat
+
+// Each message is one record owned by its writer, so it goes with their account. Key: guild "." time "." random;
+// phones get the part after the guild and can only use it in their own.
+function chatRows(nk, guild, most) {
+    return nk.sqlQuery("SELECT key, user_id::text AS account, value::text AS value FROM storage WHERE collection = $1 AND key LIKE $2 ORDER BY key DESC LIMIT $3::int",
+        [CHAT, guild + ".%", most]).map(function (r) { return { id: r.key.slice(33), account: r.account, value: JSON.parse(r.value) }; });
+}
+
+function messageOf(nk, guild, id) {
+    if (typeof id !== "string" || !/^[0-9]{13}\.[0-9a-f]{8}$/.test(id)) {
+        fail("bad request", INVALID);
+    }
+    var r = nk.sqlQuery("SELECT user_id::text AS account, value::text AS value FROM storage WHERE collection = $1 AND key = $2", [CHAT, guild + "." + id]);
+    if (r.length === 0) {
+        fail("no such message", NOT_FOUND);
+    }
+    return { id: id, key: guild + "." + id, account: r[0].account, value: JSON.parse(r[0].value) };
+}
+
+// {stamp} -> the last 50 messages, newest first; {same: true} if nothing changed since that stamp.
+function rpcChatGet(ctx, logger, nk, payload) {
+    var user = needUser(ctx), id = needGuild(nk, user), blocked = blocksOf(nk, user), roles = {}, codes = {};
+    (readOne(nk, GUILD, id, NOBODY) || { members: [] }).members.forEach(function (m) { roles[m.id] = m.role; codes[m.id] = m.m; });
+    var rows = chatRows(nk, id, 50).filter(function (r) { return r.account === user || (!r.value.hidden && !blocked[r.account]); });
+    var writers = rows.map(function (r) { return r.account; }).filter(function (a, i, all) { return all.indexOf(a) === i; });
+    var names = publicNames(nk, writers);
+    var out = {
+        chat: rows.map(function (r) {
+            return { id: r.id, m: codes[r.account] || "", name: names[r.account] || "", role: roles[r.account] || 0, mine: r.account === user, text: r.value.text, at: Number(r.id.slice(0, 10)) };
+        })
+    };
+    var stamp = nk.md5Hash(JSON.stringify(out));
+    if (parse(payload).stamp === stamp) {
+        return JSON.stringify({ same: true });
+    }
+    out.stamp = stamp;
+    return JSON.stringify(out);
+}
+
+// {text}. 400 = the filter refused it. {stop: why} = this player can't write now.
+function rpcChatSend(ctx, logger, nk, payload) {
+    var user = needUser(ctx), id = needGuild(nk, user), text = parse(payload).text;
+    var ban = banOf(nk, user), g = readOne(nk, GUILD, id, NOBODY), me = g === null ? null : find(g.members, "id", user);
+    if (ban.chat > 0) {
+        return JSON.stringify({ stop: "You can't write in guild chat" + until(ban.chat) + "." });
+    }
+    if (me === null || me.quiet > seconds()) {
+        return JSON.stringify({ stop: "Your guild's leader or an officer has muted you for up to a day." });
+    }
+    text = typeof text === "string" ? text.replace(/\s+/g, " ").trim() : "";
+    if (!chatAllowed(text)) {
+        fail("message not allowed", INVALID);
+    }
+    limited(nk, "chatgap", user, 1, 2);
+    limited(nk, "chat" + Math.floor(seconds() / 60), user, 12, 61);
+    nk.storageWrite([priv(CHAT, id + "." + Date.now() + "." + hex(nk.secureRandomBytes(4)), user, { text: text })]);
+    return "{}";
+}
+
+// {id}: your own, or as leader or officer one by someone below you.
+function rpcChatDelete(ctx, logger, nk, payload) {
+    var user = needUser(ctx), id = needGuild(nk, user), msg = messageOf(nk, id, parse(payload).id);
+    if (msg.account !== user) {
+        var g = readOne(nk, GUILD, id, NOBODY), them = find(g.members, "id", msg.account);
+        if (needRole(g, user, OFFICER).role <= (them === null ? 0 : them.role)) {
+            fail("not allowed", DENIED);
+        }
+    }
+    nk.storageDelete([{ collection: CHAT, key: msg.key, userId: msg.account }]);
+    return "{}";
+}
+
+// {id}. The report keeps its own copy with the messages around it, so deleting the message doesn't help.
+function rpcChatReport(ctx, logger, nk, payload) {
+    var user = needUser(ctx), id = needGuild(nk, user), msg = messageOf(nk, id, parse(payload).id);
+    limited(nk, "reports", user, REPORTS_MOST, WAIT_SEC);
+    if (msg.account === user || msg.value.fine) {
+        return "{}";
+    }
+    addReport(nk, user, msg.account, msg.account, "chat." + msg.key, function () {
+        var rows = chatRows(nk, id, 200).reverse(), at = rows.map(function (r) { return r.id; }).indexOf(msg.id);
+        return {
+            kind: "chat", name: namesOf(nk, [msg.account])[msg.account] || "", text: msg.value.text,
+            around: rows.slice(Math.max(0, at - 5), at + 4).map(function (r) { return { them: r.account === msg.account, it: r.id === msg.id, text: r.value.text }; })
+        };
+    }, function () {
+        msg.value.hidden = true;
+        return [priv(CHAT, msg.key, msg.account, msg.value)];
+    });
+    return "{}";
+}
+
+// ---------------------------------------------------------------- blocking
+
+// {account: true} for everyone this player has blocked.
+function blocksOf(nk, user) {
+    var out = {};
+    (nk.storageList(user, BLOCK, 100).objects || []).forEach(function (o) { out[o.key] = true; });
+    return out;
+}
+
+function blockCode(nk, user, other) {  // for phones, instead of the account ID
+    return nk.sha256Hash(user + ":" + other).slice(0, 16);
+}
+
+// {m: member} or {id: message} blocks its owner. They aren't told.
+function rpcBlockAdd(ctx, logger, nk, payload) {
+    var user = needUser(ctx), d = parse(payload), id = needGuild(nk, user), g = readOne(nk, GUILD, id, NOBODY);
+    var them = typeof d.m === "string" ? find(g.members, "m", d.m) : { id: messageOf(nk, id, d.id).account };
+    if (them === null) {
+        fail("no longer a member", NOT_FOUND);
+    }
+    if (them.id === user || Object.keys(blocksOf(nk, user)).length >= 100) {
+        fail("can't block", TOO_MANY);
+    }
+    nk.storageWrite([priv(BLOCK, them.id, user, {})]);
+    return "{}";
+}
+
+function rpcBlocksGet(ctx, logger, nk, payload) {
+    var user = needUser(ctx), ids = Object.keys(blocksOf(nk, user)), names = publicNames(nk, ids);
+    return JSON.stringify({ blocks: ids.map(function (id) { return { who: blockCode(nk, user, id), name: names[id] || "" }; }) });
+}
+
+// {who: from blocks_get}
+function rpcBlockEnd(ctx, logger, nk, payload) {
+    var user = needUser(ctx), who = parse(payload).who;
+    var ids = Object.keys(blocksOf(nk, user)).filter(function (id) { return blockCode(nk, user, id) === who; });
+    nk.storageDelete(ids.map(function (id) { return { collection: BLOCK, key: id, userId: user }; }));
+    return "{}";
+}
+
+// ---------------------------------------------------------------- friendly matches
+
+// A challenge is two records with the same `room`: "out" for who asked, "in" for who was asked. Both get a
+// ticket for that room, and the match server puts the two tickets of a room together.
+
+// {m} -> {room}
+function rpcFriendlyAsk(ctx, logger, nk, payload) {
+    var user = needUser(ctx), g = readOne(nk, GUILD, needGuild(nk, user), NOBODY), them = find(g.members, "m", parse(payload).m);
+    if (them === null || them.id === user) {
+        fail("no longer a member", NOT_FOUND);
+    }
+    limited(nk, "calls", user, 20, WAIT_SEC);
+    var room = hex(nk.secureRandomBytes(16)), at = seconds();
+    nk.storageWrite([priv(FRIENDLY, "out", user, { room: room, to: them.id, at: at, state: "asked" }), priv(FRIENDLY, "in", them.id, { room: room, from: user, at: at, taken: false })]);
+    return JSON.stringify({ room: room });
+}
+
+// {room}: the one who asked cancels, or the other says no.
+function rpcFriendlyEnd(ctx, logger, nk, payload) {
+    var user = needUser(ctx), room = parse(payload).room, out = readOne(nk, FRIENDLY, "out", user), into = readOne(nk, FRIENDLY, "in", user);
+    if (out !== null && out.room === room) {
+        var theirs = readOne(nk, FRIENDLY, "in", out.to);
+        nk.storageDelete([{ collection: FRIENDLY, key: "out", userId: user }].concat(
+            theirs !== null && theirs.room === room ? [{ collection: FRIENDLY, key: "in", userId: out.to }] : []));
+    } else if (into !== null && into.room === room) {
+        nk.storageDelete([{ collection: FRIENDLY, key: "in", userId: user }]);
+        var asked = readOne(nk, FRIENDLY, "out", into.from);
+        if (asked !== null && asked.room === room) {
+            asked.state = "no";
+            nk.storageWrite([priv(FRIENDLY, "out", into.from, asked)]);
+        }
+    }
+    return "{}";
+}
+
+// {room} -> {state: asked | yes | no}, for the one who asked. No answer in time counts as no.
+function rpcFriendlyGet(ctx, logger, nk, payload) {
+    var user = needUser(ctx), out = readOne(nk, FRIENDLY, "out", user);
+    var on = out !== null && out.room === parse(payload).room;
+    return JSON.stringify({ state: !on || (out.state === "asked" && out.at < seconds() - CALL_SEC) ? "no" : out.state });
+}
+
+// For a ticket: may this player enter the room? If they were asked, this is their yes.
+function enterRoom(nk, user, room) {
+    var out = readOne(nk, FRIENDLY, "out", user), into = readOne(nk, FRIENDLY, "in", user), fresh = seconds() - CALL_SEC;
+    if (out !== null && out.room === room && out.state !== "no" && out.at >= fresh) {
+        return;
+    }
+    var asked = into !== null && into.room === room && into.at >= fresh ? readOne(nk, FRIENDLY, "out", into.from) : null;
+    if (asked === null || asked.room !== room) {
+        fail("challenge over", NOT_FOUND);
+    }
+    into.taken = true;
+    asked.state = "yes";
+    nk.storageWrite([priv(FRIENDLY, "in", user, into), priv(FRIENDLY, "out", into.from, asked)]);
 }
 
 // ---------------------------------------------------------------- setup and recovery
@@ -650,6 +1411,8 @@ function rpcAccountDelete(ctx, logger, nk, payload) {
     nk.sqlExec("UPDATE storage m SET value = replace(m.value::text, $2, $3)::jsonb FROM storage mine"
         + " WHERE mine.collection = 'history' AND mine.user_id = $1::uuid AND m.collection = 'match'"
         + " AND m.key = mine.value->>'match'", [user, user, NOBODY]);
+    leaveGuild(nk, user);
+    nk.sqlExec("DELETE FROM storage WHERE (collection = $1 AND key = $2) OR (collection = $3 AND (value->>'from' = $2 OR value->>'to' = $2))", [BLOCK, user, FRIENDLY]);
     var code = readOne(nk, RECOVERY, "current", user);
     if (code !== null) {
         nk.storageDelete([{ collection: RECOVERY, key: code.hash, userId: NOBODY }]);
@@ -669,20 +1432,26 @@ function hex(buffer) {
 }
 
 // Proof for the match server of who this player is and what they play with. It says only what this
-// server has saved, so a phone can't claim another account or gear. Works once, for a minute.
+// server has saved, so a phone can't claim another account or gear. Works once, for a minute. {room} for a friendly match.
 function rpcMatchTicket(ctx, logger, nk, payload) {
     var user = needUser(ctx);
     var ban = banOf(nk, user);
     if (ban.online > 0) {
         return JSON.stringify({ suspended: true, text: suspendedText(ban.about, ban.online) });
     }
-    var setup = readOne(nk, SETUP, "main", user);
+    var setup = readOne(nk, SETUP, "main", user), room = parse(payload).room;
     if (setup === null) {
         fail("no setup saved yet", NOT_FOUND);
     }
+    if (room !== undefined) {
+        enterRoom(nk, user, room);
+    }
+    var guild = guildOf(nk, user), g = guild === "" ? null : readOne(nk, GUILD, guild, NOBODY);
     var now = Math.floor(Date.now() / 1000);
     var body = nk.base64UrlEncode(JSON.stringify({
         account: user, name: publicNames(nk, [user])[user] || "", look: setup.look, arena: setup.arena, weapon: setup.weapon, ability: setup.ability,
+        tag: g === null ? "" : titles(g).tag, room: room || "",
+        mutes: Object.keys(blocksOf(nk, user)).map(function (id) { return id.replace(/-/g, "").slice(0, 12); }),  // whose phrases not to pass on
         made: now, until: now + TICKET_SEC, id: hex(nk.secureRandomBytes(16))
     }), false);
     return JSON.stringify({ ticket: body + "." + hex(nk.hmacSha256Hash(body, ctx.env.ticket_key)) });
@@ -724,6 +1493,9 @@ function rpcMatchResult(ctx, logger, nk, payload) {
         left: [count(d.left[0] + 1, 1000001) - 1, count(d.left[1] + 1, 1000001) - 1], ended: ended,
         sim: count(d.sim, 1000000), hash: count(d.hash, 4294967295), desyncs: count(d.desyncs, 1000000)
     };
+    if (d.friendly === true) {
+        match.friendly = true;  // kept, but not counted in anyone's totals
+    }
     for (var attempt = 0; attempt < 5; attempt++) {
         if (readOne(nk, MATCH, d.id, NOBODY) !== null) {
             return JSON.stringify({ repeated: true });
@@ -744,8 +1516,11 @@ function rpcMatchResult(ctx, logger, nk, payload) {
             // Counting down makes the newest match sort first.
             writes.push(priv(HISTORY, ("0000000000" + (9999999999 - ended)).slice(-10) + "-" + d.id, match.players[p], {
                 match: d.id, opponent: match.players[1 - p] === NOBODY ? "" : match.players[1 - p], result: score, weapon: match.weapons[p], opponent_weapon: match.weapons[1 - p],
-                ticks: match.ticks, left: match.left[p] >= 0, ended: ended
+                ticks: match.ticks, left: match.left[p] >= 0, ended: ended, friendly: match.friendly  // undefined isn't stored
             }));
+            if (match.friendly) {
+                continue;
+            }
             var now = nk.storageRead([{ collection: TOTALS, key: "main", userId: match.players[p] }]);
             var totals = now.length > 0 ? now[0].value : { all: emptyScore(), weapons: {}, left: 0 };
             var w = String(match.weapons[p]);
@@ -794,7 +1569,7 @@ function rpcStatsGet(ctx, logger, nk, payload) {
         recent: recent.map(function (m) {
             return {
                 match: m.match, opponent: names[m.opponent] || "", deleted: names[m.opponent] === undefined, result: m.result, weapon: m.weapon,
-                opponent_weapon: m.opponent_weapon, ticks: m.ticks, left: m.left, ended: m.ended
+                opponent_weapon: m.opponent_weapon, ticks: m.ticks, left: m.left, ended: m.ended, friendly: m.friendly === true
             };
         })
     });
@@ -812,6 +1587,24 @@ function InitModule(ctx, logger, nk, initializer) {
     initializer.registerRpc("match_ticket", rpcMatchTicket);
     initializer.registerRpc("stats_get", rpcStatsGet);
     initializer.registerRpc("report_name", rpcReportName);
+    initializer.registerRpc("guild_get", rpcGuildGet);
+    initializer.registerRpc("guild_list", rpcGuildList);
+    initializer.registerRpc("guild_make", rpcGuildMake);
+    initializer.registerRpc("guild_edit", rpcGuildEdit);
+    initializer.registerRpc("guild_join", rpcGuildJoin);
+    initializer.registerRpc("guild_leave", rpcGuildLeave);
+    initializer.registerRpc("guild_act", rpcGuildAct);
+    initializer.registerRpc("chat_get", rpcChatGet);
+    initializer.registerRpc("chat_send", rpcChatSend);
+    initializer.registerRpc("chat_delete", rpcChatDelete);
+    initializer.registerRpc("chat_report", rpcChatReport);
+    initializer.registerRpc("report_guild", rpcReportGuild);
+    initializer.registerRpc("block_add", rpcBlockAdd);
+    initializer.registerRpc("blocks_get", rpcBlocksGet);
+    initializer.registerRpc("block_end", rpcBlockEnd);
+    initializer.registerRpc("friendly_ask", rpcFriendlyAsk);
+    initializer.registerRpc("friendly_end", rpcFriendlyEnd);
+    initializer.registerRpc("friendly_get", rpcFriendlyGet);
     initializer.registerRpc("mail_get", rpcMailGet);
     initializer.registerRpc("mail_read", rpcMailRead);
     initializer.registerRpc("mail_delete", rpcMailDelete);

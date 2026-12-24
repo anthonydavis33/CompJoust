@@ -9,8 +9,9 @@ extends Control
 signal play_pressed(mode: String)  ## "online" or "bot" (bot level: `bot_level`)
 signal tab_selected(tab: String)
 signal mail_pressed
+signal call_answered(call: Dictionary, yes: bool)  ## to a challenge from a guild member
 
-const TABS := [["home", "HOME"], ["profile", "PROFILE"], ["replays", "REPLAYS"], ["settings", "SETTINGS"]]
+const TABS := [["home", "HOME"], ["guild", "GUILD"], ["profile", "PROFILE"], ["replays", "REPLAYS"], ["settings", "SETTINGS"]]
 const TOP_H := 30.0
 const TAB_H := 36.0
 const MENU_CFG := "user://menu.cfg"
@@ -29,6 +30,8 @@ var tab := "home"
 var mode := "online"
 var unread := -1  ## unread Mail, on the envelope beside your name; -1 = no account, no envelope
 
+var guild := -1  ## 1 = something new in the Guild tab, 0 = nothing; -1 = no account, no tab
+var _call: PanelContainer
 var _who: Button  ## your name, top left
 var _mail: Button
 var _mail_glow: Tween
@@ -149,6 +152,8 @@ func _build_tab_bar() -> void:
 	bar.size = Vector2(ArenaView.W, TAB_H)
 	add_child(bar)
 	for t in TABS:
+		if t[0] == "guild" and guild < 0:
+			continue
 		var b := Button.new()
 		b.text = t[1]
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -157,6 +162,48 @@ func _build_tab_bar() -> void:
 		b.pressed.connect(func() -> void: select_tab(id))
 		bar.add_child(b)
 		_tab_buttons[id] = b
+	show_guild(guild)
+
+
+## A gold dot on the Guild tab.
+func show_guild(news: int) -> void:
+	guild = news
+	if not _tab_buttons.has("guild"):
+		return
+	var b: Button = _tab_buttons["guild"]
+	if not b.has_meta("dot"):
+		b.set_meta("dot", true)
+		b.draw.connect(func() -> void:
+			if guild > 0:
+				b.draw_circle(Vector2(b.size.x - 22, 12), 6.0, Color.WHITE)
+				b.draw_circle(Vector2(b.size.x - 22, 12), 5.0, Color(0.88, 0.1, 0.1)))
+	b.queue_redraw()
+
+
+## "Bold Goose wants a friendly match", on every tab until it's answered or over. null = none.
+func show_call(call: Variant) -> void:
+	if _call != null:
+		_call.queue_free()
+		_call = null
+	if not call is Dictionary:
+		return
+	_call = PanelContainer.new()
+	_call.add_theme_stylebox_override("panel", UiStyle.box(UiStyle.NAVY, UiStyle.GOLD, 3))
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	_call.add_child(row)
+	var l := Label.new()
+	l.text = "%s wants a friendly match!" % (str(call["name"]) if str(call["name"]) != "" else "Someone in your guild")
+	row.add_child(l)
+	for a in [["Play", true], ["Not now", false]]:
+		var b := Button.new()
+		b.text = a[0]
+		b.custom_minimum_size = Vector2(80, 30)
+		b.pressed.connect(func() -> void: call_answered.emit(call, a[1]))
+		row.add_child(b)
+	add_child(_call)
+	_call.reset_size()
+	_call.position = Vector2((ArenaView.W - _call.size.x) / 2, TOP_H + 6)
 
 
 ## Show a tab: Home is built here; the rest by main.gd (tab_selected) into `content`.
