@@ -14,6 +14,8 @@ var tunables: SimTunables
 var match_seed := 0
 var match_id := 0
 var accounts: Array = ["", ""]  ## account ids, when the server uses accounts
+var tourney := false  ## for the guilds' Grand Tourney
+var bot: BotInputSource = null  ## plays player 2, when no opponent turned up: its inputs are made here, as the sim gets there
 var friendly := false  ## a challenge between guild members: not counted in anyone's totals
 var record := ""  ## the account server's id for this match; the players get it to report each other's names
 var state: MatchState
@@ -53,8 +55,13 @@ func receive_inputs(p: int, start: int, inputs: PackedByteArray) -> void:
 ## Step the authoritative sim as far as both logs allow. Returns new desyncs found.
 func advance() -> Array:
 	_pad_gone()
-	var n := mini(logs[0].size(), logs[1].size())
-	while state.tick < n and state.result == MatchState.RESULT_NONE:
+	while state.tick < logs[0].size() and state.result == MatchState.RESULT_NONE:
+		if bot != null and logs[1].size() == state.tick:
+			var lg := logs[1]  # packed arrays are values
+			lg.append(bot.poll(state, tunables, 1) & SimInput.MASK)
+			logs[1] = lg
+		if state.tick >= logs[1].size():
+			break
 		SimStep.step(state, tunables, logs[0][state.tick], logs[1][state.tick])
 		if state.tick % RollbackSession.HASH_INTERVAL == 0:
 			_hashes[state.tick] = state.checksum()
@@ -94,9 +101,9 @@ func leave(p: int) -> void:
 	_pad_gone()
 
 
-## Both players gone: nobody is left to play it out.
+## Every person gone: nobody is left to play it out.
 func abandoned() -> bool:
-	return gone[0] and gone[1]
+	return gone[0] and (gone[1] or bot != null)
 
 
 ## Extend a gone player's log with NONE up to the other player's, and mirror the other's

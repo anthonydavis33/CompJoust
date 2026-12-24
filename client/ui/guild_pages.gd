@@ -12,6 +12,9 @@ const ROLES := ["", "Officer", "Leader"]
 ## The server only knows these by number (backend/fwso.js GUILD_KINDS, GUILD_LANGS): add new ones at the end.
 const KINDS := ["Casual", "Competitive", "Social", "New players"]
 const LANGS := ["English", "Español", "Français", "Deutsch", "Português", "Italiano", "Other"]
+## What each guild level brings (GuildBanner.LOCKS, and the server's rules). Only looks.
+const LEVELS := [[2, "Axe symbol"], [3, "Banner emote: wave your guild's banner in matches"], [4, "Chakram symbol"], [5, "Silver banner pole, Slant pattern"],
+	[6, "Great Helm symbol"], [7, "Warhorse symbol"], [8, "Chevron pattern"], [10, "Gold banner pole, Dragon symbol"], [12, "Griffin symbol"], [15, "Void Worm symbol"]]
 const OFFLINE := "Can't reach the server. Try again."
 const BAD := Color(1, 0.6, 0.5)
 const GOOD := Color(0.45, 0.95, 0.5)
@@ -263,6 +266,14 @@ func _guild(box: VBoxContainer) -> void:
 	n.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	n.custom_minimum_size.x = 130
 	_label(names, about(g), 11, UiStyle.MUTED)
+	var xp: Dictionary = _info["xp"]
+	var lv := _small(left, "Level %d" % g["level"] + ("   %d / %d" % [xp["have"], xp["need"]] if int(xp["need"]) > 0 else "")
+		+ ("   Trophies: %d" % g["trophies"] if int(g["trophies"]) > 0 else ""), show_levels, 186)
+	lv.tooltip_text = ""
+	var t: Dictionary = _info["tourney"]
+	var tb := _small(left, "Grand Tourney: " + ("play now!" if t["play"] and t["signed"] else "under way" if t["play"] else "signed up" if t["signed"] else "sign up!"), show_tourney, 186)
+	if t["play"] == t["signed"]:  # something to do: play, or sign up
+		tb.add_theme_stylebox_override("normal", UiStyle.box(UiStyle.PANEL, UiStyle.GOLD))
 	var week: Dictionary = _info["week"]
 	_label(left, "THIS WEEK'S GOAL", 11, UiStyle.GOLD)
 	var bar := ProgressBar.new()
@@ -476,7 +487,7 @@ const EDIT_NOTES := {
 func show_edit(g: Dictionary) -> void:
 	var fresh := g.is_empty()
 	var box := pages._page("Make a guild" if fresh else "Change your guild", 540)
-	var b := {"symbol": randi() % GuildBanner.SYMBOLS.size(), "pattern": randi() % GuildBanner.PATTERNS.size(), "a": 5, "b": 2}
+	var b := {"symbol": randi() % 12, "pattern": randi() % 5, "a": 5, "b": 2}
 	if not fresh:
 		for k in b:
 			b[k] = int(g["banner"][k])
@@ -511,6 +522,8 @@ func show_edit(g: Dictionary) -> void:
 			view.queue_redraw()
 		var step := func(by: int) -> void:
 			b[p[0]] = posmod(b[p[0]] + by, p[1])
+			while not GuildBanner.unlocked(p[0], b[p[0]], int(g.get("level", 1))):
+				b[p[0]] = posmod(b[p[0]] + by, p[1])
 			show_pick.call()
 		_small(line, "<", step.bind(-1), 34)
 		what.custom_minimum_size.x = 90
@@ -552,6 +565,149 @@ func show_edit(g: Dictionary) -> void:
 			return
 		note.add_theme_color_override("font_color", BAD)
 		note.text = str(r["data"]["stop"]) if r["data"].has("stop") else str(EDIT_NOTES.get(int(r["data"].get("code", 0)), OFFLINE if r["code"] == 0 else "That didn't work. Try again.")))
+
+
+# ---------------------------------------------------------------- levels
+
+func show_levels() -> void:
+	var g: Dictionary = _info["guild"]
+	var box := pages._page("%s: level %d" % [title(g), g["level"]], 460)
+	pages._text(box, "Online wins and Grand Tourneys raise your guild's level. It never goes down.", 11, UiStyle.MUTED)
+	var rows := _scroll(box, Vector2(460, 200))
+	for l: Array in LEVELS:
+		var row := HBoxContainer.new()
+		rows.add_child(row)
+		var have := int(g["level"]) >= int(l[0])
+		_label(row, "Level %d" % l[0], 12, UiStyle.GOLD if have else UiStyle.MUTED, 70)
+		_label(row, l[1], 12, UiStyle.TEXT if have else UiStyle.MUTED, 320)
+		_label(row, "Yours" if have else "", 11, GOOD)
+	pages._button(pages._row(box), "Back", _back_to_tab, 100)
+
+
+# ---------------------------------------------------------------- Grand Tourney
+
+const RUN_WEAPONS := [0, 1, 3]
+const RESULTS := {"wins": "Won", "losses": "Lost", "draws": "Draw", "abandoned": "Left"}
+
+
+static func _left(sec: int) -> String:
+	return "%d d %d h" % [sec / 86400, sec % 86400 / 3600] if sec >= 86400 else "%d h %d min" % [sec / 3600, sec % 3600 / 60]
+
+
+func show_tourney() -> void:
+	var box := pages._page("Grand Tourney", 600)
+	var body := VBoxContainer.new()
+	body.add_theme_constant_override("separation", 6)
+	box.add_child(body)
+	var note := pages._text(box, "Loading ...", 11, UiStyle.MUTED)
+	pages._button(pages._row(box), "Back", _back_to_tab, 100)
+	var shown := ""
+	while is_instance_valid(body) and body.is_inside_tree():  # the race goes on while you watch
+		var r := await account.ask("tourney_get", {})
+		if not is_instance_valid(body) or not body.is_inside_tree():
+			return
+		if r["ok"]:
+			note.text = ""
+			var d: Dictionary = r["data"].duplicate()
+			d["left"] = int(d["left"]) / 60
+			if str(d) != shown:
+				shown = str(d)
+				for c in body.get_children():
+					body.remove_child(c)
+					c.queue_free()
+				_tourney(body, r["data"], note)
+		elif int(r["code"]) == 404:
+			_back_to_tab()  # no longer in a guild
+			return
+		elif shown == "":
+			note.text = OFFLINE
+		await get_tree().create_timer(4.0).timeout
+
+
+func _tourney(box: VBoxContainer, d: Dictionary, note: Label) -> void:
+	box.custom_minimum_size.x = 600
+	if d["play"] and d["signed"]:
+		_race(box, d)
+		_run_cards(box, d)
+		return
+	pages._text(box, "Race up to 4 other guilds from Thursday to Sunday (UTC).\nEveryone has 2 runs a day. A run is 3 matches, one with each weapon.\n"
+		+ "A win brings 100 points, a loss still 40, and winning all three 100 more.\nOnly a guild's 10 best runs a day count, so small guilds can win too.", 13)
+	if d["last"] is Dictionary:
+		var l: Dictionary = d["last"]
+		pages._text(box, "Last time: %s with %d points" % ["place %d of %d" % [l["place"], l["of"]] if int(l["of"]) > 1 else "on your own", l["points"]], 12, UiStyle.MUTED)
+	if d["play"]:
+		pages._text(box, "Your guild didn't sign up for this one. The next sign-up opens in %s." % _left(int(d["left"])), 13, UiStyle.GOLD)
+	elif d["signed"]:
+		pages._text(box, "Your guild is signed up! It starts in %s." % _left(int(d["left"])), 14, GOOD)
+	elif int(d["role"]) > 0:
+		pages._button(pages._row(box), "Sign up our guild", func() -> void:
+			_do(note, "tourney_sign", {}, show_tourney, {404: "Sign-up has just closed."}), 200)
+		pages._text(box, "Sign-up closes in %s." % _left(int(d["left"])), 12, UiStyle.MUTED)
+	else:
+		pages._text(box, "Your leader or an officer can sign you up. That closes in %s." % _left(int(d["left"])), 13, UiStyle.GOLD)
+
+
+## Each guild's banner on its way along the tilt to the flag at the end.
+func _race(box: VBoxContainer, d: Dictionary) -> void:
+	var goal := 1000.0
+	for g: Dictionary in d["group"]:
+		while float(g["points"]) > goal * 0.9:
+			goal *= 1.5
+	var lanes := Control.new()
+	lanes.custom_minimum_size = Vector2(600, 30 * d["group"].size() + 2)
+	lanes.draw.connect(func() -> void:
+		var font := ThemeDB.fallback_font
+		for i in d["group"].size():
+			var g: Dictionary = d["group"][i]
+			var y: float = 30.0 * i
+			var col := UiStyle.GOLD if g["me"] else UiStyle.TEXT
+			lanes.draw_style_box(UiStyle.box(UiStyle.NAVY if not g["me"] else UiStyle.PANEL, UiStyle.GOLD if g["me"] else UiStyle.EDGE, 1, 4), Rect2(196, y + 2, 330, 26))
+			lanes.draw_line(Vector2(204, y + 23), Vector2(518, y + 23), Color("8a5a2b"), 2.0)  # the tilt's rail
+			for k in 6:  # the finish
+				lanes.draw_rect(Rect2(512 + (k % 2) * 5, y + 4 + (k / 2) * 7, 5, 7), Color.WHITE if (k % 2 + k / 2) % 2 == 0 else Color(0.08, 0.08, 0.12))
+			lanes.draw_string(font, Vector2(0, y + 19), "%d. %s" % [i + 1, title(g)], HORIZONTAL_ALIGNMENT_LEFT, 190, 12, col)
+			lanes.draw_string(font, Vector2(532, y + 19), str(int(g["points"])), HORIZONTAL_ALIGNMENT_RIGHT, 62, 13, col)
+			if g["banner"] is Dictionary:
+				GuildBanner.paint(lanes, g["banner"], Vector2(204 + 288 * float(g["points"]) / goal, y + 4), 17))
+	box.add_child(lanes)
+	pages._text(box, "Day %d of 4, ends in %s" % [d["day"], _left(int(d["left"]))], 11, UiStyle.MUTED)
+
+
+func _run_cards(box: VBoxContainer, d: Dictionary) -> void:
+	var games := {}
+	for x: Dictionary in d["run"]:
+		games[int(x["w"])] = x
+	var says := "You joined after the Tourney began. You're in from the next one on!" if d["late"] else \
+		"That's all your runs for today. New ones start at midnight UTC." if not d["open"] else \
+		"Your run: %d points so far. Pick a weapon you haven't used yet." % d["points"] if not games.is_empty() else \
+		"%d run%s left today. Pick a weapon to begin!" % [d["runs"], "" if int(d["runs"]) == 1 else "s"]
+	pages._text(box, says, 13, UiStyle.GOLD)
+	var row := pages._row(box)
+	if not d["late"]:
+		for w: int in RUN_WEAPONS:
+			var kit: String = Kit.WEAPONS[w][0]
+			var x: Dictionary = games.get(w, {})
+			var b := pages._button(row, kit + ("\n%s +%d" % [RESULTS[x["r"]], x["p"]] if not x.is_empty() else "\nPlay"),
+				func() -> void: main.show_online("", true, {}, w), 118)
+			b.icon = load("res://art/arsenal/icon_%s.png" % kit.to_lower())
+			b.custom_minimum_size.y = 40
+			b.disabled = not x.is_empty() or not d["open"]
+	var who := pages._button(row, "Who\nscored", func() -> void: _scorers(d["players"]), 76)
+	who.custom_minimum_size.y = 40
+
+
+func _scorers(players: Array) -> void:
+	var box := pages._page("Your guild's points this Tourney", 420)
+	pages._text(box, "All runs together. Only the 10 best runs a day count for the guild.", 11, UiStyle.MUTED)
+	var rows := _scroll(box, Vector2(420, 200))
+	if players.is_empty():
+		_label(rows, "Nobody has played yet. Be the first!", 13, UiStyle.MUTED)
+	for x: Dictionary in players:
+		var row := HBoxContainer.new()
+		rows.add_child(row)
+		_label(row, who(x) + (" (you)" if x["me"] else ""), 13, UiStyle.GOLD if x["me"] else UiStyle.TEXT, 300)
+		_label(row, "%d" % x["points"], 13)
+	pages._button(pages._row(box), "Back", show_tourney, 100)
 
 
 # ---------------------------------------------------------------- friendly matches

@@ -12,18 +12,25 @@ extends Node
 ## there (AccountGate). Without it anyone can join under a typed name, and nothing is kept.
 ##
 ## Players with a ticket for the same room (a friendly match) are paired with each other and nobody else.
+## Grand Tourney players are paired with each other, never within one guild: first with a rival from their
+## own group, after RIVAL_MS with anyone, and after _bot_ms (--botwait=SEC) with a bot, tagged [BOT], that runs here.
 ##
 ## Logs one line per event to stdout (and so to journald when run as a service). Players are
 ## logged as connection numbers (#12) or account ids: never addresses or names.
 
 const TIMEOUT_MS := 3000  ## no packets from a player in a match for this long = they left
 const MAX_PEERS := 64
+const RIVAL_MS := 10000
+const BOT_NAMES := ["Straw Knight", "Hay Baron", "Sir Stuffed", "Dame Dummy", "Old Quintain"]
 
 var port := NetProtocol.DEFAULT_PORT
 var tunables: SimTunables
 var _host: ENetConnection
 var _waiting: ENetPacketPeer = null
 var _rooms := {}  ## room -> the peer waiting there
+var _tourney: Array[ENetPacketPeer] = []  ## waiting for a Tourney match, longest first
+var _tourney_ms := 0
+var _bot_ms := 30000
 var _info := {}  ## peer -> {hello, match, player, last_ms}
 var _next_id := 1
 var _next_conn := 1
@@ -36,6 +43,8 @@ func start(p_port: int, t: SimTunables) -> bool:
 	port = p_port
 	tunables = t
 	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--botwait="):
+			_bot_ms = int(a.get_slice("=", 1)) * 1000
 		if a.begins_with("--accounts="):
 			_gate = AccountGate.new()
 			add_child(_gate)
@@ -80,6 +89,9 @@ func _process(_delta: float) -> void:
 					_on_packet(peer, pkt, ev[3])
 	_check_timeouts()
 	var now := Time.get_ticks_msec()
+	if not _tourney.is_empty() and now - _tourney_ms >= 250:
+		_tourney_ms = now
+		_pair_tourney(now)
 	if _beacon != null and now - _beacon_ms >= NetProtocol.BEACON_MS:
 		_beacon_ms = now
 		_beacon.put_packet(NetProtocol.beacon(port))  # best effort: no LAN, no harm
@@ -123,6 +135,12 @@ func _on_hello(peer: ENetPacketPeer, hello: Dictionary) -> void:
 		if not _only_connection(peer, hello["account"]):
 			return
 	_info[peer]["hello"] = hello
+	if not hello.get("tourney", {}).is_empty() and _gate != null:
+		_info[peer]["since"] = Time.get_ticks_msec()
+		_tourney.append(peer)
+		_send(peer, NetProtocol.control(NetProtocol.WAITING))
+		_log("%s waiting for a Tourney match" % _addr(peer))
+		return
 	var room := str(hello.get("room", "")) if _gate != null else ""
 	if room != "":
 		var first: ENetPacketPeer = _rooms.get(room)
@@ -144,6 +162,27 @@ func _on_hello(peer: ENetPacketPeer, hello: Dictionary) -> void:
 	_start_match(a, peer)
 
 
+## Rivals from the same group first, then anyone from another guild, then a bot.
+func _pair_tourney(now: int) -> void:
+	for rivals_only: bool in [true, false]:
+		for a: ENetPacketPeer in _tourney.duplicate():
+			for b: ENetPacketPeer in _tourney.duplicate():
+				if a == b or not (a in _tourney and b in _tourney):
+					continue
+				var sa: Dictionary = _info[a]["hello"]["tourney"]
+				var sb: Dictionary = _info[b]["hello"]["tourney"]
+				var waited := now - mini(_info[a]["since"], _info[b]["since"])
+				if sa["guild"] == sb["guild"] or (sa["group"] != sb["group"] and (rivals_only or waited < RIVAL_MS)):
+					continue
+				_tourney.erase(a)
+				_tourney.erase(b)
+				_start_match(a, b)
+	for a: ENetPacketPeer in _tourney.duplicate():
+		if now - int(_info[a]["since"]) >= _bot_ms:
+			_tourney.erase(a)
+			_start_match(a, null)
+
+
 func _reject(peer: ENetPacketPeer, why: String) -> void:
 	_send(peer, NetProtocol.control(NetProtocol.REJECT, {"reason": why}))
 	peer.peer_disconnect_later()
@@ -163,10 +202,12 @@ func _only_connection(peer: ENetPacketPeer, account: String) -> bool:
 	return true
 
 
+## `b` null: against a bot.
 func _start_match(a: ENetPacketPeer, b: ENetPacketPeer) -> void:
 	var seed := randi() & 0x7FFFFFFF
 	var peers := [a, b]
-	var hellos: Array = [_info[a]["hello"], _info[b]["hello"]]
+	var bot := {"name": BOT_NAMES.pick_random(), "tag": "BOT", "loadout": Cosmetics.random_loadout(), "kit": Kit.random_kit()}
+	var hellos: Array = [_info[a]["hello"], _info[b]["hello"] if b != null else bot]
 	# Each player's kit (weapon + ability) is part of this match's config.
 	var mt := tunables.copy()
 	mt.kit_p1 = SimStep.offered_kit(int(hellos[0].get("kit", 0)))
@@ -175,13 +216,16 @@ func _start_match(a: ENetPacketPeer, b: ENetPacketPeer) -> void:
 	m.accounts = [str(hellos[0].get("account", "")), str(hellos[1].get("account", ""))]
 	if _gate != null:
 		m.friendly = str(hellos[0].get("room", "")) != ""
+		m.tourney = not hellos[0].get("tourney", {}).is_empty()
 		m.record = Crypto.new().generate_random_bytes(16).hex_encode()
+	if b == null:
+		m.bot = BotInputSource.new(randi(), BotInputSource.MEDIUM)
 	_next_id += 1
 	var most := Profile.MAX_LEN if _gate == null else Profile.MAX_SHOWN
 	var names: Array = [Profile.sanitize(str(hellos[0].get("name", "")), most), Profile.sanitize(str(hellos[1].get("name", "")), most)]
 	var tags: Array = hellos.map(func(h: Dictionary) -> String: return Profile.sanitize(str(h.get("tag", "")), 4) if _gate != null else "")
 	var now := Time.get_ticks_msec()
-	for p in 2:
+	for p in (2 if b != null else 1):
 		_info[peers[p]]["match"] = m
 		_info[peers[p]]["player"] = p
 		_info[peers[p]]["phrases"].new_round()
@@ -190,8 +234,10 @@ func _start_match(a: ENetPacketPeer, b: ENetPacketPeer) -> void:
 			"player": p, "seed": seed, "tunables": mt.to_sim_dict(), "match_id": m.match_id,
 			"opponent_loadout": hellos[1 - p].get("loadout", {}), "arena": hellos[0].get("arena", {}),
 			"opponent_name": names[1 - p], "opponent_tag": tags[1 - p], "tag": tags[p],
+			"tourney": m.tourney, "bot": b == null, "cheer": hellos[p].get("cheer", false), "banner": hellos[p].get("banner"),
+			"opponent_banner": hellos[1 - p].get("banner"),
 		}))
-	_log("match %d start: %s (P1) vs %s (P2), seed %d" % [m.match_id, _addr(a), _addr(b), seed])
+	_log("match %d start: %s (P1) vs %s (P2), seed %d" % [m.match_id, _addr(a), _addr(b) if b != null else "a bot", seed])
 
 
 func _on_input(peer: ENetPacketPeer, pkt: PackedByteArray) -> void:
@@ -203,6 +249,9 @@ func _on_input(peer: ENetPacketPeer, pkt: PackedByteArray) -> void:
 	var p: int = inf["player"]
 	m.reported_tick[p] = d["a"]
 	m.opp_acked[p] = maxi(m.opp_acked[p], d["b"])
+	if m.bot != null:
+		m.reported_tick[1] = d["a"]  # the bot is never ahead or behind
+		m.opp_acked[1] = m.logs[0].size()
 	m.receive_inputs(p, d["start"], d["inputs"])
 	_relay(m)
 
@@ -259,6 +308,8 @@ func _on_say(peer: ENetPacketPeer, id: Variant) -> void:
 	var other: ENetPacketPeer = _peer_of(m, 1 - int(inf["player"])) if m != null else inf.get("partner")
 	if other == null or not _info.has(other) or not Phrases.valid(id):
 		return
+	if id == Phrases.BANNER and not inf["hello"].get("cheer", false):
+		return  # their guild hasn't unlocked it
 	if str(inf["hello"].get("account", "")).replace("-", "").left(12) in _info[other]["hello"].get("mutes", []) and _gate != null:
 		return  # blocked by the other player; neither is told
 	if (inf["phrases"] as Phrases).take(Time.get_ticks_msec()):
@@ -271,7 +322,7 @@ func _on_rematch(peer: ENetPacketPeer) -> void:
 	if inf["match"] != null:
 		return
 	var other: ENetPacketPeer = inf.get("partner")
-	if other == null or not _info.has(other) or _info[other]["match"] != null:
+	if other == null or not _info.has(other) or _info[other]["match"] != null or not inf["hello"].get("tourney", {}).is_empty():
 		_send(peer, NetProtocol.control(NetProtocol.OPPONENT_LEFT, {"in_match": false}))
 		return
 	if _gate != null and (_gate.stopped(inf["hello"]["account"]) or _gate.stopped(_info[other]["hello"]["account"])):
@@ -301,6 +352,7 @@ func _on_disconnect(peer: ENetPacketPeer) -> void:
 	_log("disconnect %s" % inf["addr"])
 	if _waiting == peer:
 		_waiting = null
+	_tourney.erase(peer)
 	var room := str(inf["hello"].get("room", ""))
 	if _rooms.get(room) == peer:
 		_rooms.erase(room)
@@ -310,7 +362,7 @@ func _on_disconnect(peer: ENetPacketPeer) -> void:
 		var p: int = inf["player"]
 		m.leave(p)
 		if m.abandoned():
-			_log("match %d abandoned: both players left" % m.match_id)
+			_log("match %d abandoned: nobody left" % m.match_id)
 			if _gate != null:
 				_gate.report(m, m.accounts)
 			return

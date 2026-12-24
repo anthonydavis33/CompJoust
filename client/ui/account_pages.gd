@@ -337,7 +337,7 @@ func _recent(list: Array) -> Control:
 		_cell(row, "FRIENDLY" if m["friendly"] else res[0], UiStyle.MUTED if m["friendly"] else res[1], 11, 60)
 		var who := str(m["opponent"])
 		if who == "":
-			who = "Deleted player" if m["deleted"] else "Unnamed player"
+			who = "Tourney bot" if m.get("bot", false) else "Deleted player" if m["deleted"] else "Unnamed player"
 		_cell(row, who, UiStyle.TEXT if not m["deleted"] else UiStyle.MUTED, 11, 124).clip_text = true
 		_cell(row, "%s v %s" % [_weapon(m["weapon"]), _weapon(m["opponent_weapon"])], UiStyle.MUTED, 10, 98)
 		_cell(row, ago(int(Time.get_unix_time_from_system()) - int(m["ended"])), UiStyle.MUTED, 10, 34)

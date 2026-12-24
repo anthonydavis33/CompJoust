@@ -7,7 +7,7 @@ One part: python tools/backend_test.py accounts|names|matches
 """
 import base64, hashlib, hmac, json, os, re, secrets, shutil, subprocess, sys, threading, time, urllib.error, urllib.parse, urllib.request
 from concurrent.futures import ThreadPoolExecutor
-PARTS = {"accounts": "--test", "matches": "--test2", "names": "--test3", "guilds": "--test4"}
+PARTS = {"accounts": "--test", "matches": "--test2", "names": "--test3", "guilds": "--test4", "tourney": "--test5"}
 PART = next((a for a in sys.argv[1:] if a in PARTS), "")
 sys.argv.append(PARTS.get(PART, "--test"))
 import backend as B
@@ -506,7 +506,7 @@ def guilds_test():
     lee, ola, max_, zed = P("Leader Lee"), P("Officer Ola"), P("Member Max"), P("Outsider Zed")
     code = [make(lee, n, t) for n, t in (("ab", "OWL"), ("Porn Owls", "OWL"), ("Night Owls", "KKK"), ("Night Owls", "owl"), ("Night Owls", "TOOLONG"), ("Night Owls", "12"), (5, "OWL"), ("Night Owls", None))]
     check("rude or malformed guild names and tags are refused", [c[0] for c in code] == [400] * 8 and why(code[2]) == 11 and guild(lee)["state"] == "none", code)
-    check("a guild can be made", make(lee, "Night Owls", "OWL")[0] == 200 and guild(lee)["guild"] == {"name": "Night Owls", "tag": "OWL", "open": True, "banner": BANNER, "size": 1, "kind": 0, "lang": 0, "days": 0}, guild(lee))
+    check("a guild can be made", make(lee, "Night Owls", "OWL")[0] == 200 and guild(lee)["guild"] == {"name": "Night Owls", "tag": "OWL", "open": True, "banner": {**BANNER, "trim": 0}, "size": 1, "kind": 0, "lang": 0, "days": 0, "level": 1, "trophies": 0}, guild(lee))
     n, tg = make(zed, "night-owls", "ABC"), make(zed, "Day Owls", "0WL")
     check("names and tags have one owner, look-alikes too", (n[0], why(n), tg[0], why(tg)) == (409, 6, 409, 10), (n, tg))
     check("one guild each", make(lee, "Second Guild", "TWO")[0] == 403)
@@ -649,6 +649,136 @@ def chat_test():
     sql("UPDATE storage SET create_time = now() - interval '31 days' WHERE collection IN ('chat', 'friendly')")
     n = server("cleanup", {})[1]
     check("chat goes after 30 days", n["chat"] >= 2 and n["friendly"] >= 0 and texts(bob) == [], n)
+
+
+def tourney_test():
+    clock = lambda to: server("tourney_clock", {"to": to})
+    tg = lambda p: p.rpc("tourney_get")[1]
+    seat = lambda p, w: p.rpc("match_ticket", {"tourney": w})
+    body = lambda r: json.loads(base64.urlsafe_b64decode((lambda b: b + "=" * (-len(b) % 4))(r[1]["ticket"].split(".")[0])))
+
+    def joust(a, b, weapons=(0, 0), outcome="p1", **more):
+        return server("match_result", {"id": secrets.token_hex(16), "players": [a.id, b.id if b else ""], "weapons": weapons, "abilities": [0, 0], "outcome": outcome, "ticks": 1000,
+                                       "left": [-1, -1], "ended": int(time.time()), "sim": 13, "hash": 5, "desyncs": 0, "tourney": True, "bot": b is None, **more})
+
+    # Guild levels.
+    ann, bob, cid = P("Tilt Ann"), P("Tilt Bob"), P("Tilt Cid")
+    make(ann, "Red Lances", "RED"), make(bob, "Blue Shields", "BLU")
+    red = gid(ann, "Red Lances")
+    cid.rpc("guild_join", {"guild": red})
+    lv = lambda p: (guild(p)["guild"]["level"], guild(p)["xp"]["have"], guild(p)["xp"]["need"])
+    edit = lambda p, **b: p.rpc("guild_edit", {"name": "Red Lances", "tag": "RED", "open": True, "banner": {**BANNER, **b}})[0]
+    check("a new guild is level 1", lv(ann) == (1, 0, 200), guild(ann))
+    won(ann, bob), won(ann, cid), won(ann, bob, friendly=True)
+    check("a win brings experience, not one against your own guild", lv(ann) == (1, 10, 200), guild(ann))
+    xp = lambda n: sql(f"UPDATE storage SET value = jsonb_set(value, '{{xp}}', '{n}') WHERE collection='guild' AND key='{red}'")
+    codes = [edit(ann, symbol=12), edit(ann, pattern=5), edit(ann, symbol=64), edit(ann, symbol=11)]
+    xp(590)
+    codes += [edit(ann, symbol=12), edit(ann, symbol=13), guild(ann)["guild"]["banner"]["trim"]]
+    won(ann, bob)
+    codes += [guild(ann)["guild"]["level"]]
+    xp(2000)
+    codes += [edit(ann, pattern=5), guild(ann)["guild"]["banner"]["trim"]]
+    check("levels unlock banner parts, and only then", codes == [403, 403, 400, 200, 200, 403, 0, 3, 200, 1], codes)
+    sql(f"UPDATE storage SET value = jsonb_set(value, '{{won}}', jsonb_set(value->'won', '{{xp}}', '1000')) WHERE collection='guild' AND key='{red}'")
+    won(ann, bob)
+    check("only so much experience from wins a week", lv(ann)[1] == 0, lv(ann))
+    check("nobody can call their guild BOT", make(cid, "Real Humans", "BOT")[0] in (400, 403) and make(P("Bot Ted"), "Real Humans", "BOT")[0] == 400)
+
+    # Signing up, and the groups.
+    clock("sign")
+    check("only officers and the leader sign up", cid.rpc("tourney_sign")[0] == 403 and not tg(ann)["signed"] and ann.rpc("tourney_sign")[0] == 200 and tg(cid)["signed"] and not tg(cid)["play"], tg(cid))
+    more = [P(f"Lead {c}") for c in "abcdef"]
+    for i, p in enumerate([bob] + more):
+        if i:
+            make(p, f"Rival Guild {'ABCDEF'[i - 1]}", f"R{'ABCDEF'[i - 1]}")
+    for p in [bob] + more[:5]:
+        p.rpc("tourney_sign")
+    for p in (ann, bob, cid, *more):
+        p.rpc("setup_save", {"look": {}, "arena": {}, "weapon": 0, "ability": 0})
+    check("no Tourney match before Thursday", seat(ann, 0)[0] == 404)
+    clock("play")
+    with ThreadPoolExecutor(6) as ex:  # everyone looks the moment it starts
+        see = list(ex.map(tg, [ann, bob] + more[:5]))
+    check("7 guilds: a group of 4 and one of 3, the same for everyone", sorted(len(s["group"]) for s in see) == [3, 3, 3, 4, 4, 4, 4] and all(sum(g["me"] for g in s["group"]) == 1 for s in see), [len(s["group"]) for s in see])
+    check("sign-up is over, and those who didn't sign up can't play", more[5].rpc("tourney_sign")[0] == 404 and seat(more[5], 0)[0] == 404 and not tg(more[5])["signed"])
+    time.sleep(1.1)
+    late = P("Late Lena")
+    late.rpc("guild_join", {"guild": red})
+    late.rpc("setup_save", {"look": {}, "arena": {}, "weapon": 0, "ability": 0})
+    check("whoever joins now plays from the next one on", tg(late)["late"] and seat(late, 0)[0] == 404)
+    t = body(seat(ann, 3))
+    check("the ticket carries the weapon, the guild and the group", t["weapon"] == 3 and t["tourney"]["guild"] == red and re.fullmatch(r"\d+\.[01]", t["tourney"]["group"]) and t["cheer"], t)
+    check("no made-up weapons", [seat(ann, w)[0] for w in (2, 7, "0", None, -1)] == [404] * 5)
+
+    # Runs and points.
+    had = tg(ann)
+    joust(ann, bob, (0, 1)), joust(ann, bob, (0, 0))
+    a, b = tg(ann), tg(bob)
+    check("a win is 100, a loss 40; the same weapon twice doesn't count", had["runs"] == 2 and a["points"] == 100 and [x["w"] for x in a["run"]] == [0] and b["points"] == 80 and seat(ann, 0)[0] == 404, (a, b))
+    joust(ann, bob, (1, 3), "draw"), joust(ann, bob, (3, 0))
+    a = tg(ann)
+    check("a full run; then the second one", a["runs"] == 1 and a["points"] == 0 if not a["run"] else a["points"] == 270 and a["runs"] == 1, a)
+    joust(ann, None, (0, 1)), joust(ann, None, (1, 1), "p2"), joust(ann, bob, (3, 1), "p1", left=[500, -1])
+    a = tg(ann)
+    check("bots bring half, leaving nothing, and 2 runs are all for today", not a["open"] and a["points"] == 70 and a["runs"] == 0 and seat(ann, 0)[0] == 404 and [x["p"] for x in a["run"]] == [50, 20, 0], a)
+    mine = lambda p: next(g for g in tg(p)["group"] if g["me"])
+    check("the guild has the sum", mine(ann)["points"] == 340 and tg(cid)["players"] == [{"name": "Tilt Ann", "points": 340, "me": False}], tg(cid))
+    s = ann.rpc("stats_get")[1]
+    check("bot matches change no totals or weekly wins", sum(s["totals"]["all"].values()) == 5 + 1 + 8 and sum(m["bot"] for m in s["recent"]) == 2 and guild(ann)["week"]["wins"] == 8, (s["totals"], guild(ann)["week"]))
+    clock("day")
+    for w in (0, 1, 3):
+        joust(cid, None, (w, 0))
+    check("winning all three brings 100 more; new runs each day", tg(cid)["group"] and next(p for p in tg(cid)["players"] if p["me"])["points"] == 250 and tg(ann)["runs"] == 2 and tg(ann)["day"] == 2, tg(cid))
+    joust(late, bob, (0, 0))
+    check("a late member's match brings nothing", mine(ann)["points"] == 590)
+    crew = [P(f"Crew {c}") for c in "abcde"]
+    sql(f"""INSERT INTO storage (collection, key, user_id, value, version, read, write) SELECT 'tourney_run', r.key, u.id, jsonb_build_object('guild', '{red}', 'runs', jsonb_build_array(
+        jsonb_build_object('day', 5, 'games', '[{{"w":0,"r":"wins","p":100}},{{"w":1,"r":"losses","p":0}}, {{"w":3,"r":"losses","p":0}}]'::jsonb), jsonb_build_object('day', 5, 'games', '[{{"w":0,"r":"draws","p":70}}]'::jsonb))), 'x', 0, 0
+        FROM users u, (SELECT DISTINCT key FROM storage WHERE collection='tourney_run') r WHERE u.id IN ({",".join("'" + p.id + "'" for p in crew)})""")
+    first = mine(ann)["points"]
+    sql("UPDATE storage SET value = jsonb_set(value, '{runs}', (value->'runs') || (value->'runs')) WHERE collection='tourney_run' AND version='x'")
+    check("only the 10 best runs of a day count", first == 590 + 5 * 100 + 5 * 70 and mine(ann)["points"] == 590 + 10 * 100, (first, mine(ann)["points"]))
+    won(cid, bob)
+    lee = guild(ann)["xp"]["have"]
+
+    # The end.
+    clock("end")
+    with ThreadPoolExecutor(6) as ex:
+        see = list(ex.map(guild, [ann, bob, cid] + more[:5]))
+    g = see[0]
+    last = tg(ann)["last"]
+    check("paid out once: place, trophy, experience, a Mail to who played", last["place"] == 1 and last["points"] == 1590 and g["guild"]["trophies"] == 1 and g["xp"]["have"] == lee + 159 + 500
+          and ann.mail().count("Your guild won its Grand Tourney!") == 1 and cid.mail().count("Your guild won its Grand Tourney!") == 1 and not late.mail(), (last, g["guild"], g["xp"], lee, ann.mail()))
+    check("the other group has its own winner; no points, no prize or Mail", see[1]["guild"]["trophies"] == 1 and not any(m.mail() or guild(m)["guild"]["trophies"] or guild(m)["xp"]["have"] for m in more[:5]), see[1]["guild"])
+    server("cleanup", {})
+    check("and never twice", guild(ann)["guild"]["trophies"] == 1 and len(ann.mail()) == 1 and not tg(ann)["signed"] and not tg(ann)["play"])
+    check("a phone can't move the clock", ann.rpc("tourney_clock", {"to": "end"})[0] == 403)
+
+    # Two real games, and a bot.
+    more_ = (f"--matchserver=127.0.0.1:{B.MATCH_PORT}",)
+    B.start_match("--short", "--botwait=3")
+    for n, x in (("ta", "Ada"), ("tb", "Ben")):
+        ready(phone(n, f"name:Tourney {x}", "sync")[-1]["user"])
+    ui = lambda n, *s, **k: phone(n, *s, script="account_screens", more=more_, **k)
+    with ThreadPoolExecutor(2) as ex:
+        r = list(ex.map(lambda x: ui(x[0], "tutorial", "restart", "press:GUILD", "press:Make a guild", f"guildname:{x[1]}", "press:Make it!", "press:Grand Tourney: sign up!", "press:Sign up our guild", "see:Your guild is signed up", "press:Back",
+                                     "see:Grand Tourney: signed up", "press:Level 1   0 / 200", "see:Chakram symbol", "press:Back"), (("ta", "Ada Team,ADA"), ("tb", "Ben Team,BEN"))))
+    check("screens: sign up, levels", all(x["ok"] for x in r[0] + r[1]), [x for x in r[0] + r[1] if not x["ok"]])
+    clock("play")
+    with ThreadPoolExecutor(2) as ex:
+        r = list(ex.map(lambda x: ui(x[0], "press:GUILD", "press:Grand Tourney: play now!", f"press:{x[1]}", "match", "result", "see:points for your guild", "press:Back to the Tourney", "see:Your run: ", sec=100), (("ta", "LANCE"), ("tb", "AXE"))))
+    check("two rivals meet, each with the weapon they picked", all(x["ok"] for x in r[0] + r[1]) and r[0][3]["out"] == "[ADA] Tourney Ada|[BEN] Tourney Ben", [x for x in r[0] + r[1] if not x["ok"] or x["step"] == "match"])
+    r = ui("ta", "press:GUILD", "press:Grand Tourney: play now!", "press:CHAKRAM", "match", "result", "see:points for your guild", "press:Back to the Tourney", "see:Your run: ", "press:Who", "see:Tourney Ada (you)", sec=100)
+    check("nobody there: a bot that says so", all(x["ok"] for x in r) and "|[BOT] " in r[3]["out"], [x for x in r if not x["ok"] or x["step"] == "match"])
+    wait_for(lambda: len(stats("ta")[1]["recent"]) >= 7, 10)
+    s = stats("ta")[1]
+    check("the bot match is kept as one, with the server and the phone agreeing", s and s["recent"][0]["bot"] and s["recent"][0]["weapon"] == 3 and not s["recent"][1]["bot"] and s["recent"][1]["weapon"] == 0
+          and "DESYNC" not in match_log() and "ERROR" not in match_log(), s)
+    x, y = (body(p.rpc("match_ticket", {}))["tourney"] for p in (ann, bob))
+    check("an ordinary ticket has no seat", x is None and y is None)
+    clock("real")
+    check("back to the real week", not sql("SELECT key FROM storage WHERE collection LIKE 'tourney%'"))
 
 
 def friendly_test():
@@ -905,7 +1035,7 @@ def matches_test():
     old = lambda c, days: sql(f"UPDATE storage SET create_time = now() - interval '{days} days' WHERE collection='{c}' AND key LIKE '%{done['id']}'")
     old("recording", 31), old("match", 89), old("history", 91)
     n = server("cleanup", {})[1]
-    check("old data is dropped on time", n == {"match": 0, "history": 2, "recording": 1, "mail": 0, "chat": 0, "friendly": 0, "guilds": 0}, n)
+    check("old data is dropped on time", n == {"match": 0, "history": 2, "recording": 1, "mail": 0, "chat": 0, "friendly": 0, "guilds": 0, "tourney": 0, "tourney_run": 0}, n)
 
 
 def tickets_test():
@@ -980,6 +1110,8 @@ def main():
             mail_test()
             reports_test()
             codes = delete_test()
+        elif PART == "tourney":
+            tourney_test()
         elif PART == "guilds":
             spam_test()
             guilds_test()

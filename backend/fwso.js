@@ -22,7 +22,7 @@ var TOTALS = "totals";        // one per player: wins, losses, draws, per weapon
 var MAIL = "mail";            // from us to one player, newest first: {kind, about?, name?, sent, read: 0 or when}
 var MAIL_DAYS = 90;           // read mail goes after this; unread mail stays
 var MAIL_MOST = 50;           // shown in the inbox
-var KEEP_DAYS = { match: 90, history: 90, recording: 30, chat: 30, friendly: 1 };
+var KEEP_DAYS = { match: 90, history: 90, recording: 30, chat: 30, friendly: 1, tourney: 60, tourney_run: 60 };
 var TICKET_SEC = 60;
 
 // Players type their name. If we remove one, they get "First Second 1234" from these words until they type
@@ -64,7 +64,7 @@ var NAME_TRIES = 30;              // per account before a wait, so nobody can te
 var ANYWHERE = rot13("shpx avttre avttn snttbg phag uvgyre");
 var INSIDE = rot13("shx spx fuvg ovgpu jubre fyhg chffl cravf intvan anmv xvxr puvax tbbx ergneq genaal jrgonpx ornare xxx cbea obbo wvmm qvyqb uragnv crqbcuvyr zbyrfg nffubyr onfgneq jnaxre qvpxurnq fhvpvqr ubybpnhfg zvys");
 var WHOLE = rot13("snt qvpx pbpx encr encvfg fcvp pbba cnxv frk frkl nany nahf phz gvg crqb nff gjng jnax qlxr xlf urvy ubeal ahqr arteb avt phpx");
-var BAD_TAGS = rot13("xxx ff uuu shx sxx shp spx nfm qvx pxf avt atn shd dhz gjg cqb wnc wrj").concat(["1488", "h8", "dev"]);
+var BAD_TAGS = rot13("xxx ff uuu shx sxx shp spx nfm qvx pxf avt atn shd dhz gjg cqb wnc wrj").concat(["1488", "h8", "dev", "bot"]);  // [BOT] is ours: the Tourney's bots wear it
 var LOOKALIKE = { a: "a4", b: "b8", e: "e3", g: "g9", i: "i1l", l: "l1", o: "o0", s: "s5z", t: "t7", u: "uv" };
 // Names that would pass for us or for a word the game itself shows in place of a name.
 var OURS = ["admin", "administrator", "mod", "moderator", "official", "staff", "support", "developer", "system", "bot", "you", "opponent",
@@ -142,9 +142,14 @@ function smallInt(v) {
     return v;
 }
 
+// Lists inside a value we read are Nakama's own, and adding to a nested one gets lost or doubled. Copy before changing.
+function plain(value) {
+    return JSON.parse(JSON.stringify(value));
+}
+
 function readOne(nk, collection, key, userId) {
     var r = nk.storageRead([{ collection: collection, key: key, userId: userId }]);
-    return r.length > 0 ? r[0].value : null;
+    return r.length > 0 ? plain(r[0].value) : null;
 }
 
 function priv(collection, key, userId, value) {  // permission 0 = phones can neither read nor write it
@@ -202,6 +207,9 @@ function spacedOut(low) {
 
 function cleanWords(words) {
     return !words.some(function (word) {
+        if (/^tilt(s|ed|ing)?$/.test(word)) {  // a jousting word; the look-alike rule reads its L as an I
+            return false;
+        }
         var bare = word.replace(/^[0-9]+|[0-9]+$/g, "");
         return INSIDE.concat(ANYWHERE).some(function (w) { return new RegExp(wordPattern(w)).test(word); }) || WHOLE.some(function (w) {
             var whole = new RegExp("^" + wordPattern(w) + "s?$");
@@ -642,6 +650,12 @@ function mailText(m) {
     if (NOTES.hasOwnProperty(m.kind)) {
         return { title: NOTES[m.kind][0], text: NOTES[m.kind][1] };
     }
+    if (m.kind === "tourney") {
+        var th = ["1st", "2nd", "3rd", "4th", "5th"][m.place - 1], won = m.place === 1 && m.of > 1 && m.points > 0;
+        return { title: won ? "Your guild won its Grand Tourney!" : "The Grand Tourney is over", text: "Your guild "
+            + (m.of > 1 ? "came " + th + " of " + m.of + " with " : "scored ") + m.points + " points" + (won ? " and wins a trophy" : "") + ".\n\nThat's "
+            + m.xp + " towards your guild's next level. Thank you for playing! The next Tourney opens on Monday." };
+    }
     if (m.kind === "guild_removed") {
         return { title: "We changed your guild's name", text: "Your guild's name or tag broke our rules, so we took both away. The guild is now called "
             + m.name + ".\n\nYou can choose a new name and tag in the Guild tab." };
@@ -776,7 +790,7 @@ function changeGuild(nk, id, change) {
         if (o.length === 0) {
             fail("no such guild", NOT_FOUND);
         }
-        var g = o[0].value, more = change(g) || {}, writes = more.writes || [], deletes = more.deletes || [];
+        var g = plain(o[0].value), more = change(g) || {}, writes = more.writes || [], deletes = more.deletes || [];
         g.alone = g.members.length === 1 ? g.alone || seconds() : 0;  // since when it has had one member
         if (g.members.length === 0) {
             deletes.push({ collection: GUILD, key: id, userId: NOBODY, version: o[0].version });
@@ -847,7 +861,8 @@ function checkFree(nk, id, name, tag) {
 
 function bannerOf(d) {
     var b = d && typeof d === "object" ? d : {};
-    return { symbol: smallInt(b.symbol), pattern: smallInt(b.pattern), a: smallInt(b.a), b: smallInt(b.b) };
+    var n = function (v) { return typeof v === "number" && v % 1 === 0 && v >= 0 && v < 64 ? v : fail("bad banner", INVALID); };
+    return { symbol: n(b.symbol), pattern: n(b.pattern), a: n(b.a), b: n(b.b) };
 }
 
 function newMember(nk, user, role) {
@@ -900,6 +915,7 @@ function rpcGuildMake(ctx, logger, nk, payload) {
     var g = { name: d.name, tag: d.tag, open: d.open === true, kind: choice(d.kind, GUILD_KINDS), lang: choice(d.lang, GUILD_LANGS), active: seconds(), alone: seconds(),
         banner: bannerOf(d.banner), members: [newMember(nk, user, LEADER)], asks: [],
         hidden: false, extra: { week: 0, wins: 0 } };
+    checkBanner(g.banner, 1);
     checkTitles(nk, g.name, g.tag);
     cancelAsk(nk, user);
     var id = hex(nk.secureRandomBytes(16));
@@ -920,6 +936,7 @@ function rpcGuildEdit(ctx, logger, nk, payload) {
     var user = needUser(ctx), d = parse(payload), id = needGuild(nk, user), banner = bannerOf(d.banner);
     changeGuild(nk, id, function (g) {
         needRole(g, user, LEADER);
+        checkBanner(banner, levelOf(g));
         var old = { name: g.name, tag: g.tag }, out = {};
         if (d.name !== g.name || d.tag !== g.tag) {
             var stop = mayName(nk, user);
@@ -953,7 +970,9 @@ function needRole(g, user, least) {
 }
 
 function titles(g) {  // as everyone sees them: hidden while we check a reported name
-    return { name: g.hidden ? "" : g.name, tag: g.hidden ? "" : g.tag, banner: g.banner, open: g.open, size: g.members.length,
+    var level = levelOf(g), b = g.banner;
+    return { name: g.hidden ? "" : g.name, tag: g.hidden ? "" : g.tag, level: level, trophies: g.trophies || 0,
+        banner: { symbol: b.symbol, pattern: b.pattern, a: b.a, b: b.b, trim: level >= GOLD_LEVEL ? 2 : level >= SILVER_LEVEL ? 1 : 0 }, open: g.open, size: g.members.length,
         kind: g.kind || 0, lang: g.lang || 0, days: Math.floor((seconds() - (g.active || seconds())) / 86400) };  // days since a member's last online match
 }
 
@@ -1003,6 +1022,7 @@ function rpcGuildJoin(ctx, logger, nk, payload) {
         fail("already in a guild", DENIED);
     }
     cancelAsk(nk, user);
+    tourneyTick(nk);  // this week's groups are made before anyone new comes in
     changeGuild(nk, id, function (g) {
         if (readOne(nk, MEMBER, "main", user) !== null) {
             fail("already in a guild", DENIED);
@@ -1099,8 +1119,8 @@ function rpcGuildAct(ctx, logger, nk, payload) {
 }
 
 // Weeks start on Monday, 00:00 UTC. (1970 began on a Thursday.)
-function weekStart() {
-    var day = Math.floor(seconds() / 86400);
+function weekStart(at) {
+    var day = Math.floor((at || seconds()) / 86400);
     return (day - (day + 3) % 7) * 86400;
 }
 
@@ -1108,7 +1128,7 @@ function weekStart() {
 function winsOf(nk, members, week) {
     var out = {}, list = members.map(function (m) { return { id: m.id, since: Math.max(week, m.joined) }; });
     nk.sqlQuery("SELECT h.user_id::text AS account, count(*)::int AS wins FROM jsonb_to_recordset($1::jsonb) AS m(id uuid, since bigint)"
-        + " JOIN storage h ON h.collection = 'history' AND h.user_id = m.id WHERE h.value->>'result' = 'wins' AND h.value->>'friendly' IS NULL"
+        + " JOIN storage h ON h.collection = 'history' AND h.user_id = m.id WHERE h.value->>'result' = 'wins' AND h.value->>'friendly' IS NULL AND h.value->>'bot' IS NULL"
         + " AND (h.value->>'ended')::bigint >= m.since GROUP BY h.user_id", [JSON.stringify(list)]).forEach(function (r) { out[r.account] = Number(r.wins); });
     return out;
 }
@@ -1132,6 +1152,8 @@ function rpcGuildGet(ctx, logger, nk, payload) {
         guild.tag = g.tag;
     }
     return JSON.stringify({
+        xp: { have: (g.xp || 0) - xpFor(guild.level), need: guild.level < LEVEL_MOST ? xpFor(guild.level + 1) - xpFor(guild.level) : 0 },
+        tourney: tourneyBrief(nk, mine.guild),
         state: "in", guild: guild, role: me.role, most: GUILD_MOST, week: { wins: total, goal: goalFor(total), ends: week + 7 * 86400 },
         members: g.members.map(function (x) {
             return { m: x.m, name: names[x.id] || "", role: x.role, wins: wins[x.id] || 0, me: x.id === user, quiet: x.quiet > seconds(),
@@ -1167,6 +1189,285 @@ function guildNews(nk, user) {
         out.call = { room: call.room, name: publicNames(nk, [call.from])[call.from] || "" };
     }
     return out;
+}
+
+// ---------------------------------------------------------------- guild levels
+
+// Experience only ever grows: from online wins (not against your own guild) and from Tourneys. A level brings
+// looks for the banner and an emote, never anything that helps in a match. The phone's list: GuildPages.LEVELS.
+var WIN_XP = 10, WIN_XP_WEEK = 1000, LEVEL_MOST = 20;
+var BANNER_LEVELS = { symbol: { 12: 2, 13: 4, 14: 6, 15: 7, 16: 10, 17: 12, 18: 15 }, pattern: { 5: 5, 6: 8 } };
+var CHEER_LEVEL = 3, SILVER_LEVEL = 5, GOLD_LEVEL = 10;
+
+function xpFor(level) {  // needed in all to reach it: 0, 200, 600, 1200, 2000 ...
+    return 100 * level * (level - 1);
+}
+
+function levelOf(g) {
+    var level = 1;
+    while (level < LEVEL_MOST && (g.xp || 0) >= xpFor(level + 1)) {
+        level++;
+    }
+    return level;
+}
+
+function checkBanner(b, level) {
+    if (["symbol", "pattern"].some(function (k) { return (BANNER_LEVELS[k][b[k]] || 1) > level; })) {
+        fail("not unlocked yet", DENIED);
+    }
+}
+
+// ---------------------------------------------------------------- Grand Tourney
+
+// Guild against guild, every week (UTC): sign up Monday to Wednesday, play Thursday to Sunday. Guilds race in
+// groups of up to 5. Each member has 2 runs a day; a run is 3 matches, one with each weapon. Only a guild's best
+// 10 runs a day count, so small guilds can win. Records:
+//   tourney / "<week>.g.<guild>"   a guild's entry: {guild, size, last, group}
+//   tourney / "<week>.groups"      {groups: [[guild, ...], ...], made, done}: written once, when the week's play begins
+//   tourney_run / "<week>"         one per player: {guild, runs: [{day, games: [{w, r, p, bot}]}]}
+// Nobody has to be awake for it: whoever looks first after Thursday or Sunday midnight does the work.
+var TOURNEY = "tourney", RUN = "tourney_run", CLOCK = "tourney_clock";
+var PLAY_FROM = 3, GROUP_MOST = 5, RUNS_A_DAY = 2, BEST_RUNS = 10, RUN_WEAPONS = [0, 1, 3], SWEEP = 100, LAST_CALL = 180;
+var RUN_POINTS = { wins: 100, draws: 70, losses: 40, abandoned: 0 };
+var PLACE_XP = [500, 300, 200, 100, 100];
+
+// The Tourney's clock. tools/backend.py can move it ahead, to try a whole week in minutes.
+function tourneyTime(nk, at) {
+    var c = readOne(nk, CLOCK, "main", NOBODY);
+    return (at || seconds()) + (c === null ? 0 : c.shift);
+}
+
+function dayOf(t) {  // 0 = Monday
+    return Math.floor((t - weekStart(t)) / 86400);
+}
+
+function groupsOf(nk, week) {
+    var key = week + ".groups", have = readOne(nk, TOURNEY, key, NOBODY);
+    if (have !== null) {
+        return have;
+    }
+    var entries = nk.sqlQuery("SELECT s.value::text AS value FROM storage s JOIN storage g ON g.collection = $3 AND g.key = s.value->>'guild'"
+        + " WHERE s.collection = $1 AND s.key LIKE $2", [TOURNEY, week + ".g.%", GUILD]).map(function (r) { return JSON.parse(r.value); });
+    // Rivals of about the same strength: how it went last time, then size.
+    entries.sort(function (a, b) { return b.last - a.last || b.size - a.size || (a.guild < b.guild ? -1 : 1); });
+    var many = Math.ceil(entries.length / GROUP_MOST), out = { groups: [], made: seconds(), done: entries.length === 0 }, writes = [], from = 0;
+    for (var i = 0; i < many; i++) {
+        var size = Math.floor(entries.length / many) + (i < entries.length % many ? 1 : 0);
+        out.groups.push(entries.slice(from, from + size).map(function (e) {
+            e.group = i;
+            writes.push(priv(TOURNEY, week + ".g." + e.guild, NOBODY, e));
+            return e.guild;
+        }));
+        from += size;
+    }
+    var mark = priv(TOURNEY, key, NOBODY, out);
+    mark.version = "*";  // two at once: the second one uses what the first made
+    try {
+        nk.storageWrite(writes.concat([mark]));
+        return out;
+    } catch (e) {
+        have = readOne(nk, TOURNEY, key, NOBODY);
+        if (have === null) {
+            fail("busy, try again", UNAVAILABLE);
+        }
+        return have;
+    }
+}
+
+function runPoints(run) {
+    var sum = run.games.reduce(function (n, x) { return n + x.p; }, 0);
+    return sum + (run.games.length === RUN_WEAPONS.length && run.games.every(function (x) { return x.r === "wins"; }) ? SWEEP : 0);
+}
+
+// {guild id: {points, players: [{id, points}]}}
+function tourneyScores(nk, week, guilds) {
+    var out = {}, days = {};
+    guilds.forEach(function (id) { out[id] = { points: 0, players: [] }; days[id] = {}; });
+    nk.sqlQuery("SELECT user_id::text AS account, value::text AS value FROM storage WHERE collection = $1 AND key = $2"
+        + " AND value->>'guild' IN (SELECT jsonb_array_elements_text($3::jsonb))", [RUN, String(week), JSON.stringify(guilds)]).forEach(function (r) {
+        var rec = JSON.parse(r.value), all = 0;
+        rec.runs.forEach(function (run) {
+            var p = runPoints(run), d = days[rec.guild];
+            d[run.day] = (d[run.day] || []).concat([p]);
+            all += p;
+        });
+        out[rec.guild].players.push({ id: r.account, points: all });
+    });
+    guilds.forEach(function (id) {
+        Object.keys(days[id]).forEach(function (d) {
+            days[id][d].sort(function (a, b) { return b - a; }).slice(0, BEST_RUNS).forEach(function (p) { out[id].points += p; });
+        });
+        out[id].players.sort(function (a, b) { return b.points - a.points; });
+    });
+    return out;
+}
+
+// Weeks that are over: places, experience, trophies and a Mail to everyone who played. Safe to run twice, or to stop
+// half way: a guild remembers the last week it was paid for.
+function settleTourneys(nk) {
+    var now = weekStart(tourneyTime(nk));
+    nk.sqlQuery("SELECT key FROM storage WHERE collection = $1 AND key LIKE '%.groups' AND value->>'done' = 'false' ORDER BY key", [TOURNEY]).forEach(function (row) {
+        var week = Number(row.key.split(".")[0]);
+        if (week >= now) {
+            return;
+        }
+        var all = readOne(nk, TOURNEY, row.key, NOBODY);
+        all.groups.forEach(function (ids) {
+            var scores = tourneyScores(nk, week, ids);
+            ids.forEach(function (id) {
+                var mine = scores[id].points, place = 1 + ids.filter(function (o) { return scores[o].points > mine; }).length;
+                var xp = mine === 0 ? 0 : Math.floor(mine / 10) + (ids.length > 1 ? PLACE_XP[place - 1] : 0);
+                try {
+                    changeGuild(nk, id, function (g) {
+                        if (g.tourney && g.tourney.week >= week) {
+                            return {};
+                        }
+                        g.tourney = { week: week, points: mine, place: place, of: ids.length };
+                        g.xp = (g.xp || 0) + xp;
+                        g.trophies = (g.trophies || 0) + (place === 1 && mine > 0 && ids.length > 1 ? 1 : 0);
+                        return { writes: scores[id].players.filter(function (p) { return find(g.members, "id", p.id) !== null; }).map(function (p) {
+                            return mail(nk, p.id, "tourney", { place: place, of: ids.length, points: mine, xp: xp });
+                        }) };
+                    });
+                } catch (e) {
+                    if (e.code !== NOT_FOUND) {  // the guild has closed since
+                        throw e;
+                    }
+                }
+            });
+        });
+        all.done = true;
+        nk.storageWrite([priv(TOURNEY, row.key, NOBODY, all)]);
+    });
+}
+
+// Whatever is due: make this week's groups, pay out past weeks.
+function tourneyTick(nk) {
+    var t = tourneyTime(nk);
+    if (dayOf(t) >= PLAY_FROM) {
+        groupsOf(nk, weekStart(t));
+    }
+    if (!nk.localcacheGet("tourney:" + weekStart(t), false)) {
+        settleTourneys(nk);
+        nk.localcachePut("tourney:" + weekStart(t), true, 600);
+    }
+    return t;
+}
+
+// The entry this player plays for this week, or null: their guild signed up and they were in it when play began.
+function tourneyEntry(nk, user, t) {
+    var guild = guildOf(nk, user), week = weekStart(t), g = guild === "" ? null : readOne(nk, GUILD, guild, NOBODY);
+    var entry = g === null || dayOf(t) < PLAY_FROM ? null : readOne(nk, TOURNEY, week + ".g." + guild, NOBODY);
+    return entry === null || find(g.members, "id", user).joined > groupsOf(nk, week).made ? null : entry;
+}
+
+// The run a next match would belong to. {day, games} (perhaps not in rec.runs yet), or null when today's are used up.
+// A run begun yesterday can still be finished; it counts for its own day.
+function openRun(rec, day) {
+    var last = rec.runs[rec.runs.length - 1];
+    if (last && last.games.length < RUN_WEAPONS.length) {
+        return last;
+    }
+    return rec.runs.filter(function (r) { return r.day === day; }).length < RUNS_A_DAY ? { day: day, games: [] } : null;
+}
+
+function mayPlay(rec, day, weapon) {
+    var run = openRun(rec, day);
+    return run !== null && RUN_WEAPONS.indexOf(weapon) >= 0 && find(run.games, "w", weapon) === null ? run : null;
+}
+
+// For a ticket: {guild, group}. Fails if this player can't play this weapon now.
+function tourneySeat(nk, user, weapon) {
+    var t = tourneyTick(nk), entry = tourneyEntry(nk, user, t), week = weekStart(t);
+    if (entry === null || t > week + 7 * 86400 - LAST_CALL || mayPlay(readOne(nk, RUN, String(week), user) || { runs: [] }, dayOf(t), weapon) === null) {
+        fail("not in the Tourney now", NOT_FOUND);
+    }
+    return { guild: entry.guild, group: week + "." + entry.group };
+}
+
+// The write that adds one match to a player's run, or null if it doesn't count.
+function tourneyGame(nk, user, weapon, result, bot, ended) {
+    var t = tourneyTime(nk, ended), week = weekStart(t), entry = tourneyEntry(nk, user, t);
+    if (entry === null) {
+        return null;
+    }
+    var had = nk.storageRead([{ collection: RUN, key: String(week), userId: user }]);
+    var rec = had.length > 0 ? plain(had[0].value) : { guild: entry.guild, runs: [] }, run = mayPlay(rec, dayOf(t), weapon);
+    if (run === null) {  // the same weapon on two phones, say
+        return null;
+    }
+    if (run.games.length === 0) {
+        rec.runs.push(run);
+    }
+    run.games.push({ w: weapon, r: result, p: RUN_POINTS[result] / (bot ? 2 : 1), bot: bot });
+    var w = priv(RUN, String(week), user, rec);
+    w.version = had.length > 0 ? had[0].version : "*";
+    return w;
+}
+
+// The short version, for the Guild tab.
+function tourneyBrief(nk, guild) {
+    var t = tourneyTick(nk), week = weekStart(t), day = dayOf(t), signed = readOne(nk, TOURNEY, week + ".g." + guild, NOBODY) !== null;
+    return { play: day >= PLAY_FROM, signed: signed, left: week + (day >= PLAY_FROM ? 7 : PLAY_FROM) * 86400 - t };
+}
+
+// Officers and the leader, Monday to Wednesday.
+function rpcTourneySign(ctx, logger, nk, payload) {
+    var user = needUser(ctx), id = needGuild(nk, user), g = readOne(nk, GUILD, id, NOBODY), t = tourneyTick(nk);
+    needRole(g, user, OFFICER);
+    if (dayOf(t) >= PLAY_FROM) {
+        fail("sign-up is over", NOT_FOUND);
+    }
+    nk.storageWrite([priv(TOURNEY, weekStart(t) + ".g." + id, NOBODY, { guild: id, size: g.members.length, last: g.tourney ? g.tourney.points : 0, group: -1 })]);
+    return "{}";
+}
+
+function rpcTourneyGet(ctx, logger, nk, payload) {
+    var user = needUser(ctx), id = needGuild(nk, user), out = tourneyBrief(nk, id), t = tourneyTime(nk), week = weekStart(t);
+    var g = readOne(nk, GUILD, id, NOBODY);
+    out.role = find(g.members, "id", user).role;
+    out.day = dayOf(t) - PLAY_FROM + 1;
+    out.last = g.tourney || null;
+    if (!out.play || !out.signed) {
+        return JSON.stringify(out);
+    }
+    var ids = groupsOf(nk, week).groups.filter(function (x) { return x.indexOf(id) >= 0; })[0] || [id], scores = tourneyScores(nk, week, ids);
+    out.group = ids.map(function (x) {
+        var o = x === id ? g : readOne(nk, GUILD, x, NOBODY), row = o === null ? { name: "Closed guild", tag: "", banner: null } : titles(o);
+        return { name: row.name, tag: row.tag, banner: row.banner, points: scores[x].points, players: scores[x].players.length, me: x === id };
+    }).sort(function (a, b) { return b.points - a.points; });
+    var names = publicNames(nk, scores[id].players.map(function (p) { return p.id; }));
+    out.players = scores[id].players.map(function (p) { return { name: names[p.id] || "", points: p.points, me: p.id === user }; });
+    var rec = readOne(nk, RUN, String(week), user) || { runs: [] }, day = dayOf(t), run = openRun(rec, day), entry = tourneyEntry(nk, user, t);
+    var today = rec.runs.filter(function (r) { return r.day === day; }).length;
+    out.late = entry === null;  // joined after play began
+    out.run = run !== null ? run.games : rec.runs[rec.runs.length - 1].games;
+    out.points = runPoints({ games: out.run });
+    out.open = run !== null && entry !== null;
+    out.runs = Math.max(0, RUNS_A_DAY - today) + (run !== null && run.games.length > 0 ? 1 : 0);  // left, the open one included
+    return JSON.stringify(out);
+}
+
+// {to: "sign" | "play" | "day" | "end" | "real"}: moves the clock ahead to the next such moment. Not for phones.
+function rpcTourneyClock(ctx, logger, nk, payload) {
+    needServer(ctx);
+    var to = parse(payload).to, t = tourneyTime(nk), week = weekStart(t), day = dayOf(t), go = t;
+    if (to === "real") {  // forgets the weeks that never really happened
+        nk.sqlExec("DELETE FROM storage WHERE collection IN ($1, $2, $3)", [TOURNEY, RUN, CLOCK]);
+        nk.sqlExec("UPDATE storage SET value = value - 'tourney' WHERE collection = $1", [GUILD]);
+        nk.localcacheClear();
+        return "{}";
+    }
+    if (to === "sign" || to === "play") {
+        go = to === "sign" ? (day < PLAY_FROM ? t : week + 7 * 86400) : (day >= PLAY_FROM ? t : week + PLAY_FROM * 86400);
+    } else if (to === "day" || to === "end") {
+        go = to === "day" ? t + 86400 : week + 7 * 86400;
+    } else {
+        fail("bad request", INVALID);
+    }
+    nk.storageWrite([priv(CLOCK, "main", NOBODY, { shift: go - seconds() })]);
+    tourneyTick(nk);
+    return JSON.stringify({ day: dayOf(go), play: dayOf(go) >= PLAY_FROM });
 }
 
 // ---------------------------------------------------------------- guild chat
@@ -1467,25 +1768,28 @@ function hex(buffer) {
 }
 
 // Proof for the match server of who this player is and what they play with. It says only what this
-// server has saved, so a phone can't claim another account or gear. Works once, for a minute. {room} for a friendly match.
+// server has saved, so a phone can't claim another account or gear. Works once, for a minute. {room} for a friendly
+// match, {tourney: weapon} for a Tourney match with that weapon.
 function rpcMatchTicket(ctx, logger, nk, payload) {
     var user = needUser(ctx);
     var ban = banOf(nk, user);
     if (ban.online > 0) {
         return JSON.stringify({ suspended: true, text: suspendedText(ban.about, ban.online) });
     }
-    var setup = readOne(nk, SETUP, "main", user), room = parse(payload).room;
+    var setup = readOne(nk, SETUP, "main", user), d = parse(payload), room = d.room, seat = null;
     if (setup === null) {
         fail("no setup saved yet", NOT_FOUND);
     }
     if (room !== undefined) {
         enterRoom(nk, user, room);
+    } else if (d.tourney !== undefined) {
+        seat = tourneySeat(nk, user, d.tourney);
     }
     var guild = guildOf(nk, user), g = guild === "" ? null : readOne(nk, GUILD, guild, NOBODY);
     var now = Math.floor(Date.now() / 1000);
     var body = nk.base64UrlEncode(JSON.stringify({
-        account: user, name: publicNames(nk, [user])[user] || "", look: setup.look, arena: setup.arena, weapon: setup.weapon, ability: setup.ability,
-        tag: g === null ? "" : titles(g).tag, room: room || "",
+        account: user, name: publicNames(nk, [user])[user] || "", look: setup.look, arena: setup.arena, weapon: seat === null ? setup.weapon : d.tourney, ability: setup.ability,
+        tag: g === null ? "" : titles(g).tag, room: room || "", tourney: seat, banner: g === null ? null : titles(g).banner, cheer: g !== null && levelOf(g) >= CHEER_LEVEL,
         mutes: Object.keys(blocksOf(nk, user)).map(function (id) { return id.replace(/-/g, "").slice(0, 12); }),  // whose phrases not to pass on
         made: now, until: now + TICKET_SEC, id: hex(nk.secureRandomBytes(16))
     }), false);
@@ -1510,12 +1814,24 @@ function emptyScore() {
     return { wins: 0, losses: 0, draws: 0, abandoned: 0 };
 }
 
-// Remembers that a guild's members still play, at most once a day.
-function guildPlayed(nk, logger, user) {
+// Remembers that a guild's members still play, and counts a win over `beaten` ("" = no win) towards its level:
+// not within one guild, and only so many a week, so a few friends can't farm it.
+function guildPlayed(nk, logger, user, beaten) {
     try {
-        var id = guildOf(nk, user), g = id === "" ? null : readOne(nk, GUILD, id, NOBODY);
-        if (g !== null && !(g.active > seconds() - 86400)) {
-            changeGuild(nk, id, function (now) { now.active = seconds(); });
+        var id = guildOf(nk, user), g = id === "" ? null : readOne(nk, GUILD, id, NOBODY), week = weekStart();
+        if (g === null) {
+            return;
+        }
+        var had = g.won && g.won.week === week ? g.won.xp : 0;
+        var win = beaten !== "" && had < WIN_XP_WEEK && (beaten === NOBODY || guildOf(nk, beaten) !== id);
+        if (win || !(g.active > seconds() - 86400)) {
+            changeGuild(nk, id, function (now) {
+                now.active = seconds();
+                if (win) {
+                    now.won = { week: week, xp: (now.won && now.won.week === week ? now.won.xp : 0) + WIN_XP };
+                    now.xp = (now.xp || 0) + WIN_XP;
+                }
+            });
         }
     } catch (e) {  // never let it get in the way of saving a match
         logger.warn("guild of %s not marked active: %s", user, String(e.message || e));
@@ -1523,11 +1839,15 @@ function guildPlayed(nk, logger, user) {
 }
 
 // {id, players: [account, account], weapons, abilities, outcome: p1|p2|draw|abandoned, ticks,
-//  left: [tick or -1, ...], ended, sim, hash, desyncs, recording?}
+//  left: [tick or -1, ...], ended, sim, hash, desyncs, recording?, friendly?, tourney?, bot?}
+// `bot`: the second player is a Tourney bot, with no account.
 // Everything about one match is written together or not at all, and only the first time.
 function rpcMatchResult(ctx, logger, nk, payload) {
     needServer(ctx);
     var d = parse(payload, 65536);
+    if (d.bot === true && Array.isArray(d.players)) {
+        d.players = [d.players[0], NOBODY];
+    }
     var arrays = Array.isArray(d.players) && Array.isArray(d.weapons) && Array.isArray(d.abilities) && Array.isArray(d.left);
     if (!arrays || !/^[0-9a-f]{32}$/.test(d.id) || !UUID.test(d.players[0]) || !UUID.test(d.players[1]) || d.players[0] === d.players[1]
         || ["p1", "p2", "draw", "abandoned"].indexOf(d.outcome) < 0) {
@@ -1542,6 +1862,12 @@ function rpcMatchResult(ctx, logger, nk, payload) {
     };
     if (d.friendly === true) {
         match.friendly = true;  // kept, but not counted in anyone's totals
+    }
+    if (d.bot === true) {
+        match.bot = true;  // the same
+    }
+    if (d.tourney === true) {
+        match.tourney = true;
     }
     for (var attempt = 0; attempt < 5; attempt++) {
         if (readOne(nk, MATCH, d.id, NOBODY) !== null) {
@@ -1563,13 +1889,19 @@ function rpcMatchResult(ctx, logger, nk, payload) {
             // Counting down makes the newest match sort first.
             writes.push(priv(HISTORY, ("0000000000" + (9999999999 - ended)).slice(-10) + "-" + d.id, match.players[p], {
                 match: d.id, opponent: match.players[1 - p] === NOBODY ? "" : match.players[1 - p], result: score, weapon: match.weapons[p], opponent_weapon: match.weapons[1 - p],
-                ticks: match.ticks, left: match.left[p] >= 0, ended: ended, friendly: match.friendly  // undefined isn't stored
+                ticks: match.ticks, left: match.left[p] >= 0, ended: ended, friendly: match.friendly, bot: match.bot, tourney: match.tourney  // undefined isn't stored
             }));
-            if (match.friendly) {
+            if (match.tourney) {
+                var game = tourneyGame(nk, match.players[p], match.weapons[p], match.left[p] >= 0 ? "abandoned" : score, match.bot === true, ended);
+                if (game !== null) {
+                    writes.push(game);
+                }
+            }
+            if (match.friendly || match.bot) {
                 continue;
             }
             var now = nk.storageRead([{ collection: TOTALS, key: "main", userId: match.players[p] }]);
-            var totals = now.length > 0 ? now[0].value : { all: emptyScore(), weapons: {}, left: 0 };
+            var totals = now.length > 0 ? plain(now[0].value) : { all: emptyScore(), weapons: {}, left: 0 };
             var w = String(match.weapons[p]);
             totals.weapons[w] = totals.weapons[w] || emptyScore();
             totals.all[score]++;
@@ -1582,7 +1914,11 @@ function rpcMatchResult(ctx, logger, nk, payload) {
         try {
             nk.storageWrite(writes);
             if (!match.friendly && match.outcome !== "abandoned") {
-                match.players.forEach(function (id) { if (id !== NOBODY) { guildPlayed(nk, logger, id); } });
+                match.players.forEach(function (id, p) {
+                    if (id !== NOBODY) {
+                        guildPlayed(nk, logger, id, match.outcome === "p" + (p + 1) && !match.bot ? match.players[1 - p] : "");
+                    }
+                });
             }
             // `stop`: suspended while they were playing. The match server lets them have no rematch.
             return JSON.stringify({ repeated: false, stop: match.players.filter(function (id) { return id !== NOBODY && banOf(nk, id).online > 0; }) });
@@ -1599,6 +1935,7 @@ function rpcMatchResult(ctx, logger, nk, payload) {
 function rpcCleanup(ctx, logger, nk, payload) {
     needServer(ctx);
     var out = {};
+    tourneyTick(nk);
     Object.keys(KEEP_DAYS).forEach(function (c) {
         out[c] = nk.sqlExec("DELETE FROM storage WHERE collection = $1 AND create_time < now() - ($2 || ' days')::interval",
             [c, String(KEEP_DAYS[c])]).rowsAffected;
@@ -1632,8 +1969,8 @@ function rpcStatsGet(ctx, logger, nk, payload) {
         totals: readOne(nk, TOTALS, "main", user) || { all: emptyScore(), weapons: {}, left: 0 },
         recent: recent.map(function (m) {
             return {
-                match: m.match, opponent: names[m.opponent] || "", deleted: names[m.opponent] === undefined, result: m.result, weapon: m.weapon,
-                opponent_weapon: m.opponent_weapon, ticks: m.ticks, left: m.left, ended: m.ended, friendly: m.friendly === true
+                match: m.match, opponent: names[m.opponent] || "", deleted: names[m.opponent] === undefined && m.bot !== true, result: m.result, weapon: m.weapon,
+                opponent_weapon: m.opponent_weapon, ticks: m.ticks, left: m.left, ended: m.ended, friendly: m.friendly === true, bot: m.bot === true, tourney: m.tourney === true
             };
         })
     });
@@ -1658,6 +1995,8 @@ function InitModule(ctx, logger, nk, initializer) {
     initializer.registerRpc("guild_join", rpcGuildJoin);
     initializer.registerRpc("guild_leave", rpcGuildLeave);
     initializer.registerRpc("guild_act", rpcGuildAct);
+    initializer.registerRpc("tourney_get", rpcTourneyGet);
+    initializer.registerRpc("tourney_sign", rpcTourneySign);
     initializer.registerRpc("chat_get", rpcChatGet);
     initializer.registerRpc("chat_send", rpcChatSend);
     initializer.registerRpc("chat_delete", rpcChatDelete);
@@ -1681,6 +2020,7 @@ function InitModule(ctx, logger, nk, initializer) {
     initializer.registerRpc("report_decide", rpcReportDecide);
     initializer.registerRpc("match_result", rpcMatchResult);
     initializer.registerRpc("cleanup", rpcCleanup);
+    initializer.registerRpc("tourney_clock", rpcTourneyClock);
 
     // Everything Nakama offers that the game doesn't use. Open one only when a feature needs it.
     initializer.registerBeforeGetAccount(refuse);

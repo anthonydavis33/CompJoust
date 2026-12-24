@@ -12,9 +12,11 @@
   python tools/backend.py warn "Name" name|cheating|trading|chat|guild   send that player a ready-made warning by Mail
   python tools/backend.py suspend "Name" 7 cheating|trading|chat   no online play (chat: no writing in guild chat) for 7 days, or "forever"
   python tools/backend.py unsuspend "Name"   end it early
+  python tools/backend.py tourney sign|play|day|end   move the Grand Tourney's clock ahead: sign-up, first day, next day,
+                                     results. "tourney real" goes back to the real week and forgets what was played
   python tools/backend.py reset      delete the local accounts (asks first)
 
-Add --test (or --test2 to --test4) for a throwaway copy on other ports (tools/backend_test.py uses it).
+Add --test (or --test2 to --test5) for a throwaway copy on other ports (tools/backend_test.py uses it).
 Programs live in build/backend (not in git); see README "Account server". Both listen on
 127.0.0.1 only, so nothing outside this PC can reach them. The match server is open to your Wi-Fi,
 but lets in only players signed in to this account server.
@@ -26,9 +28,9 @@ ROOT = Path(__file__).resolve().parent.parent
 HOME = ROOT / "build" / "backend"
 PG = HOME / "pg" / "pgsql" / "bin"
 NAKAMA = HOME / "nakama" / "nakama.exe"
-TEST = next((a for a in ("--test", "--test2", "--test3", "--test4") if a in sys.argv), "")
-DATA = HOME / {"": "data", "--test": "data_test", "--test2": "data_test2", "--test3": "data_test3", "--test4": "data_test4"}[TEST]
-OFFSET = {"": 0, "--test": 100, "--test2": 200, "--test3": 300, "--test4": 400}[TEST]
+TEST = next((a for a in ("--test", "--test2", "--test3", "--test4", "--test5") if a in sys.argv), "")
+DATA = HOME / {"": "data", "--test": "data_test", "--test2": "data_test2", "--test3": "data_test3", "--test4": "data_test4", "--test5": "data_test5"}[TEST]
+OFFSET = {"": 0, "--test": 100, "--test2": 200, "--test3": 300, "--test4": 400, "--test5": 500}[TEST]
 PG_PORT, API_PORT, CONSOLE_PORT, MATCH_PORT = 55432 + OFFSET, 7350 + OFFSET, 7360 + OFFSET, 7777 + OFFSET
 URL = f"http://127.0.0.1:{API_PORT}"
 GODOT = os.environ.get("GODOT", r"C:\Users\antho\Documents\Godot_v4.7.2-stable_win64.exe\Godot_v4.7.2-stable_win64_console.exe")
@@ -277,6 +279,12 @@ if __name__ == "__main__":
     elif cmd == "review":
         import review
         review.run(ask_server, 7391 + OFFSET)
+    elif cmd == "tourney":
+        to = (words(1) or [""])[0]
+        if to not in ("sign", "play", "day", "end", "real"):
+            sys.exit('say: python tools/backend.py tourney sign|play|day|end|real')
+        r = ask_server("tourney_clock", {"to": to})
+        print("back to the real week" if to == "real" else f"the Tourney is on: day {r['day'] - 2} of 4" if r["play"] else "sign-up is open")
     elif cmd == "phone":
         phone("off" not in sys.argv)
     elif cmd == "play":

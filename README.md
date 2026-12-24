@@ -128,6 +128,12 @@ python tools/backend.py stop
 
 Decide about names, guilds and chat messages players have reported (opens a page in your browser):
 
+Try a whole Grand Tourney in minutes: move its clock to sign-up (`sign`), the first day (`play`), the next day (`day`) or the results (`end`). `real` goes back to the real week and forgets the pretend ones.
+
+```powershell
+python tools/backend.py tourney sign
+```
+
 ```
 python tools/backend.py review
 ```

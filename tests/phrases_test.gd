@@ -47,7 +47,7 @@ func _limit() -> void:
 	_check(P.valid(0) and P.valid(5) and not P.valid(6) and P.valid(P.EMOTE)
 		and P.valid(P.EMOTE + P.EMOTES.size() - 1) and not P.valid(P.EMOTE + P.EMOTES.size()) and not P.valid(99) and not P.valid(-1) and not P.valid("Hi") and not P.valid(null),
 		"only known numbers are valid")
-	for e: String in P.EMOTES:
+	for e: String in P.EMOTES.slice(0, P.BANNER - P.EMOTE):  # the banner is drawn in code
 		var tex: Texture2D = load("res://art/emotes/%s.png" % e)
 		_check(tex != null and tex.get_height() == 48 and tex.get_width() % 48 == 0 and tex.get_width() > 48, "%s has its frames" % e)
 

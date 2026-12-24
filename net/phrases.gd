@@ -16,11 +16,12 @@ const OOPS := 5
 
 ## Emote numbers start here, so both lists can grow. Art: art/emotes/<name>.png (tools/art/make_emotes.py).
 const EMOTE := 100
-const EMOTES := ["laugh", "cry", "rage", "shock"]
+const EMOTES := ["laugh", "cry", "rage", "shock", "banner"]
 const LAUGH := 100
 const CRY := 101
 const RAGE := 102
 const SHOCK := 103
+const BANNER := 104  ## waves your guild's banner: drawn in code, only for guilds that unlocked it (START's `cheer`)
 
 const GAP_MS := 3000  ## between two phrases from one player
 ## The server allows a little less, so uneven network delay never drops an honest one.

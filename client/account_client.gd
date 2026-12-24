@@ -154,14 +154,15 @@ func _push(setup: Dictionary) -> bool:
 ## A ticket to show the match server (net/account_gate.gd): works once, for a minute. Saves
 ## a changed look or weapon first, because the ticket carries what the server has. "" = offline, or
 ## suspended (`stopped` says why), or the friendly match behind `room` is off (`over`).
-func match_ticket(room := "") -> String:
+## `weapon`: for a Grand Tourney match with that weapon; `over` if that isn't possible now.
+func match_ticket(room := "", weapon := -1) -> String:
 	stopped = ""
 	while _working:
 		await get_tree().process_frame
 	if not await sync():
 		return ""
-	var r := await _rpc("match_ticket", {"room": room} if room != "" else {})
-	over = room != "" and r["code"] == 404
+	var r := await _rpc("match_ticket", {"room": room} if room != "" else {"tourney": weapon} if weapon >= 0 else {})
+	over = (room != "" or weapon >= 0) and r["code"] == 404
 	if r["data"].get("suspended", false):
 		stopped = str(r["data"].get("text", ""))
 	return str(r["data"].get("ticket", "")) if r["ok"] else ""

@@ -55,6 +55,7 @@ var _fxlog := OS.get_cmdline_user_args().has("--fxlog")  ## dev: print hit/dash 
 
 # Online
 var net: NetClient = null
+var _menu_btn: Button
 var net_info := {}  ## the server's START message
 var session: RollbackSession = null
 var input_delay := 2
@@ -437,6 +438,8 @@ func _refresh_end_label() -> void:
 			lines.append("SERVER RESULT DIFFERS: %s at tick %d" % [Replay.result_text(int(net_result.get("result", 0))), int(net_result.get("tick", 0))])
 		if opp_left_tick >= 0:
 			lines.append("Your opponent disconnected")
+		if net_info.get("tourney", false):
+			lines.append("+%d points for your guild" % tourney_points())
 		lines.append(_replay_note)
 	if not net_desync.is_empty():
 		lines.append("Desync detected at tick %d" % int(net_desync.get("tick", 0)))
@@ -449,7 +452,11 @@ func _refresh_end_label() -> void:
 				lines.append("%s wants a rematch!" % tagged_name(1 - local_player()))
 		if opp_gone and opp_left_tick < 0:
 			lines.append("Your opponent left")
-		if _again_btn != null:
+		if net_info.get("tourney", false):
+			_again_btn.visible = false
+			_new_btn.visible = false
+			_menu_btn.text = "Back to the Tourney"
+		elif _again_btn != null:
 			_again_btn.disabled = not can or rematch == "asked"
 			_again_btn.text = "Accept rematch" if rematch == "offered" and can else "Rematch"
 	_end_label.text = "\n".join(lines)
@@ -717,6 +724,12 @@ func _request_rematch() -> void:
 	_refresh_end_label()
 
 
+## What this Tourney match brings, as the account server counts it (backend/fwso.js RUN_POINTS).
+func tourney_points() -> int:
+	var won := {MatchState.RESULT_P1: 0, MatchState.RESULT_P2: 1}.get(state.result, -1) as int
+	return (70 if won < 0 else 100 if won == local_player() else 40) / (2 if net_info.get("bot", false) else 1)
+
+
 func _new_opponent() -> void:
 	if net != null:
 		net.leave()
@@ -797,7 +810,7 @@ func _show_end_panel() -> void:
 func _add_report_button() -> void:
 	var record := str(net_result.get("record", ""))
 	var who := Profile.sanitize(str(net_info.get("opponent_name", "")), Profile.MAX_SHOWN)
-	if pages == null or record == "" or who == "" or _report_btn != null:
+	if pages == null or record == "" or who == "" or _report_btn != null or net_info.get("bot", false):
 		return
 	_report_btn = Button.new()
 	_report_btn.theme = UiStyle.theme()
@@ -861,6 +874,7 @@ func _build_end_panel() -> void:
 	menu.text = "Menu"
 	menu.pressed.connect(quit_to_menu)
 	row.add_child(menu)
+	_menu_btn = menu
 	_end_panel.visible = false
 	_ui.add_child(_end_panel)
 

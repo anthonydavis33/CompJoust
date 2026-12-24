@@ -90,6 +90,8 @@ func hear(id: int) -> void:
 
 
 func _bubble(p: int, id: int) -> void:
+	if id == Phrases.BANNER and not _banner(p) is Dictionary:
+		return
 	_bubbles[p] = {"id": id, "ms": Time.get_ticks_msec()}
 
 
@@ -125,12 +127,13 @@ func _phrases_w() -> float:
 
 
 func _emote_cols() -> int:
-	return ceili(Phrases.EMOTES.size() / 2.0)
+	return ceili((_choices().size() - Phrases.LIST.size()) / 2.0)
 
 
-## Everything that can be said, by number.
+## Everything we can say, by number. The guild's banner is the last one, so leaving it out moves nothing.
 func _choices() -> Array:
-	return range(Phrases.LIST.size()) + range(Phrases.EMOTE, Phrases.EMOTE + Phrases.EMOTES.size())
+	var most := Phrases.EMOTES.size() - (0 if game.net_info.get("cheer", false) else 1)
+	return range(Phrases.LIST.size()) + range(Phrases.EMOTE, Phrases.EMOTE + most)
 
 
 ## Phrases on the left, emotes in two rows on the right.
@@ -216,6 +219,10 @@ func _draw() -> void:
 		_draw_menu(font, now)
 
 
+func _banner(p: int) -> Variant:
+	return game.net_info.get("banner" if p == game.touch_player() else "opponent_banner")
+
+
 ## Under the player's pips and icons; under the name card during the intro. The corners are
 ## clear of the banner and the results panel.
 func _draw_bubble(font: Font, p: int, id: int, age: int) -> void:
@@ -236,15 +243,21 @@ func _draw_bubble(font: Font, p: int, id: int, age: int) -> void:
 	draw_colored_polygon(PackedVector2Array([tip + Vector2(-6, 2), tip + Vector2(0, -7), tip + Vector2(6, 2)]), ink)
 	draw_colored_polygon(PackedVector2Array([tip + Vector2(-3, 3), tip + Vector2(0, -3), tip + Vector2(3, 3)]), paper)
 	if emote:
-		_draw_emote(id, r.position + Vector2(4, 4), age, a, p == 1)
+		_draw_emote(id, r.position + Vector2(4, 4), age, a, p == 1, p)
 		return
 	draw_string(font, r.position + Vector2(10, 17), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.08, 0.08, 0.16, a))
 
 
 ## One frame of an emote, at whole pixels. Player 2's faces the middle of the screen too.
-func _draw_emote(id: int, at: Vector2, ms: int, a := 1.0, flip := false) -> void:
+func _draw_emote(id: int, at: Vector2, ms: int, a := 1.0, flip := false, p := 0) -> void:
+	if id == Phrases.BANNER:
+		# The guild's banner, swinging from its pole.
+		draw_set_transform(at + Vector2(EMOTE_PX / 2.0, 2), sin(ms / 160.0) * 0.16)
+		GuildBanner.paint(self, _banner(p), Vector2(-16, 0), 32, a)
+		draw_set_transform(Vector2.ZERO)
+		return
 	if _art.is_empty():
-		for e: String in Phrases.EMOTES:
+		for e: String in Phrases.EMOTES.slice(0, Phrases.BANNER - Phrases.EMOTE):
 			_art.append(load("res://art/emotes/%s.png" % e))
 	var tex := _art[id - Phrases.EMOTE]
 	var i := (ms / FRAME_MS) % (tex.get_width() / EMOTE_PX)
@@ -279,7 +292,7 @@ func _draw_menu(font: Font, now: int) -> void:
 		var emote := Phrases.is_emote(i)
 		draw_style_box(UiStyle.box(PAPER.darkened(0.0 if ready else 0.5) if emote else UiStyle.PANEL, UiStyle.GOLD if ready else UiStyle.EDGE, 2, 6), r)
 		if emote:
-			_draw_emote(i, r.position + Vector2(3, 1), now - _opened_ms, 1.0 if ready else 0.4)
+			_draw_emote(i, r.position + Vector2(3, 1), now - _opened_ms, 1.0 if ready else 0.4, false, game.touch_player())
 			continue
 		draw_string(font, r.position + Vector2(0, 22), Phrases.LIST[i], HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 14,
 			Color(UiStyle.TEXT, 1.0 if ready else 0.4))

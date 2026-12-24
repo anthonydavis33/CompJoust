@@ -883,9 +883,32 @@ User decisions 2026-12-23: the leader chooses open or ask-first; 30 members; wee
   - A guild whose members haven't finished a match for 14 days leaves the list; searching for its name still finds it. One match brings it back.
   - **Still open:** someone patient with many accounts can play the matches. A limit per network address needs the real server (on the PC every phone has the same address), and has to allow for schools and phone networks sharing one. A price in Crowns can come with the shop.
 - **Finding one** (user 2026-12-24): search by name or tag, plus filters for type (Casual, Competitive, Social, New players), language, and "Join right away". The leader sets type and language. Order: room first, then played this week, then biggest. At most 30 results; no pages yet.
-- **Not built:** guild ladder (with ranked), guild against guild, invites by link or code, replacing a leader who stays away, rewards and bought banner parts.
+- **Not built:** guild ladder (with ranked), invites by link or code, replacing a leader who stays away, rewards and bought banner parts.
 
-## Dev shortcuts
+### Guild levels (built 2026-12-24)
+
+- Experience only grows: 10 per online win by a member (not over their own guild, at most 1,000 a week), and from Tourneys. Level n needs 100 x n x (n-1) in all; the top is 20.
+- Levels bring looks only, never anything that helps in a match: banner symbols from the game's art (Axe 2, Chakram 4, Great Helm 6, Warhorse 7, Dragon 10, Griffin 12, Void Worm 15), patterns (Slant 5, Chevron 8), a silver (5) and gold (10) pole, and at 3 the **banner emote**, which waves the guild's banner in a match.
+- The server checks every unlock: `BANNER_LEVELS` in `fwso.js`; the phone's copy is `GuildBanner.LOCKS` and `GuildPages.LEVELS`.
+
+### Grand Tourney (built 2026-12-24)
+
+User 2026-12-24: "something that's played like clash royal, where you play multiple games like a mini tournament and get points for your guild against 4 or 5 other guilds", and "something to incentivize being in a guild".
+
+- **Week (UTC):** an officer or the leader signs up Monday to Wednesday; play is Thursday to Sunday. Tickets stop 3 minutes before the end.
+- **Groups** of up to 5 (never 1 or 2 if 6 or more signed up), sorted by the last Tourney's points, then size. Made by whoever looks first on Thursday. With 1 or 2 guilds in all, they race alone or as two. Whoever joins a guild after that plays from the next Tourney on.
+- **Runs:** 2 a day each. A run is 3 matches, one with each weapon, any order; the ability is the one chosen on Home. An unfinished run can be finished the next day and counts for the day it began.
+- **Points:** win 100, draw 70, loss 40, leaving 0; winning all three adds 100. Only a guild's 10 best runs a day count, so 5 active members are enough. Someone who leaves the guild leaves their points; a deleted account takes them along.
+- **Opponents:** the match server pairs a rival from the same group first, after 10 s anyone from another guild, never the same guild. After 30 s a **bot** for half the points.
+- **Bots** run on the match server (`ServerMatch.bot`, `BotInputSource` at Medium): the server makes the bot's inputs as its own sim gets there, so to the phone it's an ordinary opponent and the server stays the referee. They always wear the tag [BOT], which no guild can have. Bot matches are kept, but count in nobody's totals or weekly wins. If the player leaves a bot match, it ends at once.
+- **No rematch** in the Tourney.
+- **Result:** Monday. Experience = points / 10, plus 500 / 300 / 200 / 100 / 100 by place; the winner gets a trophy, shown in the Guild tab. Everyone who played gets a Mail. A guild that raced alone gets no place or trophy.
+- **The race screen** asks again every 4 s, so banners move while you watch.
+- **Trying it:** `python tools/backend.py tourney sign`, `play`, `day`, `end` move its clock; `real` goes back and forgets the pretend weeks.
+- **Records:** `tourney` (a guild's entry, a week's groups), `tourney_run` (a player's runs), 60 days.
+- **Known limits:** two friends in different guilds could arrange wins; watch for it before Crowns are a prize. A result that reaches the account server after Sunday midnight is lost. Bots are always Medium.
+- **Not built:** the weekly chest in Crowns (Crowns don't exist yet), a frame for the winners, sound.
+
 ## Dev shortcuts
 
 ```

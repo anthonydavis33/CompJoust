@@ -15,6 +15,7 @@ var finder: ServerFinder  ## LAN beacon / built-in server lookup for Play Online
 var account: AccountClient  ## automatic account; only exists when an account server is set
 var pages: AccountPages  ## its screens; null without an account
 var guilds: GuildPages  ## the Guild tab; null without an account
+var _tourney := -1  ## the weapon, while looking for a Grand Tourney match
 var _friendly := {}  ## the friendly match we're joining: {room, name, asked: we challenged them}; {} = Quick Match
 var _refused_name := ""  ## see AccountClient.name_refused
 var _join_no := 0  ## counts attempts to join, so a cancelled one stops
@@ -427,12 +428,14 @@ func start_game(mode: String, playback: Replay = null) -> void:
 # ---------------------------------------------------------------- online
 
 ## `friendly`: see _friendly. Answered with Play, or asked from the guild's member list.
-func show_online(status := "", auto_search := true, friendly := {}) -> void:
+## `tourney`: the weapon for a Grand Tourney match, or -1.
+func show_online(status := "", auto_search := true, friendly := {}, tourney := -1) -> void:
 	_friendly = friendly
+	_tourney = tourney
 	if net != null:
 		net.leave()
 	finder.stop()
-	var box := _make_screen("Quick Match" if friendly.is_empty() else "Friendly match")
+	var box := _make_screen("Grand Tourney" if tourney >= 0 else "Quick Match" if friendly.is_empty() else "Friendly match")
 	box.custom_minimum_size = Vector2(420, 0)
 	var status_lbl := Label.new()
 	status_lbl.text = status
@@ -451,10 +454,22 @@ func show_online(status := "", auto_search := true, friendly := {}) -> void:
 			account.ask("friendly_end", {"room": friendly["room"]})
 		finder.stop()
 		net.leave()
-		show_main_menu())
+		if _tourney >= 0:
+			guilds.show_tourney()
+		else:
+			show_main_menu())
 	back.custom_minimum_size = Vector2(90, 30)
 	if not friendly.is_empty():
 		again.visible = false
+	if tourney >= 0:
+		var hint := Label.new()
+		hint.text = "Rivals from your group come first. If nobody is free within 30 seconds, you play a bot for half the points."
+		hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		hint.custom_minimum_size = Vector2(400, 0)
+		hint.add_theme_font_size_override("font_size", 11)
+		hint.add_theme_color_override("font_color", UiStyle.MUTED)
+		box.add_child(hint)
 	# While queued: "Searching for an opponent ... 0:12", ticking.
 	var since := [0]
 	var tick := Timer.new()
@@ -570,14 +585,14 @@ func _join(host: String, port: int) -> void:
 		net.status_changed.emit("Signing in ...")
 		_join_no += 1
 		var n := _join_no
-		var ticket := await account.match_ticket(str(_friendly.get("room", "")))
+		var ticket := await account.match_ticket(str(_friendly.get("room", "")), _tourney)
 		if n != _join_no:
 			return  # cancelled, or started again, while we were asking
 		if ticket == "" and account.stopped != "":
 			pages.show_stopped()
 			return
 		if ticket == "" and account.over:
-			net.connection_lost.emit("that challenge is over")
+			net.connection_lost.emit("that challenge is over" if _tourney < 0 else "you can't play that match any more")
 			return
 		if ticket == "":
 			net.connection_lost.emit("can't reach the account server")
@@ -600,7 +615,9 @@ func _on_match_started(info: Dictionary) -> void:
 	_net_matches += 1
 	g.auto_rematch = _net_auto and _net_matches <= _net_rematches
 	g.exit_requested.connect(func() -> void:
-		if account != null and account.should_remind():
+		if info.get("tourney", false):
+			guilds.show_tourney()
+		elif account != null and account.should_remind():
 			pages.show_code(true)
 		else:
 			show_main_menu())
