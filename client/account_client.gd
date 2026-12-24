@@ -13,6 +13,7 @@ extends Node
 signal setup_applied  ## the saved setup came from the server and replaced the one on this phone
 
 signal name_changed  ## Profile.player_name is new
+signal name_refused(n: String)  ## a name typed with no connection turned out to be taken or not allowed
 
 const PATH := "user://account.cfg"
 const DEV_ARGS := "user://dev_args.txt"
@@ -29,8 +30,8 @@ var user_id := ""
 var paused := false  ## no syncing: the player is choosing a name, or has just deleted their account
 var played := 0  ## finished online matches, as of launch
 
-var _name := ""  ## "Brave Goose 4821", or just the words until the server has added the number
-var _want_name := ""  ## words chosen here that the server doesn't have yet
+var _name := ""
+var _want_name := ""  ## typed here with no connection; the server hasn't seen it yet
 var _code := ""  ## the recovery code last made or used on this phone, to show it again
 var _code_hash := ""  ## the server's hash of the code that works now; "" = none
 var _reminded := false
@@ -154,15 +155,28 @@ func needs_name() -> bool:
 	return _name == ""
 
 
-## Take a name from the word lists. Works offline: the number follows once the server has it.
-func choose_name(first: String, second: String) -> void:
-	var words := "%s %s" % [first, second]
+## Ask the server for a name. Returns "ok", "taken", "no" (not allowed), "wait" (too many tries) or
+## "later": no connection, so it's used on this phone now and asked for once there is one.
+func choose_name(n: String) -> String:
+	while _working:
+		await get_tree().process_frame
+	if n == _name and _want_name == "":
+		paused = false
+		return "ok"
+	_working = true
+	var r := {"ok": false, "code": 0}
+	if _token != "" or await _sign_in():
+		r = await _rpc("name_set", {"name": n})
+	_working = false
+	match int(r["code"]):
+		400: return "no"
+		409: return "taken"
+		429: return "wait"
 	paused = false
 	_wait = 0.0
-	if _name == words or _name.begins_with(words + " "):
-		return
-	_want_name = words
-	_set_name(words)
+	_want_name = "" if r["ok"] else n
+	_set_name(str(r["data"].get("name", n)) if r["ok"] else n)
+	return "ok" if r["ok"] else "later"
 
 
 func _set_name(n: String) -> void:
@@ -181,18 +195,25 @@ func _server_name(n: String) -> void:
 	if n != "":
 		_set_name(n)
 	elif _name != "":
-		_want_name = " ".join(PlayerNames.words(_name))
+		_want_name = _name
 
 
+## Send a name that was typed with no connection.
 func _claim_name() -> bool:
 	var asked := _want_name
-	var w := asked.split(" ")
-	var r := await _rpc("name_set", {"first": w[0], "second": w[1]})
-	if not r["ok"] and r["code"] != 400:
-		return false
-	if _want_name == asked:  # not changed again meanwhile
+	var r := await _rpc("name_set", {"name": asked})
+	if r["ok"]:
 		_want_name = ""
-		_set_name(str(r["data"].get("name", "")) if r["ok"] else "")  # 400: a word the server doesn't offer
+		_set_name(str(r["data"].get("name", asked)))
+		return true
+	if not r["code"] in [400, 409]:
+		return false
+	var s := await _rpc("setup_get", {})  # back to the name the account has, if any
+	if not s["ok"]:
+		return false
+	_want_name = ""
+	_set_name(str(s["data"].get("name", "")))
+	name_refused.emit(asked)
 	return true
 
 

@@ -627,7 +627,7 @@ There is no vibration in replays or bot-vs-bot. In Local 2P both riders count as
 - **Rules.** At most 14 characters: letters (any language with upper/lower case), digits, space, `-`, `_`, `.`; repeated spaces collapse. The server runs the same `Profile.sanitize` on names it relays. **No profanity filter yet:** needed before anything public (the brief asks for reporting and filtering with guilds).
 - **Where it shows.** The VS intro cards (name in capitals, "P1  YOU", and under it a strip with the equipped weapon's art and skin name, e.g. "Void Axe"; it showed "Knight on a Winged Warhorse" until 2026-12-22, when the user asked for the weapon instead. Rank, title and a chosen card background go here later) and the win banner ("ANTHONY WINS!"). Online, HELLO carries the name and START gives each client `opponent_name`; a missing name shows as OPPONENT. Vs bot: BOT; local 2P: your name and PLAYER 2.
 - **Cosmetics.** The Profile screen shows your rider (loadout P1: what opponents see online), the arena and the name. "Player 2 / bot look" opens the full two-player cosmetics screen for local play.
-- The look, weapon and ability are also saved to the player's account (see Accounts). The typed name stays on the phone: with accounts on, a name picked from word lists replaces it.
+- The look, weapon and ability are also saved to the player's account (see Accounts). The typed name stays on the phone: with accounts on, the account keeps the name (see Accounts), and the old one is suggested on the first screen.
 
 ## Accounts
 
@@ -636,7 +636,7 @@ Design approved by the user 2026-12-23, built in stages. **Stages A (automatic a
 **Principles** (collect as little as possible):
 - **Automatic.** The game makes a random 256-bit ID on first launch, keeps it in `user://account.cfg` and signs in with it. It isn't based on the phone. No email, Google link or password.
 - **Recovery code** to change phones, e.g. `K7QM-4TXR-9HWP-3DNC`: 16 characters from 30 that aren't easily confused, about 78 bits. The server keeps only a hash. A new code cancels the old one. Lose the phone without the code and the account is lost.
-- **Names are picked from word lists**, so they need no filter. Typed names are planned on top of this (below).
+- **Players type their name** (user decision 2026-12-23; a picker with word lists was built first and replaced the same day). It's the only text a phone can store, and the server checks it.
 - **Everything works offline.** Changes made offline are sent at the next connection.
 
 **Pieces:**
@@ -646,8 +646,7 @@ Design approved by the user 2026-12-23, built in stages. **Stages A (automatic a
 | `backend/fwso.js` | The rules, run inside Nakama 3.43.1. Phones can call `setup_get`, `setup_save`, `name_set`, `account_delete`, `recovery_create`, `recovery_redeem`, `match_ticket` and `stats_get`; the match server `match_result` and `cleanup`. |
 | `net/account_gate.gd` | `AccountGate`: the match server's side. Checks tickets, reports results. |
 | `client/account_client.gd` | `AccountClient`: sign-in, syncing the setup, recovery, tickets, stats. Plain HTTP requests, no Nakama addon. |
-| `client/ui/account_pages.gd` | `AccountPages`: name picker, stats, recovery code (show, enter), delete. |
-| `client/player_names.gd` | The name words. The same lists are in `fwso.js`; the test compares them. |
+| `client/ui/account_pages.gd` | `AccountPages`: name, stats, recovery code (show, enter), delete. |
 | `tools/backend.py` | Installs, starts and stops Nakama, PostgreSQL 17 and a match server on the PC. Makes random keys in `build/backend` (not in git). Nakama and PostgreSQL listen on 127.0.0.1 only. |
 | `tools/backend_test.py` | End-to-end test against throwaway copies, three parts at once (about a minute). `tests/account_screens.gd` presses the real menus' buttons. |
 
@@ -677,25 +676,25 @@ Design approved by the user 2026-12-23, built in stages. **Stages A (automatic a
 
 **Database: PostgreSQL** (user decision, 2026-12-23: try it, and switch to CockroachDB if it doesn't work). Nakama officially supports CockroachDB and calls PostgreSQL unofficial. The account rules use Nakama's storage, plus one cleanup query to re-check if we switch.
 
-**Names (stage C):**
-- "Brave Goose 4821": two words the player picks (48 x 48) and a number the server picks, so each name is unique. Numbers with a rude or hateful meaning are skipped.
-- Every pair must be harmless, since it's also what a removed typed name falls back to: no colours, body sizes or rank names, and no pairs that mean something ("Grand Wizard"). Add a word to `fwso.js` first; never remove one players have.
-- Picking works offline; the number follows at the next connection. Names can be changed at any time.
-- First launch: pick a name, then the tutorial. "I have a recovery code" is on the same screen. The look is chosen later in Profile.
+**Typed names (built 2026-12-23):**
+- Typed in Profile and on the first screen. 3 to 14 plain letters and digits, with single spaces, `-`, `_` or `.` between them. Plain letters only, because look-alike letters from other alphabets would get around the filter.
+- **One owner each.** Capitals, spaces and the swaps 0/O and 1/L/I don't make a different name, so nobody can pose as "redderick" with "Redder1ck". A name is free again once its owner changes it or deletes the account.
+- **Filter** (`nameAllowed` in `fwso.js`): rude words and hate, also when spaced out or written with digits; web addresses; more than 6 digits (phone numbers); and names that pass for us ("Admin"). Words that hide in harmless names ("Bass", "Hancock") are refused only as whole words. It stops the obvious, not everything.
+- **Removing a name:** `python tools/backend.py remove-name "Bad Name"`. The owner becomes something like "Rusty Tiger 4821", made from our word lists, until they type another. Nobody can take the removed name again.
+- With no connection the name is used on the phone and asked for later. If it turns out to be taken, the player keeps the name they had, or is asked again.
+- 30 tries, then a 15-minute wait. There is no limit on how often a name changes.
+- First launch: type a name, then the tutorial. "I have a recovery code" is on the same screen. The look is chosen later in Profile.
+- **Before the public release:** a report button, a review page and Mail. Until then, names rely on the filter and on us removing them.
 
 **Screens (stage C):**
 - **Stats** (Profile): totals, per weapon, last 20 matches. Phones get opponents' names, not account IDs.
 - **Recovery code** (Settings > Move to a new phone): the phone remembers its code, so it can be shown again without cancelling the one written down. It asks the server whether that code still works. Codes are typed on our own keys, because the phone's keyboard would cover the screen.
 - **Reminder**, once, when leaving an online match, if the player had 10 or more finished matches at launch and has no code. The one before a first purchase comes with the shop.
-- **Delete** (Settings): two steps, with the buttons swapped on the second so a double tap can't confirm. Removes the account, name, setup, totals, history and code at once and signs out every phone. Opponents keep the match, with "Deleted player". The phone goes back to the first screen and sends nothing until a new name is picked. A second phone that was signed in starts a new account with the same two words.
+- **Delete** (Settings): two steps, with the buttons swapped on the second so a double tap can't confirm. Removes the account, name, setup, totals, history and code at once and signs out every phone. Opponents keep the match, with "Deleted player". The phone goes back to the first screen and sends nothing until a new name is picked. A second phone that was signed in starts a new account and asks for the same name.
 
-**Trying it on a phone:** `python tools/backend.py phone`, with a debug build installed. The account server is reached through the USB cable, so nothing new is opened on the Wi-Fi; matches go over Wi-Fi. The game reads its flags from `user://dev_args.txt` (debug builds only). First run 2026-12-23: the phone made its account and showed the name picker; a match from the phone is not yet checked.
+**Trying it on a phone:** `python tools/backend.py phone`, with a debug build installed. The account server is reached through the USB cable, so nothing new is opened on the Wi-Fi; matches go over Wi-Fi. The game reads its flags from `user://dev_args.txt` (debug builds only). First run 2026-12-23: the phone made its account and showed the name screen; a match from the phone is not yet checked.
 
-**Typed names (decided 2026-12-23, not built):**
-- Everyone starts with a word name. Any player can put a typed name on top, and everyone sees it.
-- A typed name that is blocked or removed falls back to the word name. Nobody is forced to pick again.
-- Needs: a filter on the server, a report button and a review page. Guild chat will use the same three (see Talking to each other).
-- Replaces an earlier plan the same day, where only players 13 and over saw typed names.
+**Reporting names (not built):** a report button and a review page, which guild chat will share (see Talking to each other). A name reported by several players falls back to one made from our words.
 
 **Mail (decided 2026-12-23, not built):**
 - An inbox in the game, from us to a player: a removed name, a warning, a chat ban, a suspension, and later rewards and news.
@@ -706,7 +705,7 @@ Design approved by the user 2026-12-23, built in stages. **Stages A (automatic a
 
 **Unexplained (2026-12-23):** in one headless test run, the player who had been waiting went silent the moment the match started and hung. The server handled it as a player leaving. It didn't happen again in 112 more starts (with and without accounts). If a tester reports a freeze at the start of an online match, begin here.
 
-**Next stages:** D the real server; then Mail and typed names; E privacy policy, last, so it covers both.
+**Next stages:** D the real server; then Mail and reports; E privacy policy, last, so it covers both.
 
 ## Online (Phase 2)
 

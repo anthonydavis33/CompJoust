@@ -1,8 +1,8 @@
 class_name AccountPages
 extends Node
-## The account's screens: name picker, stats, recovery code (show and enter), delete.
-## Only exists with an account (main.gd). Built on main's plain screens; readers are about 7+, so
-## short sentences and big buttons.
+## The account's screens: name, stats, recovery code (show and enter), delete.
+## Only exists with an account (main.gd). Built on main's plain screens; short
+## sentences and big buttons.
 
 const KEYS := "ABCDEFGHJKMNPQRSTVWXYZ23456789"  ## what recovery codes are made of (backend/fwso.js)
 const CODE_LEN := 16
@@ -59,70 +59,83 @@ func _settings() -> void:
 
 # ---------------------------------------------------------------- name
 
-## Pick two words. `welcome` = nobody plays on this phone yet: no way back, but a recovery code works.
-func show_names(welcome := false) -> void:
-	account.paused = welcome
-	var box := _page("Welcome! Pick your name" if welcome else "Change your name", 480)
-	var now := PlayerNames.words(Profile.player_name)
-	var pick: Array = Array(PlayerNames.random() if now.is_empty() else now)
-	var big := _text(box, "", 28, UiStyle.GOLD)
-	var cols := _row(box)
-	var lists: Array[ScrollContainer] = []
-	var chips: Array = [{}, {}]
-	var refresh := func(scroll: bool) -> void:
-		big.text = " ".join(pick)
-		for i in 2:
-			for w in chips[i]:
-				UiStyle.chip(chips[i][w], w == pick[i])
-			if scroll:
-				lists[i].scroll_vertical = int(chips[i][pick[i]].position.y) - 70
-	for i in 2:
-		var list := ScrollContainer.new()
-		list.custom_minimum_size = Vector2(170, 176)
-		list.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-		cols.add_child(list)
-		lists.append(list)
-		var col := VBoxContainer.new()
-		col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		col.add_theme_constant_override("separation", 3)
-		list.add_child(col)
-		for w in (PlayerNames.first() if i == 0 else PlayerNames.second()):
-			var b := _button(col, w, func() -> void:
-				pick[i] = w
-				Sfx.play("click")
-				refresh.call(false))
-			b.custom_minimum_size = Vector2(0, 30)
-			b.focus_mode = Control.FOCUS_NONE
-			b.mouse_filter = Control.MOUSE_FILTER_PASS  # so a drag that starts on a word scrolls
-			chips[i][w] = b
-	var side := VBoxContainer.new()
-	side.alignment = BoxContainer.ALIGNMENT_CENTER
-	side.add_theme_constant_override("separation", 10)
-	cols.add_child(side)
-	_button(side, "Surprise me", func() -> void:
-		var r := PlayerNames.random()
-		pick[0] = r[0]
-		pick[1] = r[1]
-		Sfx.play("click")
-		refresh.call(true), 120)
-	var ok := _button(side, "That's me!", func() -> void:
-		account.choose_name(pick[0], pick[1])
-		if welcome and not TutorialView.is_done():
+const NAME_NOTES := {
+	"taken": "Someone already has that name. Try another.",
+	"no": "You can't use that name. Try another.",
+	"wait": "Too many tries. Wait 15 minutes, then try again.",
+}
+
+
+## A box to type a name in, a button, and a line that says what's wrong. Used on the first screen and in
+## Profile. Keep it near the top of the screen: the phone's keyboard covers the rest.
+## `narrow` puts the buttons under the box (Profile's column is 185 px wide).
+## `done` is called once the name is ours (or will be asked for later: no connection).
+func name_box(parent: Control, button: String, start: String, done: Callable, narrow := false) -> Dictionary:
+	var row := _row(parent)
+	var edit := LineEdit.new()
+	edit.text = start
+	edit.placeholder_text = "tap to type"
+	edit.max_length = Profile.MAX_LEN
+	edit.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	edit.custom_minimum_size = Vector2(180 if narrow else 200, 28 if narrow else 36)
+	row.add_child(edit)
+	if narrow:
+		row = _row(parent)
+	var ok := _button(row, button, func() -> void: pass, 86 if narrow else 130)
+	var note := Label.new()
+	note.add_theme_font_size_override("font_size", 10)
+	note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	note.custom_minimum_size = Vector2(180 if narrow else 400, 28 if narrow else 14)  # room for two lines, so nothing jumps
+	parent.add_child(note)
+	var hint := "3 to %d letters or numbers. Everyone you play can see it." % Profile.MAX_LEN
+	var say := func(t: String, bad: bool) -> void:
+		note.text = t
+		note.add_theme_color_override("font_color", Color(1, 0.6, 0.5) if bad else UiStyle.MUTED)
+	say.call(hint, false)
+	var save := func() -> void:
+		if ok.disabled:
+			return
+		var n := Profile.account_form(edit.text)
+		edit.text = n
+		edit.release_focus()
+		if n.length() < Profile.MIN_LEN:
+			say.call(hint, true)
+			return
+		ok.disabled = true
+		say.call("Checking ...", false)
+		var res := await account.choose_name(n)
+		if is_instance_valid(ok):
+			ok.disabled = false
+			if NAME_NOTES.has(res):
+				say.call(NAME_NOTES[res], true)
+			else:
+				say.call("Saved" if res == "ok" else "Saved on this phone. We'll check it when you're online.", false)
+		if not NAME_NOTES.has(res):
+			done.call()
+	ok.pressed.connect(save)
+	edit.text_submitted.connect(func(_t: String) -> void: save.call())
+	edit.text_changed.connect(func(_t: String) -> void: say.call(hint, false))
+	return {"row": row, "edit": edit, "ok": ok, "say": say}
+
+
+## The first screen, and again if a name was refused later (`refused`). A recovery code works here too.
+func show_names(refused := "") -> void:
+	account.paused = refused == ""
+	var box := _page("Pick another name" if refused != "" else "Welcome! What's your name?", 460)
+	box.custom_minimum_size.y = 330  # keeps the box at the top
+	var first := refused == ""
+	var nb := name_box(box, "That's me!", Profile.old_name() if first else "", func() -> void:
+		if first and not TutorialView.is_done():
 			main.start_game("tutorial")
 		else:
-			main.show_home("home" if welcome else "profile"), 120)
-	UiStyle.hero_button(ok)
-	ok.add_theme_font_size_override("font_size", 17)
-	ok.custom_minimum_size = Vector2(120, 48)
-	_text(box, "You get a number too, so your name is only yours.", 11, UiStyle.MUTED)
-	if welcome:
+			main.show_home("home"))
+	UiStyle.hero_button(nb["ok"])
+	if first:
+		_text(box, "Don't use your real full name.", 11, UiStyle.MUTED)
 		_button(_row(box), "I have a recovery code", func() -> void: show_enter_code(true), 200)
 	else:
-		_button(_row(box), "Back", func() -> void: main.show_home("profile"), 100)
-	await get_tree().process_frame  # the lists need their size before they can scroll
-	await get_tree().process_frame
-	if is_instance_valid(big):
-		refresh.call(true)
+		nb["say"].call("\"%s\" is taken or not allowed." % refused, true)
 
 
 # ---------------------------------------------------------------- stats
@@ -320,7 +333,7 @@ func show_enter_code(welcome := false) -> void:
 		refresh.call(), 90)
 	var ok := _button(row, "Bring my player back", func() -> void: pass, 180)
 	go.append(ok)
-	_button(row, "Back", (func() -> void: show_names(true)) if welcome else _settings, 90)
+	_button(row, "Back", (func() -> void: show_names()) if welcome else _settings, 90)
 	ok.pressed.connect(func() -> void:
 		ok.disabled = true
 		note.text = "Checking ..."
@@ -332,7 +345,7 @@ func show_enter_code(welcome := false) -> void:
 			if not is_instance_valid(box):
 				return
 			if account.needs_name():
-				show_names(true)
+				show_names()
 			else:
 				main.show_main_menu()
 			return
@@ -368,7 +381,7 @@ func show_delete(sure := false) -> void:
 		del.disabled = true
 		note.text = "Deleting ..."
 		if await account.delete_account():
-			show_names(true)
+			show_names()
 		elif is_instance_valid(note):
 			note.text = "Can't reach the server, so nothing was deleted. Try again."
 			del.disabled = false)

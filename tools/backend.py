@@ -7,6 +7,7 @@
   python tools/backend.py play       start them, then the game signed in to them
   python tools/backend.py play two   the same with a second window: another player with its own save folder
   python tools/backend.py phone      start them for the phone on USB (an installed debug build); "phone off" undoes it
+  python tools/backend.py remove-name "Bad Name"   take a typed name away for good; its owner gets a made-up one
   python tools/backend.py reset      delete the local accounts (asks first)
 
 Add --test (or --test2, --test3) for a throwaway copy on other ports (tools/backend_test.py uses it).
@@ -14,7 +15,7 @@ Programs live in build/backend (not in git); see README "Account server". Both l
 127.0.0.1 only, so nothing outside this PC can reach them. The match server is open to your Wi-Fi,
 but lets in only players signed in to this account server.
 """
-import hashlib, json, os, re, secrets, shutil, socket, subprocess, sys, tarfile, time, urllib.request, zipfile
+import base64, hashlib, json, os, re, secrets, shutil, socket, subprocess, sys, tarfile, time, urllib.error, urllib.request, zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -231,6 +232,13 @@ if __name__ == "__main__":
               "| match server", "up" if our_pid("match", Path(GODOT)) else "down")
     elif cmd == "reset":
         reset()
+    elif cmd == "remove-name":  # its owner gets a made-up one and nobody can take the old one again
+        req = urllib.request.Request(URL + "/v2/rpc/name_remove?unwrap", data=json.dumps({"name": sys.argv[sys.argv.index(cmd) + 1]}).encode(),
+                                     headers={"Authorization": "Basic " + base64.b64encode((keys()["http_key"] + ":").encode()).decode()})
+        try:
+            print("removed. They are now called", json.loads(urllib.request.urlopen(req, timeout=10).read())["name"])
+        except urllib.error.HTTPError as e:
+            sys.exit("nobody has that name" if e.code == 404 else f"failed: {e.read().decode()}")
     elif cmd == "phone":
         phone("off" not in sys.argv)
     elif cmd == "play":

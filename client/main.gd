@@ -14,6 +14,7 @@ var finder: ServerFinder  ## LAN beacon / built-in server lookup for Play Online
 ## server "" = find one automatically; otherwise "host" or "host:port" typed in Settings.
 var account: AccountClient  ## automatic account; only exists when an account server is set
 var pages: AccountPages  ## its screens; null without an account
+var _refused_name := ""  ## see AccountClient.name_refused
 var _join_no := 0  ## counts attempts to join, so a cancelled one stops
 var _net_rematches := 0  ## dev: --rematches=N
 var _net_matches := 0
@@ -104,8 +105,8 @@ func _ready() -> void:
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--page=") and pages != null:  # dev: open an account screen (screenshots)
 			match arg.get_slice("=", 1):
-				"welcome": pages.show_names(true)
-				"names": pages.show_names()
+				"welcome": pages.show_names()
+				"names": pages.show_names("Taken Name")
 				"stats": pages.show_stats()
 				"code": pages.show_code()
 				"remind": pages.show_code(true)
@@ -127,7 +128,7 @@ func _ready() -> void:
 		start_game("tutorial")
 		return
 	if account != null and account.needs_name():
-		pages.show_names(true)
+		pages.show_names()
 		return
 	if not Profile.has_name():
 		show_profile(true)  # first launch: pick a name before anything else
@@ -196,6 +197,9 @@ func _button(parent: Control, text: String, cb: Callable) -> Button:
 # ---------------------------------------------------------------- screens
 
 func show_main_menu() -> void:
+	if account != null and account.needs_name():  # refused while a match was on
+		pages.show_names(_refused_name)
+		return
 	show_home("home")
 
 
@@ -600,6 +604,10 @@ func _start_account() -> void:
 				(_screen as HomeScreen).show_name()
 	account.setup_applied.connect(redraw.bind(["home", "profile"]))
 	account.name_changed.connect(redraw.bind(["profile"]))
+	account.name_refused.connect(func(n: String) -> void:
+		_refused_name = n
+		if account.needs_name() and not (_screen is Game):
+			pages.show_names(n))
 	add_child(account)
 	pages = AccountPages.new()
 	pages.main = self
@@ -689,20 +697,17 @@ func _profile_page(box: VBoxContainer, first_time: bool) -> void:
 		name_edit.grab_focus.call_deferred()
 
 
-## With an account the name is picked, not typed, and there are stats.
+## With an account the server checks the name, and there are stats.
 func _account_profile(box: VBoxContainer) -> void:
 	var head := VBoxContainer.new()
 	head.add_theme_constant_override("separation", 3)
-	var n := Label.new()
-	n.text = Profile.player_name
-	n.add_theme_color_override("font_color", UiStyle.GOLD)
-	n.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	head.add_child(n)
-	var row := HBoxContainer.new()
-	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	head.add_child(row)
-	for b in [_button(row, "Change name", pages.show_names), _button(row, "My stats", pages.show_stats)]:
-		b.custom_minimum_size = Vector2(0, 26)
+	var typed := Profile.player_name.length() <= Profile.MAX_LEN  # a name we gave is longer: show it behind an empty box
+	var nb := pages.name_box(head, "Save name", Profile.player_name if typed else "", func() -> void: pass, true)
+	if not typed:
+		(nb["edit"] as LineEdit).placeholder_text = Profile.player_name
+	_button(nb["row"], "My stats", pages.show_stats)
+	for b in nb["row"].get_children():
+		b.custom_minimum_size = Vector2(86, 26)
 		b.add_theme_font_size_override("font_size", 11)
 	var scr := CosmeticsScreen.new()
 	scr.tunables = tunables

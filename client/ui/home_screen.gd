@@ -154,13 +154,13 @@ func _build_home() -> void:
 	caption.add_theme_font_size_override("font_size", 12)
 	caption.add_theme_color_override("font_color", UiStyle.MUTED)
 	caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	caption.position = Vector2(142, h - 44)
+	caption.position = Vector2(142, h - 52)
 	caption.size = Vector2(280, 16)
 	content.add_child(caption)
 	var look := Button.new()
 	look.text = "Change look"
 	look.add_theme_font_size_override("font_size", 11)
-	look.position = Vector2(237, h - 26)
+	look.position = Vector2(237, h - 34)
 	look.size = Vector2(90, 20)
 	look.pressed.connect(func() -> void: select_tab("profile"))
 	content.add_child(look)
@@ -308,6 +308,8 @@ func _process(delta: float) -> void:
 
 ## A spotlight cone and a glowing disc under the rider.
 func _draw_stage() -> void:
+	if _hero == null:
+		return  # the tab was just left
 	var top := Vector2(0, -content.size.y * 0.5)
 	var base_y := 16.0 * HERO_SCALE + 10.0
 	var cone := PackedVector2Array([top + Vector2(-20, 0), top + Vector2(20, 0), Vector2(110, base_y), Vector2(-110, base_y)])

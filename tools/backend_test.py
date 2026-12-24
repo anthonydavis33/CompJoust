@@ -90,19 +90,22 @@ def phones_test():
     back = phone("a", "sync")
     check("the change is sent once back online", phone("b", "sync")[0]["setup"] == back[0]["setup"] and back[0]["setup"]["ability"] == 1)
 
-    # Names: two words from our lists, a number from the server.
-    form = re.compile(r"Brave Goose [1-9]\d{3}")
-    check("no name until the player picks one", back[0]["name"] == "" and back[0]["ask_name"], back)
-    n0 = phone("a", "name:Brave,Goose", "sync", url="http://127.0.0.1:9")
-    check("a name can be picked with no connection", n0[1]["name"] == "Brave Goose" and not n0[1]["ask_name"], n0)
-    n1 = phone("a", "sync", "name:Brave,Goose", "sync")
-    name = n1[0]["name"]
-    check("the number comes once online, and stays", form.fullmatch(name) and n1[2]["name"] == name, n1)
-    check("the other phone gets the name", phone("b", "sync")[0]["name"] == name)
-    n2 = phone("a", "name:Lucky,Otter", "sync", "name:Shouty,Goose", "sync")
-    check("a new name replaces it", re.fullmatch(r"Lucky Otter \d{4}", n2[1]["name"]), n2)
-    check("a word the server doesn't offer is dropped, and the player is asked again", n2[3]["ask_name"], n2[3])
-    name = phone("a", "name:Brave,Goose", "sync")[1]["name"]
+    # Names: typed, one owner each.
+    check("no name until the player types one", back[0]["name"] == "" and back[0]["ask_name"], back)
+    n0 = phone("a", "name:Redderick", "sync", url="http://127.0.0.1:9")
+    check("a name can be typed with no connection", n0[0]["out"] == "later" and n0[1]["name"] == "Redderick" and not n0[1]["ask_name"], n0)
+    n1 = phone("a", "sync", "name:Redderick", "sync")
+    check("the server gets it once online, and it stays", n1[1]["out"] == "ok" and n1[2]["name"] == "Redderick", n1)
+    check("the other phone gets the name", phone("b", "sync")[0]["name"] == "Redderick")
+    n2 = phone("n", "name:red-DERICK", "name:Sir Bitchalot", "sync", "name:Red Baron")
+    check("someone else can't take it, or a rude one", [x["out"] for x in n2] == ["taken", "no", "true", "ok"] and n2[2]["ask_name"], n2)
+    phone("n2", "sync", "name:Red.Baron", url="http://127.0.0.1:9")
+    n3 = phone("n2", "sync")[0]
+    check("typed offline and already taken: the player is asked again", n3["ask_name"] and n3["name"] == "", n3)
+    phone("a", "name:Red Baron", "sync", url="http://127.0.0.1:9")
+    n4 = phone("a", "sync", "name:REDDERICK", "sync", "name:Redderick")
+    check("or keeps the name they had", n4[0]["name"] == "Redderick" and n4[2]["name"] == "REDDERICK" and n4[3]["out"] == "ok", n4)
+    name = "Redderick"
 
     st = phone("b", "codestate", "code", "codestate")
     check("a phone knows its recovery code still works", st[0]["out"] == "known|" + code and st[2]["out"] == "known|" + st[1]["out"], st)
@@ -119,8 +122,9 @@ def phones_test():
 def screens_test():
     """The real menus, pressing their buttons."""
     ui = lambda name, *steps: phone(name, *steps, script="account_screens")
-    a = ui("s1", "see:Pick your name", "press:Breezy", "press:Otter", "press:That's me!", "tutorial", "restart", "see:QUICK MATCH", "name:Breezy Otter",
-           "press:PROFILE", "press:My stats", "see:No online matches yet", "press:Back", "press:Change name", "press:Moose", "press:That's me!", "name:Breezy Moose",
+    a = ui("s1", "see:What's your name?", "write:x", "press:That's me!", "see:3 to 14 letters", "write:Porn Star", "press:That's me!", "see:You can't use that name",
+           "write:Breezy Otter", "press:That's me!", "tutorial", "restart", "see:QUICK MATCH", "name:Breezy Otter",
+           "press:PROFILE", "press:My stats", "see:No online matches yet", "press:Back", "write:  Moose!! ", "press:Save name", "name:Moose", "see:Save name",
            "press:SETTINGS", "press:Move to a new phone", "see:You don't have a code yet", "press:Make a code", "code", "press:Back",
            "press:Move to a new phone", "code", "press:Make a new code", "see:Are you sure?", "press:Yes, make a new one", "code")
     check("screens: first name, tutorial, stats, new name, recovery code", all(x["ok"] for x in a), [x for x in a if not x["ok"]])
@@ -128,45 +132,62 @@ def screens_test():
     check("the code screen shows the same code again, until a new one is made", c1 == c2 != c3 and len(c3) == 19, (c1, c2, c3))
     b = ui("s2", "press:I have a recovery code", f"type:{c1}", "press:Bring my player back", "see:That code doesn't work", "clear", f"type:{c3}",
            "press:Bring my player back", "see:QUICK MATCH", "press:SETTINGS", "press:Delete account", "press:Keep my account", "press:Delete account",
-           "press:Delete ...", "press:Delete forever", "see:Pick your name", "press:Calm", "press:Bear", "press:That's me!", "see:QUICK MATCH", "name:Calm Bear")
+           "press:Delete ...", "press:Delete forever", "see:What's your name?", "write:MOOSE", "press:That's me!", "see:QUICK MATCH", "name:MOOSE")
     check("screens: wrong code, right code, delete, start again", all(x["ok"] for x in b), [x for x in b if not x["ok"]])
     check("the recovered player has the same name", b[7]["name"] == a[-1]["name"], (b[7], a[-1]))
     check("and a different account after deleting", b[-1]["user"] not in ("", b[7]["user"]))
 
 
-def words_test():
-    js = (B.ROOT / "backend" / "fwso.js").read_text(encoding="utf-8")
-    gd = (B.ROOT / "client" / "player_names.gd").read_text(encoding="utf-8")
-    a = [re.search(rf'var {n} = "([^"]+)"', js)[1] for n in ("FIRST", "SECOND")]
-    b = [re.search(rf'const {n} := "([^"]+)"', gd)[1] for n in ("FIRST", "SECOND")]
-    w = [x.split() for x in a]
-    check("game and server have the same name words", a == b)
-    check("every word fits the pattern, once", all(re.fullmatch("[A-Z][a-z]{2,7}", x) for l in w for x in l) and all(len(set(l)) == len(l) for l in w))
+def names_test():
+    """The name rules, straight at the server."""
+    who = lambda: "Bearer " + sign_in(secrets.token_hex(32))[1]["token"]
+    ask = lambda n, me: call("/v2/rpc/name_set?unwrap", json.dumps({"name": n}), me)[0]
 
-    me = "Bearer " + sign_in("aa" * 32)[1]["token"]
-    ask = lambda d, who=me: call("/v2/rpc/name_set?unwrap", json.dumps(d), who)
-    bad = [{"first": "Bob", "second": "Goose"}, {"first": "Goose", "second": "Brave"}, {"first": "Brave"}, {"first": ["Brave"], "second": "Goose"},
-           {"first": "Brave Goose", "second": "Goose"}, {"first": "brave", "second": "Goose"}, []]
-    check("only our words make a name", all(ask(d)[0] == 400 for d in bad), [ask(d) for d in bad])
-    # 60 players want the same name at the same time.
-    who = ["Bearer " + sign_in(secrets.token_hex(32))[1]["token"] for _ in range(60)]
+    def batch(names):  # a new account per 20, under the limit on tries
+        with ThreadPoolExecutor(6) as ex:
+            return [r for part in ex.map(lambda i: (lambda me: [(n, ask(n, me)) for n in names[i:i + 20]])(who()), range(0, len(names), 20)) for r in part]
+    # Real words and names that contain a rude one.
+    good = ["redderick", "Red Derick", "Bob", "xX Slayer Xx", "J.R.Tolkien", "Bass Master", "Cassandra", "Hancock", "Peacock", "Dickens", "Raccoon", "Torpedo", "Essex",
+            "Cucumber", "Cuckoo", "Analyst", "Grapes", "Kung Fu Kid", "Smash It", "Swank", "Assassin", "Class Act", "Title Shot", "Canal Boat", "Night Rider",
+            "Falcon", "Player One", "BigFoot 99", "Modern Mike", "Rusty Tiger", "Cockatoo", "Therapist", "Document", "Sextant", "Mississippi", "Saturn 5"]
+    r = batch(good)
+    check("ordinary names are allowed", all(c == 200 for _, c in r), [x for x in r if x[1] != 200])
+    rot = lambda s: "".join(chr((ord(c) - 97 + 13) % 26 + 97) if c.islower() else c for c in s)
+    rude = [rot(s) for s in ["shpx", "shpxre", "s h p x", "sh px", "sh-px", "shpx lbh", "shhhpxxx", "fuvg", "fu1g", "5u1g", "ovt qvpx", "nff", "n f f", "nff69",
+                             "4ff", "frkl", "avttre", "a1ttre", "avt tre", "uvgyre", "anmv", "a4m1", "phagf", "ovgpurf", "fyhg", "cbea", "gur encvfg"]]
+    rude = [x for x in rude if 3 <= len(x) <= 14] + ["BigDick", "Admin", "ad min", "M0D", "Moderator", "Bot", "Deleted Player", "Player 1", "bob.com", "www.bob", "1488", "Bob 1488"]
+    r = batch(rude)
+    check("rude ones aren't, spelled out or disguised", all(c == 400 for _, c in r), [x for x in r if x[1] != 400])
+    odd = ["ab", "a" * 15, "", " Bob", "Bob ", "Bo  b", "B__b", "_Bob", "Bob!", "Böb", "Боб", "Bob\n", "<b>Bob", "5551234567", "Bob 5551234", "123", None, 5, ["Bob"], {"a": 1}]
+    r = batch(odd)
+    check("nor anything that isn't a plain name", all(c == 400 for _, c in r), [x for x in r if x[1] != 400])
+
     with ThreadPoolExecutor(16) as ex:
-        got = list(ex.map(lambda t: ask({"first": "Sunny", "second": "Fox"}, t), who))
-    names = {g[1]["name"] for g in got if g[0] == 200}
-    check("60 at once all get their own", len(names) == 60, got[:3])
-    # Half the numbers of one name are taken.
-    sql("INSERT INTO users (id, username) SELECT gen_random_uuid(), 'Happy_Owl_' || n FROM generate_series(1000, 9999) n WHERE n % 2 = 0")
-    full = ask({"first": "Happy", "second": "Owl"})
-    check("taken numbers are skipped", full[0] == 200 and int(full[1]["name"][-1]) % 2 == 1, full)
-    sql("DELETE FROM users WHERE username LIKE 'Happy_Owl_%'")
+        many = list(ex.map(lambda _: who(), range(40)))
+        got = list(ex.map(lambda t: ask("Sunny Fox", t), many))
+    check("40 at once want one name: one gets it", sorted(got) == [200] + [409] * 39, got)
+    check("spelling it differently doesn't help", [ask(n, many[0]) for n in ("sunnyfox", "SUNNY-FOX", "Sunny F0x")].count(200) in (0, 3))
+    me = who()
+    check("testing the filter all day gets locked", [ask("ab", me) for _ in range(32)] == [400] * 30 + [429] * 2)
+
+    # Taking a name away.
+    me, name = who(), "Lava Louse"
+    ask(name, me)
+    check("a phone can't remove names", call("/v2/rpc/name_remove?unwrap", json.dumps({"name": name}), me)[0] == 403)
+    gone = server("name_remove", {"name": "lava louse"})
+    now = call("/v2/rpc/setup_get?unwrap", "{}", me)[1]["name"]
+    check("a removed name becomes one of ours", gone[0] == 200 and re.fullmatch(r"[A-Z][a-z]+ [A-Z][a-z]+ [1-9]\d{3}", now) and gone[1]["name"] == now, (gone, now))
+    check("nobody can take it again", ask(name, me) == 400 and ask("LavaLouse", who()) == 400)
+    check("but its owner can type another", ask("Lava Lamp", me) == 200)
+    check("removing an unknown name says so", server("name_remove", {"name": "Nobody Here"})[0] == 404)
 
 
 def delete_test():
     """An account with a name, setup, code and history, on two phones."""
-    d = phone("d", "look:baby_dragon,1,2", "name:Sleepy,Llama", "sync", "code")
+    d = phone("d", "look:baby_dragon,1,2", "name:Sleepy Llama", "sync", "code")
     acct, code, name = d[-1]["user"], d[-1]["out"], d[-1]["name"]
     d2 = phone("d2", f"recover:{code}", "sync")
-    other = phone("e", "name:Jolly,Lynx", "sync")[1]["user"]
+    other = phone("e", "name:Jolly Lynx", "sync")[1]["user"]
     now = int(time.time())
 
     def result(players, i):
@@ -191,7 +212,7 @@ def delete_test():
     still = call("/v2/rpc/setup_get?unwrap", "{}", token)
     check("and signs other phones out", still[0] == 401, still)
     left = [t for t in sql("SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'").split()
-            if sql(f"SELECT count(*) FROM {t} x WHERE x::text LIKE '%{acct}%' OR x::text LIKE '%{name.replace(' ', '_')}%'") != "0"]
+            if sql(f"SELECT count(*) FROM {t} x WHERE x::text LIKE '%{acct}%' OR x::text ILIKE '%{name}%' OR x::text ILIKE '%n.sieepyiiama%'") != "0"]
     check("nothing about them is left in any table", not left, left)
     s = json.loads(phone("e", "stats")[0]["out"])
     check("their opponent keeps the matches, with a deleted player", len(s["recent"]) == 10 and all(r["deleted"] and r["opponent"] == "" for r in s["recent"])
@@ -202,7 +223,7 @@ def delete_test():
     f = phone("f", f"recover:{code}")[0]
     check("their recovery code is dead", f["out"] == "wrong", f)
     b = phone("d2", "sync")[0]
-    check("their other phone starts a new account", b["user"] not in ("", acct) and b["name"].startswith("Sleepy Llama ") and b["name"] != "", b)
+    check("their other phone starts a new account", b["user"] not in ("", acct) and b["name"] == "Sleepy Llama", b)
     return [code]
 
 
@@ -293,7 +314,7 @@ def matches_test():
     B.start_match("--short")
     ups = [("m1", 1, 2), ("m2", 3, 0), ("q1", 0, 0), ("q2", 1, 1)]
     for n, w, a in ups:
-        phone(n, f"look:baby_dragon,{w},{a}", "name:Fearless,Phoenix", "sync")
+        phone(n, f"look:baby_dragon,{w},{a}", f"name:Phoenix {n}", "sync")
     ps = {}
     for i, (n, _, _) in enumerate(ups):
         ps[n] = player(n)
@@ -410,7 +431,7 @@ def main():
             check("accounts survive a server restart", phone("c", "sync")[0]["user"] == acct)
         elif PART == "names":
             screens_test()
-            words_test()
+            names_test()
             codes = delete_test()
         else:
             matches_test()

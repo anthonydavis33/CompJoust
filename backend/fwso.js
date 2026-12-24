@@ -1,7 +1,7 @@
 // Account rules for Flying With Sharp Objects. Runs inside Nakama (its built-in JavaScript, ES5).
 // Rules this file enforces (DESIGN.md "Accounts"):
 //   - The only way in is a random ID the game made up. No email, Google, Facebook, ...
-//   - Phones can't store free text anywhere: names come from word lists, no chat, no open storage.
+//   - The player's name is the only text a phone can store, and it goes through the filter below. No chat, no open storage.
 //   - Phones only reach the RPCs registered at the bottom. Every other call is refused.
 // Never log device IDs, recovery codes or addresses.
 
@@ -21,13 +21,29 @@ var TOTALS = "totals";        // one per player: wins, losses, draws, per weapon
 var KEEP_DAYS = { match: 90, history: 90, recording: 30 };
 var TICKET_SEC = 60;
 
-// Player names are "First Second 1234": two words the player picks plus a number we pick. Every pair must be
-// fine for a seven-year-old to see. The same lists are in client/player_names.gd (tools/backend_test.py compares them).
+// Players type their name. If we remove one, they get "First Second 1234" from these words until they type
+// another, so every pair must be harmless.
 var FIRST = "Bold Bouncy Brave Breezy Bright Calm Cheery Clever Cosmic Daring Dizzy Eager Epic Fancy Fearless Fierce Frosty Gentle Giddy Golden Happy Jolly Keen Kind Lively Loyal Lucky Merry Mighty Nimble Noble Peppy Plucky Polite Quick Quiet Royal Rusty Silly Sleepy Snowy Speedy Stormy Sturdy Sunny Swift Witty Zippy".split(" ");
 var SECOND = "Arrow Badger Banner Bard Bear Castle Comet Dragon Eagle Falcon Feather Finch Fox Gander Goose Griffin Hawk Heron Jester Kestrel Kite Lantern Lion Llama Lynx Meteor Moose Otter Owl Panda Parrot Pegasus Phoenix Pigeon Puffin Quill Raven Robin Rocket Shield Sparrow Stork Swan Tiger Toucan Turtle Wolf Wyvern".split(" ");
 var BAD_NUMBERS = /69|666|88|420|911|1312|8008/;
 
-var INVALID = 3, NOT_FOUND = 5, DENIED = 7, TOO_MANY = 8, UNAVAILABLE = 14;
+var REMOVED = "removed_name"; // no owner, key = nameKey: names we took away, which nobody may take again
+var NAME_MIN = 3, NAME_MAX = 14;  // the same in client/profile.gd
+var NAME_TRIES = 30;              // per account before a wait, so nobody can test the filter all day
+
+// Words no name may contain. ROT13, only so the file isn't unpleasant to read. This stops the obvious;
+// the rest needs reports and a person (DESIGN.md "Typed names").
+//   ANYWHERE: refused even across spaces.  INSIDE: in any word of the name.
+//   WHOLE: only as a whole word, because they hide in harmless ones ("Bass", "Hancock", "Torpedo").
+var ANYWHERE = rot13("shpx avttre avttn snttbg phag uvgyre");
+var INSIDE = rot13("shx spx fuvg ovgpu jubre fyhg chffl cravf intvan anmv xvxr puvax tbbx ergneq genaal jrgonpx ornare xxx cbea obbo wvmm qvyqb uragnv crqbcuvyr zbyrfg nffubyr onfgneq jnaxre qvpxurnq fhvpvqr ubybpnhfg zvys");
+var WHOLE = rot13("snt qvpx pbpx encr encvfg fcvp pbba cnxv frk frkl nany nahf phz gvg crqb nff gjng jnax qlxr xlf urvy ubeal ahqr arteb avt phpx");
+var LOOKALIKE = { a: "a4", b: "b8", e: "e3", g: "g9", i: "i1l", l: "l1", o: "o0", s: "s5z", t: "t7", u: "uv" };
+// Names that would pass for us or for a word the game itself shows in place of a name.
+var OURS = ["admin", "administrator", "mod", "moderator", "official", "staff", "support", "developer", "system", "bot", "you", "opponent",
+    "dummy", "player", "player1", "player2", "deletedplayer", "unnamedplayer", "flyingwithsharpobjects", "fwso"];
+
+var INVALID = 3, NOT_FOUND = 5, TAKEN = 6, DENIED = 7, TOO_MANY = 8, UNAVAILABLE = 14;
 
 function fail(message, code) {
     throw { message: message, code: code };
@@ -108,47 +124,121 @@ function priv(collection, key, userId, value) {  // permission 0 = phones can ne
 
 // ---------------------------------------------------------------- names
 
-// The name is kept as the Nakama username ("Brave_Goose_4821"), which the database keeps unique.
-// Accounts start with a random one that doesn't look like this: no name yet.
-function shown(username) {
-    return /^[A-Z][a-z]+_[A-Z][a-z]+_[0-9]{4}$/.test(username) ? username.replace(/_/g, " ") : "";
+// A typed name is kept twice: as typed (Nakama's display name) and as "n." + nameKey (its username, which
+// the database keeps unique). A name we gave looks like "Brave_Goose_4821". Accounts start with random
+// letters as username: no name yet.
+function shown(u) {
+    if (u.username.slice(0, 2) === "n.") {
+        return u.displayName;
+    }
+    return /^[A-Z][a-z]+_[A-Z][a-z]+_[0-9]{4}$/.test(u.username) ? u.username.replace(/_/g, " ") : "";
+}
+
+// Names with the same key count as the same: "Redderick", "red-derick" and "REDDER1CK".
+function nameKey(name) {
+    return name.toLowerCase().replace(/[ _.\-]/g, "").replace(/0/g, "o").replace(/[1l]/g, "i");
+}
+
+function rot13(words) {
+    return words.replace(/[a-z]/g, function (c) { return String.fromCharCode((c.charCodeAt(0) - 84) % 26 + 97); }).split(" ");
+}
+
+// Finds a word also when letters are repeated or swapped for digits. A double letter must stay double.
+function wordPattern(word) {
+    return word.replace(/(.)\1*/g, function (run, c) { return "[" + (LOOKALIKE[c] || c) + "]{" + run.length + ",}"; });
+}
+
+function nameAllowed(name) {
+    if (typeof name !== "string" || name.length < NAME_MIN || name.length > NAME_MAX || !/^[A-Za-z0-9]+([ _.\-][A-Za-z0-9]+)*$/.test(name)) {
+        return false;
+    }
+    if (!/[A-Za-z]/.test(name) || name.replace(/[^0-9]/g, "").length > 6) {  // a phone number, say
+        return false;
+    }
+    var low = name.toLowerCase(), joined = low.replace(/[^a-z0-9]/g, "");
+    if (/^(www|https?)\b|[.](com|net|org|gg|io|tv|me|co|uk)$|1488/.test(low) || OURS.map(nameKey).indexOf(nameKey(name)) >= 0) {
+        return false;
+    }
+    var has = function (text) { return function (w) { return new RegExp(wordPattern(w)).test(text); }; };
+    if (ANYWHERE.some(has(joined))) {
+        return false;
+    }
+    // "BigFoot 99" is the words big, foot and 99. Single letters in a row are read together ("a s s").
+    var words = name.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase().split(/[^a-z0-9]+/).concat(low.split(/[^a-z0-9]+/));
+    (low.match(/\b[a-z0-9]([ _.\-][a-z0-9])+\b/g) || []).forEach(function (run) { words.push(run.replace(/[^a-z0-9]/g, "")); });
+    return !words.some(function (word) {
+        var bare = word.replace(/^[0-9]+|[0-9]+$/g, "");
+        return INSIDE.some(has(word)) || WHOLE.some(function (w) {
+            var whole = new RegExp("^" + wordPattern(w) + "s?$");
+            return whole.test(word) || whole.test(bare);
+        });
+    });
 }
 
 // {account id: name}. Accounts that no longer exist are missing.
 function namesOf(nk, ids) {
     var out = {};
     if (ids.length > 0) {
-        nk.usersGetId(ids).forEach(function (u) { out[u.userId] = shown(u.username); });
+        nk.usersGetId(ids).forEach(function (u) { out[u.userId] = shown(u); });
     }
     return out;
 }
 
-// {first, second} -> {name}. Asking again for the words you have keeps your number.
+function ownerOf(nk, username) {
+    var u = nk.usersGetUsername([username]);
+    return u.length > 0 ? u[0].userId : "";
+}
+
+// {name} -> {name}. 400 = not allowed, 409 = someone has it, 429 = too many tries.
 function rpcNameSet(ctx, logger, nk, payload) {
     var user = needUser(ctx);
-    var d = parse(payload);
-    if (FIRST.indexOf(d.first) < 0 || SECOND.indexOf(d.second) < 0) {
-        fail("not a name we offer", INVALID);
+    var name = parse(payload).name;
+    var tries = nk.localcacheGet("names:" + user, 0);
+    if (tries >= NAME_TRIES) {
+        fail("too many tries, wait a while", TOO_MANY);
     }
-    var words = d.first + " " + d.second;
-    var now = namesOf(nk, [user])[user];
-    if (now === undefined) {
+    nk.localcachePut("names:" + user, tries + 1, WAIT_SEC);
+    if (!nameAllowed(name) || readOne(nk, REMOVED, nameKey(name), NOBODY) !== null) {
+        fail("name not allowed", INVALID);
+    }
+    if (namesOf(nk, [user])[user] === undefined) {
         fail("no such account", DENIED);
     }
-    if (now.slice(0, -5) === words) {
-        return JSON.stringify({ name: now });
+    var key = "n." + nameKey(name);
+    var owner = ownerOf(nk, key);
+    if (owner === "" || owner === user) {
+        try {
+            nk.accountUpdateId(user, key, name, null, null, null, null, null);
+            return JSON.stringify({ name: name });
+        } catch (e) {  // someone else took it this very moment?
+            owner = ownerOf(nk, key);
+        }
     }
+    fail(owner === "" || owner === user ? "busy, try again" : "name taken", owner === "" || owner === user ? UNAVAILABLE : TAKEN);
+}
+
+// {name} -> {name: the one they have now}. Takes a typed name away for good: its owner gets one made of our
+// words and may type another. Not for phones.
+function rpcNameRemove(ctx, logger, nk, payload) {
+    needServer(ctx);
+    var key = nameKey(String(parse(payload).name));
+    var user = ownerOf(nk, "n." + key);
+    if (user === "") {
+        fail("nobody has that name", NOT_FOUND);
+    }
+    nk.storageWrite([priv(REMOVED, key, NOBODY, {})]);
     for (var i = 0; i < 60; i++) {
         var b = new Uint8Array(nk.secureRandomBytes(4));
-        var number = String(1000 + (((b[0] << 24) | (b[1] << 16) | (b[2] << 8) | b[3]) >>> 0) % 9000);
+        var number = String(1000 + (b[2] * 256 + b[3]) % 9000);
         if (BAD_NUMBERS.test(number)) {
             continue;
         }
+        var given = FIRST[b[0] % FIRST.length] + "_" + SECOND[b[1] % SECOND.length] + "_" + number;
         try {
-            nk.accountUpdateId(user, words.replace(" ", "_") + "_" + number, null, null, null, null, null, null);
-            return JSON.stringify({ name: words + " " + number });
+            nk.accountUpdateId(user, given, "", null, null, null, null, null);
+            return JSON.stringify({ name: given.replace(/_/g, " ") });
         } catch (e) {
-            // someone has it: try another number
+            // someone has it: try another
         }
     }
     fail("busy, try again", UNAVAILABLE);
@@ -396,7 +486,8 @@ function InitModule(ctx, logger, nk, initializer) {
     initializer.registerRpc("recovery_redeem", rpcRecoveryRedeem);
     initializer.registerRpc("match_ticket", rpcMatchTicket);
     initializer.registerRpc("stats_get", rpcStatsGet);
-    // For the match server only:
+    // For the match server and tools/backend.py only:
+    initializer.registerRpc("name_remove", rpcNameRemove);
     initializer.registerRpc("match_result", rpcMatchResult);
     initializer.registerRpc("cleanup", rpcCleanup);
 

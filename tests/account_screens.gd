@@ -75,13 +75,23 @@ func _run() -> void:
 			"clear":
 				for i in 16:
 					ok = await _press("Rub out") and ok
-			"name": ok = await _until(func() -> bool: return Profile.player_name.begins_with(v + " ") and Profile.player_name.length() == v.length() + 5)
+			"name": ok = await _until(func() -> bool: return Profile.player_name == v)
+			"write":  # into the name box
+				var e: LineEdit = null
+				for n in app.find_children("*", "LineEdit", true, false):
+					if n.is_visible_in_tree() and not n.is_queued_for_deletion():
+						e = n
+				ok = e != null
+				if ok:
+					e.text = v
 			"code":
 				ok = await _until(func() -> bool: return _code() != "" and _find("Make a new code", "Button") != null)
 				out = _code()
 			"tutorial":  # it started by itself; count it as done
 				# (By path: naming the classes would compile them before the Sfx autoload exists.)
-				ok = app._screen != null and app._screen.get_script().resource_path == "res://client/game.gd"
+				ok = await _until(func() -> bool:
+					var s: Script = app._screen.get_script() if is_instance_valid(app._screen) else null
+					return s != null and s.resource_path == "res://client/game.gd")
 				load("res://client/ui/tutorial_view.gd").mark_done()
 			"restart":
 				app.queue_free()

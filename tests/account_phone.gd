@@ -70,7 +70,7 @@ func _run() -> void:
 				Kit.save(int(v.get_slice(",", 1)), int(v.get_slice(",", 2)))
 			"sync": out = str(await a.sync())
 			"busy": a.can_apply = func() -> bool: return v != "1"
-			"name": a.choose_name(v.get_slice(",", 0), v.get_slice(",", 1))
+			"name": out = await a.choose_name(v)
 			"codestate": out = "%s|%s" % [await a.code_state(), a.saved_code()]
 			"remind": out = str(a.should_remind())
 			"delete": out = str(await a.delete_account())
