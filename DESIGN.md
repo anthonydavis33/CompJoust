@@ -9,6 +9,10 @@ Living record of every decision and tunable. Update it in the same commit as the
 
 **Baseline before the arsenal** (2026-12-12): the build before weapons, abilities, pickups and angled dashes is tagged `baseline-mvp1` (commit 032889c) and its APK is kept at `build/baseline/FWSO-baseline-mvp1-032889c.apk`. User direction: these are big gameplay changes for testers to try; some may be taken out, so that build is the safe point to return to.
 
+**Made for ages 13 and up** (user decision 2026-12-23; it was about 7+). This lets players type their own names.
+- The law and the stores look at who a game appeals to, not only at its label. So the art, name words, store page and ads must suit teens and adults, and lean toward the Void, Bone and lava side.
+- We still collect almost nothing about players, and what they type is filtered and can be reported.
+
 **One round per match, no best-of-N** (2026-12-12). A match is meant to be quick: get in, get out. Players who want more will get it from tournaments (a Later item).
 
 ## Status
@@ -629,10 +633,10 @@ There is no vibration in replays or bot-vs-bot. In Local 2P both riders count as
 
 Design approved by the user 2026-12-23, built in stages. **Stages A (automatic accounts), B (tickets and recorded results) and C (names, stats, recovery and delete screens) are built, on the PC only; C is on a phone, with only its first screen checked so far. No released build uses them:** the game needs the dev flags `--account=URL --accountkey=KEY`, and the match server needs `--accounts=FILE`. Without them both work as before, and old and new builds still play together (tested both ways, 2026-12-23).
 
-**Principles** (the game is for about age 7+, so nothing personal is collected):
+**Principles** (collect as little as possible):
 - **Automatic.** The game makes a random 256-bit ID on first launch, keeps it in `user://account.cfg` and signs in with it. It isn't based on the phone. No email, Google link or password.
 - **Recovery code** to change phones, e.g. `K7QM-4TXR-9HWP-3DNC`: 16 characters from 30 that aren't easily confused, about 78 bits. The server keeps only a hash. A new code cancels the old one. Lose the phone without the code and the account is lost.
-- **Names are picked from word lists**, so they need no filter and can't give away who a child is. Typed names for players 13 and over are planned on top of this (below).
+- **Names are picked from word lists**, so they need no filter. Typed names are planned on top of this (below).
 - **Everything works offline.** Changes made offline are sent at the next connection.
 
 **Pieces:**
@@ -675,7 +679,7 @@ Design approved by the user 2026-12-23, built in stages. **Stages A (automatic a
 
 **Names (stage C):**
 - "Brave Goose 4821": two words the player picks (48 x 48) and a number the server picks, so each name is unique. Numbers with a rude or hateful meaning are skipped.
-- Every pair must be fine for a seven-year-old: no colours, body sizes or rank names, and no pairs that mean something ("Grand Wizard"). Add a word to `fwso.js` first; never remove one players have.
+- Every pair must be harmless, since it's also what a removed typed name falls back to: no colours, body sizes or rank names, and no pairs that mean something ("Grand Wizard"). Add a word to `fwso.js` first; never remove one players have.
 - Picking works offline; the number follows at the next connection. Names can be changed at any time.
 - First launch: pick a name, then the tutorial. "I have a recovery code" is on the same screen. The look is chosen later in Profile.
 
@@ -687,16 +691,15 @@ Design approved by the user 2026-12-23, built in stages. **Stages A (automatic a
 
 **Trying it on a phone:** `python tools/backend.py phone`, with a debug build installed. The account server is reached through the USB cable, so nothing new is opened on the Wi-Fi; matches go over Wi-Fi. The game reads its flags from `user://dev_args.txt` (debug builds only). First run 2026-12-23: the phone made its account and showed the name picker; a match from the phone is not yet checked.
 
-**Typed names, 13 and over (decided 2026-12-23, not built):**
-- Everyone always has a word name. A player who answers that they're 13 or over can add a typed name on top.
-- Typed names are shown only to other players who are 13 or over. Younger players see word names for everyone, themselves included.
-- The server decides which name a phone gets, so a younger player's phone never receives a typed one.
+**Typed names (decided 2026-12-23, not built):**
+- Everyone starts with a word name. Any player can put a typed name on top, and everyone sees it.
 - A typed name that is blocked or removed falls back to the word name. Nobody is forced to pick again.
-- Needs: a birth-year question (only "13 or over: yes/no" is stored), a filter on the server, a report button and a review page.
+- Needs: a filter on the server, a report button and a review page.
+- Replaces an earlier plan the same day, where only players 13 and over saw typed names.
 
 **Mail (decided 2026-12-23, not built):**
 - An inbox in the game, from us to a player: a removed name, a warning, a suspension, and later rewards and news.
-- One way. Players can't write to us or to each other in it. Messages are ready-made texts with blanks filled in, in words a seven-year-old can read.
+- One way. Players can't write to us or to each other in it. Messages are ready-made texts with blanks filled in, in plain words.
 - A suspended player can still sign in and read their Mail, or they'd never learn why. The suspension stops online play only.
 
 **Not done yet:** removing accounts unused for 24 months (before launch).
